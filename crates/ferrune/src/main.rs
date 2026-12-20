@@ -1,0 +1,101 @@
+//! Ferrune: a Matrix client modelled on Element, built with Rune and matrix-rust-sdk.
+//!
+//! Threads: Rune owns the UI thread; `ferrune-core` runs the SDK on its own Tokio workers and
+//! reaches the UI only through `AppHandle::update`, so network, crypto and storage work never
+//! stalls a frame.
+
+#![forbid(unsafe_code)]
+
+mod app;
+mod icons;
+mod media;
+mod secrets;
+mod theme;
+mod ui;
+
+use std::sync::Arc;
+
+use ferrune_core::{Command, Config, Engine};
+use rune::{App, AppSpec, dirs::AppDirs};
+
+use crate::app::State;
+
+const APP_ID: &str = "im.ferrune.Ferrune";
+
+fn main() {
+    let headless = rune::is_headless();
+    rune::set_app_id(APP_ID);
+    if !headless && !rune::single_instance(APP_ID) {
+        return;
+    }
+    let dirs = AppDirs::new(APP_ID).expect("a home folder to keep Ferrune's data in");
+    let _log_guard = init_logging(&dirs, headless);
+
+    let spec = AppSpec::<State> {
+        min_size: Some((720.0, 480.0)),
+        on_key: Some(ui::on_key),
+        setup: Some(State::setup),
+        scenes: ui::scenes::SCENES,
+        ..AppSpec::new("Ferrune", (1280.0, 820.0), || State::new(None), ui::view)
+    };
+    let mut app = App::new(spec);
+    if headless {
+        app.run();
+        return;
+    }
+
+    let handle = app.handle();
+    let sink = {
+        let handle = handle.clone();
+        Arc::new(move |event| handle.update(move |s: &mut State, tx| s.apply(event, tx)))
+    };
+    let config = Config {
+        data_dir: dirs.data().to_owned(),
+        cache_dir: dirs.cache().to_owned(),
+        device_name: device_name(),
+        client_name: "Ferrune".into(),
+        client_uri: "https://github.com/adhi-thirumala/ferrune".into(),
+        secrets: Arc::new(secrets::OsSecrets::new(APP_ID)),
+    };
+    let engine = match Engine::spawn(config, sink) {
+        Ok(engine) => engine,
+        Err(err) => {
+            tracing::error!("couldn't start the Matrix engine: {err}");
+            return;
+        }
+    };
+    app = app.init(move || State::new(Some(engine))).on_ready(move |_| {
+        handle.update(|s: &mut State, _| s.send(Command::Restore));
+    });
+    app.run();
+}
+
+fn device_name() -> String {
+    let os = match std::env::consts::OS {
+        "macos" => "macOS",
+        "windows" => "Windows",
+        "linux" => "Linux",
+        other => other,
+    };
+    format!("Ferrune ({os})")
+}
+
+/// Logs to `<state>/logs/ferrune.log` (XDG state dir on Linux), `RUST_LOG` to filter.
+fn init_logging(dirs: &AppDirs, headless: bool) -> Option<tracing_appender::non_blocking::WorkerGuard> {
+    use tracing_subscriber::{EnvFilter, fmt};
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn,ferrune=info,ferrune_core=info"));
+    if headless {
+        fmt().with_env_filter(filter).with_writer(std::io::stderr).init();
+        return None;
+    }
+    let appender = tracing_appender::rolling::Builder::new()
+        .rotation(tracing_appender::rolling::Rotation::DAILY)
+        .max_log_files(7)
+        .filename_prefix("ferrune")
+        .filename_suffix("log")
+        .build(dirs.logs())
+        .ok()?;
+    let (writer, guard) = tracing_appender::non_blocking(appender);
+    fmt().with_env_filter(filter).with_ansi(false).with_writer(writer).init();
+    Some(guard)
+}

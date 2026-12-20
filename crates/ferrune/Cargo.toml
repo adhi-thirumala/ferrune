@@ -1,0 +1,22 @@
+[package]
+name = "ferrune"
+description = "A Matrix client modelled on Element, built with Rune."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ferrune-core.workspace = true
+rune.workspace = true
+rune-notify.workspace = true
+imbl.workspace = true
+eyeball-im.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-appender.workspace = true
+jiff.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

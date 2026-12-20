@@ -1,0 +1,30 @@
+[package]
+name = "ferrune-core"
+description = "Matrix engine for Ferrune: owns the matrix-sdk client on a Tokio runtime and publishes view models."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+matrix-sdk.workspace = true
+matrix-sdk-base.workspace = true
+matrix-sdk-ui.workspace = true
+ruma.workspace = true
+eyeball.workspace = true
+eyeball-im.workspace = true
+imbl.workspace = true
+futures-util.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+zeroize.workspace = true
+getrandom.workspace = true
+linkify.workspace = true
+mime_guess.workspace = true
+
+[lints]
+workspace = true

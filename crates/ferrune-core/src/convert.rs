@@ -1,0 +1,460 @@
+//! matrix-sdk types into [`vm`](crate::vm) snapshots.
+
+use std::sync::Arc;
+
+use matrix_sdk::{
+    Room, RoomState,
+    notification_settings::RoomNotificationMode,
+    ruma::{
+        UInt, UserId,
+        events::{
+            MessageLikeEventType,
+            room::message::{FormattedBody, MessageFormat, MessageType},
+        },
+    },
+};
+use matrix_sdk_base::crypto::types::events::UtdCause;
+use matrix_sdk_ui::timeline::{
+    AnyOtherStateEventContentChange, EncryptedMessage, EventSendState, EventTimelineItem, LatestEventValue,
+    LatestEventValueLocalState, MembershipChange, MsgLikeKind, Profile, RoomExt, TimelineDetails,
+    TimelineEventShieldState, TimelineEventShieldStateCode, TimelineItem, TimelineItemContent, TimelineItemKind,
+    VirtualTimelineItem,
+};
+
+use crate::{
+    html,
+    vm::{
+        self, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, NotifyMode, Reaction, ReplyPreview,
+        RichText, RoomSummary, SendState, Shield, TextKind, ThreadInfo, TimelineRow,
+    },
+};
+
+pub(crate) async fn room_summary(room: &Room) -> RoomSummary {
+    let is_dm = room.is_direct().await.unwrap_or(false);
+    let name: Arc<str> = room
+        .cached_display_name()
+        .map(|name| Arc::from(name.to_string()))
+        .unwrap_or_else(|| Arc::from(room.room_id().as_str()));
+    let latest = latest_preview(room, is_dm).await;
+    RoomSummary {
+        id: Arc::from(room.room_id().as_str()),
+        name,
+        avatar: room.avatar_url().map(|uri| MediaRef::plain(&uri)),
+        is_dm,
+        is_invite: room.state() == RoomState::Invited,
+        is_space: room.is_space(),
+        encrypted: room.encryption_state().is_encrypted(),
+        favourite: room.is_favourite(),
+        low_priority: room.is_low_priority(),
+        marked_unread: room.is_marked_unread(),
+        has_call: room.has_active_room_call(),
+        unread_messages: room.num_unread_messages(),
+        unread_mentions: room.num_unread_mentions(),
+        unread_notifications: room.num_unread_notifications(),
+        notify: match room.cached_user_defined_notification_mode() {
+            None => NotifyMode::Default,
+            Some(RoomNotificationMode::AllMessages) => NotifyMode::AllMessages,
+            Some(RoomNotificationMode::MentionsAndKeywordsOnly) => NotifyMode::MentionsAndKeywords,
+            Some(RoomNotificationMode::Mute) => NotifyMode::Mute,
+        },
+        latest,
+    }
+}
+
+async fn latest_preview(room: &Room, is_dm: bool) -> Option<LatestPreview> {
+    let (ts, profile, sender, own, content, failed) = match room.latest_event().await {
+        LatestEventValue::None => return None,
+        LatestEventValue::RemoteInvite { inviter, inviter_profile } => {
+            let who = inviter.as_deref().map(|id| profile_name(&inviter_profile, id));
+            return Some(LatestPreview {
+                sender: None,
+                text: match who {
+                    Some(who) => format!("{who} invited you").into(),
+                    None => "Invited you".into(),
+                },
+                ts: 0,
+                failed: false,
+            });
+        }
+        LatestEventValue::Remote { timestamp, sender, is_own, profile, content } => {
+            (timestamp, profile, sender, is_own, content, false)
+        }
+        LatestEventValue::Local { timestamp, sender, profile, content, state } => {
+            (timestamp, profile, sender, true, content, matches!(state, LatestEventValueLocalState::CannotBeSent))
+        }
+    };
+    let content = convert_content(&content, &sender, &profile);
+    let sender = (!is_dm && !own && !matches!(content, Content::State(_))).then(|| profile_name(&profile, &sender));
+    Some(LatestPreview { sender, text: content.summary(), ts: ts.0.into(), failed })
+}
+
+pub(crate) fn profile_name(profile: &TimelineDetails<Profile>, user: &UserId) -> Arc<str> {
+    match profile {
+        TimelineDetails::Ready(Profile { display_name: Some(name), .. }) if !name.is_empty() => Arc::from(name.as_str()),
+        _ => Arc::from(user.localpart()),
+    }
+}
+
+fn profile_avatar(profile: &TimelineDetails<Profile>) -> Option<MediaRef> {
+    match profile {
+        TimelineDetails::Ready(Profile { avatar_url: Some(uri), .. }) => Some(MediaRef::plain(uri)),
+        _ => None,
+    }
+}
+
+pub(crate) fn timeline_row(item: &TimelineItem, own: &UserId) -> TimelineRow {
+    match item.kind() {
+        TimelineItemKind::Virtual(VirtualTimelineItem::DateDivider(ts)) => TimelineRow::DateDivider { ts: ts.0.into() },
+        TimelineItemKind::Virtual(VirtualTimelineItem::ReadMarker) => TimelineRow::ReadMarker,
+        TimelineItemKind::Virtual(VirtualTimelineItem::TimelineStart) => TimelineRow::Start,
+        TimelineItemKind::Event(event) => TimelineRow::Event(Box::new(event_row(&item.unique_id().0, event, own))),
+    }
+}
+
+fn event_row(id: &str, event: &EventTimelineItem, own: &UserId) -> EventRow {
+    let sender = event.sender();
+    let profile = event.sender_profile();
+    let content = event.content();
+    let msglike = content.as_msglike();
+    let reply = msglike.and_then(|m| m.in_reply_to.as_ref()).map(|reply| match &reply.event {
+        TimelineDetails::Ready(embedded) => ReplyPreview {
+            event_id: Arc::from(reply.event_id.as_str()),
+            sender_name: Some(profile_name(&embedded.sender_profile, &embedded.sender)),
+            sender_avatar: profile_avatar(&embedded.sender_profile),
+            text: Some(convert_content(&embedded.content, &embedded.sender, &embedded.sender_profile).summary()),
+        },
+        _ => ReplyPreview { event_id: Arc::from(reply.event_id.as_str()), sender_name: None, sender_avatar: None, text: None },
+    });
+    let thread = msglike.and_then(|m| m.thread_summary.as_ref()).map(|summary| ThreadInfo {
+        replies: summary.num_replies,
+        latest: match &summary.latest_event {
+            TimelineDetails::Ready(latest) => {
+                Some(convert_content(&latest.content, &latest.sender, &latest.sender_profile).summary())
+            }
+            _ => None,
+        },
+    });
+    let reactions = event
+        .reactions()
+        .iter()
+        .map(|(key, senders)| Reaction {
+            key: Arc::from(key.as_str()),
+            count: senders.len() as u32,
+            mine: senders.contains_key(own),
+            senders: senders.keys().map(|s| Arc::from(s.as_str())).collect(),
+        })
+        .collect();
+    let converted = convert_content(content, sender, profile);
+    EventRow {
+        id: Arc::from(id),
+        item: ItemKey(event.identifier()),
+        event_id: event.event_id().map(|e| Arc::from(e.as_str())),
+        sender: Arc::from(sender.as_str()),
+        sender_name: profile_name(profile, sender),
+        sender_avatar: profile_avatar(profile),
+        own: event.is_own(),
+        ts: event.timestamp().0.into(),
+        edited: content.as_message().is_some_and(|m| m.is_edited()),
+        reply,
+        thread,
+        reactions,
+        receipts: event.read_receipts().keys().take(8).map(|u| Arc::from(u.as_str())).collect(),
+        send: match event.send_state() {
+            None => SendState::Remote,
+            Some(EventSendState::NotSentYet { .. }) => SendState::Sending,
+            Some(EventSendState::SendingFailed { is_recoverable, .. }) => {
+                SendState::Failed { recoverable: *is_recoverable }
+            }
+            Some(EventSendState::Sent { .. }) => SendState::Sent,
+        },
+        shield: shield(event.get_shield(false)),
+        editable: event.is_editable(),
+        can_reply: event.can_be_replied_to(),
+        content: converted,
+    }
+}
+
+fn shield(state: TimelineEventShieldState) -> Shield {
+    use TimelineEventShieldStateCode as Code;
+    let text = |code| match code {
+        Code::AuthenticityNotGuaranteed => "The authenticity of this encrypted message can't be guaranteed on this device.",
+        Code::UnknownDevice => "Encrypted by an unknown or deleted device.",
+        Code::UnsignedDevice => "Encrypted by a device not verified by its owner.",
+        Code::UnverifiedIdentity => "Encrypted by an unverified user.",
+        Code::VerificationViolation => "Sender's verified identity has changed.",
+        Code::MismatchedSender => "The sender of the event does not match the owner of the device that sent it.",
+        Code::SentInClear => "Not encrypted.",
+    };
+    match state {
+        TimelineEventShieldState::None => Shield::None,
+        TimelineEventShieldState::Grey { code } => Shield::Grey(text(code)),
+        TimelineEventShieldState::Red { code } => Shield::Red(text(code)),
+    }
+}
+
+pub(crate) fn convert_content(content: &TimelineItemContent, sender: &UserId, profile: &TimelineDetails<Profile>) -> Content {
+    match content {
+        TimelineItemContent::MsgLike(msglike) => match &msglike.kind {
+            MsgLikeKind::Message(message) => message_content(message.msgtype()),
+            MsgLikeKind::Sticker(sticker) => {
+                let sticker = sticker.content();
+                Content::Sticker(Media {
+                    name: Arc::from(sticker.body.as_str()),
+                    source: MediaRef::new(sticker.source.clone().into()),
+                    thumbnail: None,
+                    mime: sticker.info.mimetype.as_deref().map(Arc::from),
+                    size: sticker.info.size.map(u64::from),
+                    width: sticker.info.width.map(|w| u64::from(w) as u32),
+                    height: sticker.info.height.map(|h| u64::from(h) as u32),
+                    duration_ms: None,
+                    caption: None,
+                })
+            }
+            MsgLikeKind::Poll(poll) => {
+                let results = poll.results();
+                Content::Poll {
+                    question: results.question.into(),
+                    answers: results.answers.into_iter().map(|a| Arc::from(a.text)).collect(),
+                }
+            }
+            MsgLikeKind::Redacted => Content::Redacted,
+            MsgLikeKind::UnableToDecrypt(encrypted) => Content::Undecryptable { reason: utd_reason(encrypted) },
+            MsgLikeKind::Other(other) => Content::Unsupported(format!("Unsupported event: {}", other.event_type()).into()),
+            MsgLikeKind::LiveLocation(_) => Content::Location { body: "Live location".into() },
+        },
+        TimelineItemContent::MembershipChange(change) => {
+            let who = change.display_name().unwrap_or_else(|| change.user_id().localpart().to_owned());
+            let actor = profile_name(profile, sender);
+            let text = match change.change() {
+                Some(MembershipChange::Joined | MembershipChange::InvitationAccepted) => format!("{who} joined the room"),
+                Some(MembershipChange::Left) => format!("{who} left the room"),
+                Some(MembershipChange::Banned | MembershipChange::KickedAndBanned) => format!("{actor} banned {who}"),
+                Some(MembershipChange::Unbanned) => format!("{actor} unbanned {who}"),
+                Some(MembershipChange::Kicked) => format!("{actor} removed {who}"),
+                Some(MembershipChange::Invited) => format!("{actor} invited {who}"),
+                Some(MembershipChange::InvitationRejected) => format!("{who} rejected the invitation"),
+                Some(MembershipChange::InvitationRevoked) => format!("{actor} revoked the invitation for {who}"),
+                Some(MembershipChange::Knocked) => format!("{who} requested to join"),
+                Some(MembershipChange::KnockAccepted) => format!("{actor} allowed {who} to join"),
+                Some(MembershipChange::KnockRetracted) => format!("{who} cancelled their request to join"),
+                Some(MembershipChange::KnockDenied) => format!("{actor} rejected {who}'s request to join"),
+                _ => format!("{who} changed their membership"),
+            };
+            Content::State(text.into())
+        }
+        TimelineItemContent::ProfileChange(change) => {
+            let who = change.user_id().localpart();
+            let text = match (change.displayname_change(), change.avatar_url_change()) {
+                (Some(name), _) => match (&name.old, &name.new) {
+                    (Some(old), Some(new)) => format!("{old} changed their display name to {new}"),
+                    (None, Some(new)) => format!("{who} set their display name to {new}"),
+                    (Some(old), None) => format!("{old} removed their display name"),
+                    (None, None) => format!("{who} changed their display name"),
+                },
+                (None, Some(_)) => format!("{} changed their profile picture", profile_name(profile, sender)),
+                (None, None) => format!("{who} updated their profile"),
+            };
+            Content::State(text.into())
+        }
+        TimelineItemContent::OtherState(state) => {
+            let actor = profile_name(profile, sender);
+            Content::State(state_text(&actor, state.content()).into())
+        }
+        TimelineItemContent::FailedToParseMessageLike { event_type, .. } => {
+            Content::Unsupported(format!("Couldn't read this {event_type} event").into())
+        }
+        TimelineItemContent::FailedToParseState { event_type, .. } => {
+            Content::State(format!("Couldn't read this {event_type} change").into())
+        }
+        TimelineItemContent::CallInvite => Content::Call(format!("{} started a call", profile_name(profile, sender)).into()),
+        TimelineItemContent::RtcNotification { .. } => {
+            Content::Call(format!("{} started a call", profile_name(profile, sender)).into())
+        }
+    }
+}
+
+fn state_text(actor: &str, change: &AnyOtherStateEventContentChange) -> String {
+    use AnyOtherStateEventContentChange as C;
+    use matrix_sdk::ruma::events::StateEventContentChange::Original;
+    match change {
+        C::RoomCreate(_) => format!("{actor} created the room"),
+        C::RoomName(Original { content, .. }) => format!("{actor} changed the room name to {}", content.name),
+        C::RoomTopic(Original { content, .. }) => format!("{actor} changed the topic to \"{}\"", content.topic),
+        C::RoomAvatar(_) => format!("{actor} changed the room avatar"),
+        C::RoomEncryption(_) => "Messages in this room are end-to-end encrypted".into(),
+        C::RoomJoinRules(_) => format!("{actor} changed who can join this room"),
+        C::RoomHistoryVisibility(_) => format!("{actor} changed who can read history"),
+        C::RoomGuestAccess(_) => format!("{actor} changed guest access"),
+        C::RoomPowerLevels(_) => format!("{actor} changed the power levels"),
+        C::RoomPinnedEvents(_) => format!("{actor} changed the pinned messages"),
+        C::RoomCanonicalAlias(_) => format!("{actor} changed the room address"),
+        C::RoomTombstone(_) => "This room has been replaced and is no longer active".into(),
+        C::RoomServerAcl(_) => format!("{actor} changed the server access list"),
+        C::RoomThirdPartyInvite(_) => format!("{actor} sent an invitation"),
+        C::SpaceChild(_) | C::SpaceParent(_) => format!("{actor} changed the space"),
+        _ => format!("{actor} changed the room settings"),
+    }
+}
+
+fn utd_reason(encrypted: &EncryptedMessage) -> &'static str {
+    match encrypted.utd_cause() {
+        Some(UtdCause::SentBeforeWeJoined) => "You don't have access to this message",
+        Some(UtdCause::VerificationViolation) => "Sender's verified identity was reset",
+        Some(UtdCause::UnsignedDevice | UtdCause::UnknownDevice) => "Sent from an insecure device",
+        Some(UtdCause::HistoricalMessageAndBackupIsDisabled) => "Historical messages are not available on this device",
+        Some(UtdCause::HistoricalMessageAndDeviceIsUnverified) => "You need to verify this device for access to historical messages",
+        Some(UtdCause::WithheldForUnverifiedOrInsecureDevice) => "You don't have access to this message",
+        Some(UtdCause::WithheldBySender) => "The sender has blocked you from receiving this message",
+        _ => "Waiting for this message",
+    }
+}
+
+fn rich(plain: &str, formatted: Option<&FormattedBody>) -> RichText {
+    match formatted {
+        Some(f) if f.format == MessageFormat::Html => html::to_rich(&f.body),
+        _ => RichText::plain_text(plain),
+    }
+}
+
+fn caption(caption: Option<&str>, formatted: Option<&FormattedBody>) -> Option<RichText> {
+    caption.map(|c| rich(c, formatted))
+}
+
+fn message_content(msgtype: &MessageType) -> Content {
+    let size = |s: Option<UInt>| s.map(u64::from);
+    let px = |s: Option<UInt>| s.map(|v| u64::from(v).min(u64::from(u32::MAX)) as u32);
+    match msgtype {
+        MessageType::Text(text) => {
+            let body = rich(&text.body, text.formatted.as_ref());
+            Content::Text { only_emoji: only_emoji(&text.body), kind: TextKind::Text, body }
+        }
+        MessageType::Emote(emote) => {
+            Content::Text { kind: TextKind::Emote, body: rich(&emote.body, emote.formatted.as_ref()), only_emoji: false }
+        }
+        MessageType::Notice(notice) => {
+            Content::Text { kind: TextKind::Notice, body: rich(&notice.body, notice.formatted.as_ref()), only_emoji: false }
+        }
+        MessageType::ServerNotice(notice) => {
+            Content::Text { kind: TextKind::Notice, body: RichText::plain_text(&notice.body), only_emoji: false }
+        }
+        MessageType::Image(image) => {
+            let info = image.info.as_deref();
+            Content::Image(Media {
+                name: Arc::from(image.filename()),
+                source: MediaRef::new(image.source.clone()),
+                thumbnail: info.and_then(|i| i.thumbnail_source.clone()).map(MediaRef::new),
+                mime: info.and_then(|i| i.mimetype.as_deref()).map(Arc::from),
+                size: size(info.and_then(|i| i.size)),
+                width: px(info.and_then(|i| i.width)),
+                height: px(info.and_then(|i| i.height)),
+                duration_ms: None,
+                caption: caption(image.caption(), image.formatted_caption()),
+            })
+        }
+        MessageType::Video(video) => {
+            let info = video.info.as_deref();
+            Content::Video(Media {
+                name: Arc::from(video.filename()),
+                source: MediaRef::new(video.source.clone()),
+                thumbnail: info.and_then(|i| i.thumbnail_source.clone()).map(MediaRef::new),
+                mime: info.and_then(|i| i.mimetype.as_deref()).map(Arc::from),
+                size: size(info.and_then(|i| i.size)),
+                width: px(info.and_then(|i| i.width)),
+                height: px(info.and_then(|i| i.height)),
+                duration_ms: info.and_then(|i| i.duration).map(|d| d.as_millis() as u64),
+                caption: caption(video.caption(), video.formatted_caption()),
+            })
+        }
+        MessageType::Audio(audio) => {
+            let info = audio.info.as_deref();
+            Content::Audio(Media {
+                name: Arc::from(audio.filename()),
+                source: MediaRef::new(audio.source.clone()),
+                thumbnail: None,
+                mime: info.and_then(|i| i.mimetype.as_deref()).map(Arc::from),
+                size: size(info.and_then(|i| i.size)),
+                width: None,
+                height: None,
+                duration_ms: info.and_then(|i| i.duration).map(|d| d.as_millis() as u64),
+                caption: caption(audio.caption(), audio.formatted_caption()),
+            })
+        }
+        MessageType::File(file) => {
+            let info = file.info.as_deref();
+            Content::File(Media {
+                name: Arc::from(file.filename()),
+                source: MediaRef::new(file.source.clone()),
+                thumbnail: info.and_then(|i| i.thumbnail_source.clone()).map(MediaRef::new),
+                mime: info.and_then(|i| i.mimetype.as_deref()).map(Arc::from),
+                size: size(info.and_then(|i| i.size)),
+                width: None,
+                height: None,
+                duration_ms: None,
+                caption: caption(file.caption(), file.formatted_caption()),
+            })
+        }
+        MessageType::Location(location) => Content::Location { body: Arc::from(location.body.as_str()) },
+        MessageType::VerificationRequest(_) => Content::State("Requested verification".into()),
+        other => Content::Text { kind: TextKind::Text, body: RichText::plain_text(other.body()), only_emoji: false },
+    }
+}
+
+/// Element enlarges messages of at most a few emoji and nothing else.
+fn only_emoji(body: &str) -> bool {
+    let trimmed = body.trim();
+    !trimmed.is_empty()
+        && trimmed.chars().count() <= 24
+        && trimmed.chars().all(|c| {
+            c.is_whitespace()
+                || matches!(c as u32,
+                    0x200D | 0xFE0F | 0x20E3 | 0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x1F000..=0x1FAFF | 0xE0020..=0xE007F)
+                || (c as u32 >= 0x1F1E6 && c as u32 <= 0x1F1FF)
+        })
+}
+
+impl vm::RoomDetails {
+    pub(crate) async fn load(room: &Room) -> Self {
+        let own = room.own_user_id().to_owned();
+        let power = room.power_levels().await.ok();
+        let inviter = match room.state() {
+            RoomState::Invited => room.invite_details().await.ok().map(|invite| match invite.inviter {
+                Some(member) => Arc::from(member.name()),
+                None => Arc::from(invite.inviter_id.as_str()),
+            }),
+            _ => None,
+        };
+        Self {
+            id: Arc::from(room.room_id().as_str()),
+            name: room
+                .cached_display_name()
+                .map(|n| Arc::from(n.to_string()))
+                .unwrap_or_else(|| Arc::from(room.room_id().as_str())),
+            topic: room.topic().map(Arc::from),
+            avatar: room.avatar_url().map(|uri| MediaRef::plain(&uri)),
+            encrypted: room.encryption_state().is_encrypted(),
+            is_dm: room.is_direct().await.unwrap_or(false),
+            joined_members: room.joined_members_count(),
+            can_send: power.as_ref().is_none_or(|p| {
+                p.user_can_send_message(&own, MessageLikeEventType::RoomMessage)
+            }),
+            can_redact_others: power.as_ref().is_some_and(|p| p.user_can_redact_event_of_other(&own)),
+            is_invite: room.state() == RoomState::Invited,
+            inviter,
+            tombstoned: room.successor_room().is_some(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::only_emoji;
+
+    #[test]
+    fn only_emoji_matches_element() {
+        assert!(only_emoji("🎉"));
+        assert!(only_emoji("👍🏽 ❤️"));
+        assert!(only_emoji("🇬🇧"));
+        assert!(!only_emoji("ok 👍"));
+        assert!(!only_emoji(""));
+    }
+}
