@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>im.ferrune.Ferrune</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <name>Ferrune</name>
+  <summary>Native Matrix chat client built with Rune</summary>
+  <developer id="im.ferrune">
+    <name>Ferrune contributors</name>
+  </developer>
+  <description>
+    <p>Ferrune is a native desktop Matrix client that aims for feature parity with Element while using a Compound-style interface rendered by Rune and matrix-rust-sdk.</p>
+    <p>It supports password and OAuth login, the full room list, encrypted timelines, message actions, file sharing, and device verification with emoji. Secrets stay in the operating system keyring and all local stores are encrypted.</p>
+    <p>Ferrune is developed for Linux, macOS, and Windows, with native calls and screen sharing planned on every platform.</p>
+  </description>
+  <launchable type="desktop-id">im.ferrune.Ferrune.desktop</launchable>
+  <url type="homepage">https://github.com/adhi-thirumala/ferrune</url>
+  <url type="bugtracker">https://github.com/adhi-thirumala/ferrune/issues</url>
+  <categories>
+    <category>Network</category>
+    <category>InstantMessaging</category>
+    <category>Chat</category>
+  </categories>
+  <provides>
+    <binary>ferrune</binary>
+  </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-20"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

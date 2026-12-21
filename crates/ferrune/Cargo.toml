@@ -17,6 +17,23 @@ tracing-subscriber.workspace = true
 tracing-appender.workspace = true
 jiff.workspace = true
 url.workspace = true
+emojis.workspace = true
 
 [lints]
 workspace = true
+
+[package.metadata.rune.bundle]
+name = "Ferrune"
+id = "im.ferrune.Ferrune"
+icon = "../../assets/app-icon/ferrune-1024.png"
+schemes = ["matrix"]
+category = "Network;InstantMessaging;Chat;"
+copyright = "Copyright (C) 2026 Ferrune contributors"
+publisher = "CN=Ferrune"
+mic = true
+camera = true
+
+[package.metadata.rune.bundle.usage]
+NSCameraUsageDescription = "Ferrune uses the camera for video calls."
+NSMicrophoneUsageDescription = "Ferrune uses the microphone for voice and video calls."
+NSScreenCaptureUsageDescription = "Ferrune shares your screen in calls when you choose to."

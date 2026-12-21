@@ -7,7 +7,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use matrix_sdk::{
-    Client, SessionChange,
+    Client, SessionChange, ThreadingSupport,
     authentication::oauth::{
         ClientRegistrationData,
         registration::{ApplicationType, ClientMetadata, Localized, OAuthGrantType},
@@ -98,6 +98,7 @@ async fn build_client(ctx: &Ctx, server: &str, store: &str, passphrase: &str) ->
             auto_enable_backups: true,
         })
         .with_enable_share_history_on_invite(true)
+        .with_threading_support(ThreadingSupport::Enabled { with_subscriptions: false })
         .build()
         .await
         .map_err(AuthError::new)
@@ -235,7 +236,14 @@ async fn persist(ctx: &Ctx, client: &Client, store: String, passphrase: &str) ->
 pub(crate) fn watch_session(ctx: Arc<Ctx>, client: Client) -> Task {
     Task::spawn(async move {
         let mut changes = client.subscribe_to_session_changes();
-        while let Ok(change) = changes.recv().await {
+        loop {
+            // A burst of rejected requests can overflow the channel: skip what was lost and
+            // read on rather than stop watching.
+            let change = match changes.recv().await {
+                Ok(change) => change,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            };
             match change {
                 SessionChange::TokensRefreshed => {
                     if let Err(err) = save_refreshed(&ctx, &client).await {

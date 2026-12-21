@@ -1,0 +1,18 @@
+# LiveKit SFU for the call integration test; see up.sh.
+port: 7880
+bind_addresses: ["127.0.0.1"]
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  use_external_ip: false
+  node_ip: 127.0.0.1
+keys:
+  ferrune-dev: ferrune-dev-livekit-secret-for-local-tests
+room:
+  auto_create: false
+webhook:
+  api_key: ferrune-dev
+  urls:
+    - http://127.0.0.1:6167/_tuwunel/livekit/webhook
+logging:
+  level: info

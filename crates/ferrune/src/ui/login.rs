@@ -70,7 +70,7 @@ fn back(s: &mut State, tx: &mut Tx) {
     }
 }
 
-pub fn view(s: &State, login: &Login, t: &Theme) -> El {
+pub fn view(login: &Login, t: &Theme) -> El {
     let card = match login.step {
         LoginStep::Server => server_step(login, t),
         LoginStep::Credentials => credentials_step(login, t),

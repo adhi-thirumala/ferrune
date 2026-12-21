@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Ferrune
+GenericName=Matrix Client
+Comment=Secure Matrix chat client
+Exec=ferrune %U
+Icon=im.ferrune.Ferrune
+Terminal=false
+StartupNotify=true
+StartupWMClass=im.ferrune.Ferrune
+Categories=Network;InstantMessaging;Chat;
+Keywords=Matrix;Chat;Messaging;Element;
+MimeType=x-scheme-handler/matrix;

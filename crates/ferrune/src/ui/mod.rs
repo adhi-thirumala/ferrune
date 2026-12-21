@@ -1,12 +1,22 @@
 //! The window: login, or Element's three-column layout with its overlays.
 
+pub mod autocomplete;
+pub mod call;
+pub mod create_room;
+pub mod emoji_picker;
+pub mod lightbox;
 mod login;
+mod members;
 mod menu;
 mod message;
 mod room;
+pub mod room_info;
 mod rooms;
 pub mod scenes;
 mod security;
+pub mod settings;
+pub mod spaces;
+pub mod threads;
 mod time;
 mod widgets;
 
@@ -20,12 +30,13 @@ use crate::{
 };
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let dark = cx.system_dark();
+    let dark = s.desktop.prefs.theme.dark(cx.system_dark());
     s.dark.set(dark);
+    cx.zoom(f32::from(s.desktop.prefs.font_size) / f32::from(crate::desktop::DEFAULT_FONT_SIZE));
     let t = Theme::get(dark);
     let body = match &s.phase {
         Phase::Starting => splash(t),
-        Phase::Login(login) => login::view(s, login, t),
+        Phase::Login(login) => login::view(login, t),
         Phase::Session(session) => shell(s, session, t),
     };
     let mut root = el().key("root").w_full().h_full().fill(t.bg_canvas).child(body);
@@ -46,9 +57,11 @@ fn splash(t: &Theme) -> El {
 }
 
 fn shell(s: &State, session: &Session, t: &Theme) -> El {
-    let main = match &session.room {
-        Some(view) => room::view(s, session, view, t),
-        None => empty_room(t, session),
+    let main = match (call::view(s, session), &session.room, &session.space_home) {
+        (Some(call), _, _) => call,
+        (None, Some(view), _) => room::view(s, session, view, t),
+        (None, None, Some(home)) => spaces::home(s, home, t),
+        (None, None, None) => empty_room(t, session),
     };
     let mut shell = row()
         .key("shell")
@@ -57,11 +70,38 @@ fn shell(s: &State, session: &Session, t: &Theme) -> El {
         .child(rooms::space_bar(s, session, t))
         .child(rooms::panel(s, session, t))
         .child(main);
+    if let Some(panel) = room_info::panel(s, session, t) {
+        shell = shell.child(panel);
+    }
+    if let Some(card) = call::return_card(s, session, t) {
+        shell = shell.child(card);
+    }
+    if let Some(rings) = call::rings(s, session, t) {
+        shell = shell.child(rings);
+    }
+    if let Some(picker) = call::picker(t, &s.calls) {
+        shell = shell.child(picker);
+    }
+    if session.compose_menu {
+        shell = shell.child(create_room::compose_menu(t, session));
+    }
+    if let Some(dialog) = &session.room_dialog {
+        shell = shell.child(create_room::dialog(s, t, dialog));
+    }
     if session.account_menu {
         shell = shell.child(account_menu(t, session));
     }
     if let Some(room) = session.room_menu.as_ref().and_then(|id| session.rooms.iter().find(|r| r.id == *id)) {
         shell = shell.child(rooms::room_menu(t, room));
+    }
+    if session.emoji.picker.is_some() {
+        shell = shell.child(emoji_picker::view(t, &session.emoji));
+    }
+    if let Some(lightbox) = &session.lightbox {
+        shell = shell.child(lightbox::view(s, t, lightbox));
+    }
+    if let Some(view) = &session.settings {
+        shell = shell.child(settings::view(s, session, view, t));
     }
     if let Some(dialog) = &session.dialog {
         shell = shell.child(security::dialog(t, session, dialog));
@@ -84,7 +124,10 @@ fn empty_room(t: &Theme, session: &Session) -> El {
 }
 
 fn account_menu(t: &Theme, session: &Session) -> El {
-    let mut items = vec![MenuItem::new("Verify this device", &icons::VERIFIED, |s| s.send(ferrune_core::Command::VerifyThisDevice))];
+    let mut items = vec![
+        MenuItem::new("All settings", &icons::SETTINGS, |s| settings::open(s, settings::Tab::Account)),
+        MenuItem::new("Verify this device", &icons::VERIFIED, |s| s.send(ferrune_core::Command::VerifyThisDevice)),
+    ];
     match session.security.recovery {
         ferrune_core::vm::Recovery::Disabled => {
             items.push(MenuItem::new("Set up recovery", &icons::KEY, |s| s.send(ferrune_core::Command::EnableRecovery)));
@@ -163,6 +206,12 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
             if session.account_menu || session.room_menu.is_some() {
                 session.account_menu = false;
                 session.room_menu = None;
+                return true;
+            }
+            if let Some(view) = &mut session.settings {
+                if view.form.take().is_none() {
+                    session.settings = None;
+                }
                 return true;
             }
             match &session.room {

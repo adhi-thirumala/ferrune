@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/ferrune-core", "crates/ferrune"]
+members = ["crates/ferrune-core", "crates/ferrune", "crates/ferrune-call"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,11 +11,12 @@ rust-version = "1.96"
 
 [workspace.dependencies]
 ferrune-core = { path = "crates/ferrune-core" }
+ferrune-call = { path = "crates/ferrune-call" }
 
 rune = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91", features = ["native-file-dialog"] }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91" }
 
-matrix-sdk = { version = "0.21.0", default-features = false, features = ["e2e-encryption", "automatic-room-key-forwarding", "bundled-sqlite", "rustls-aws-lc-rs", "markdown", "local-server"] }
+matrix-sdk = { version = "0.21.0", default-features = false, features = ["e2e-encryption", "automatic-room-key-forwarding", "bundled-sqlite", "rustls-aws-lc-rs", "markdown", "local-server", "experimental-send-custom-to-device"] }
 matrix-sdk-base = { version = "0.21.0", default-features = false, features = ["e2e-encryption"] }
 matrix-sdk-ui = { version = "0.21.0", default-features = false, features = ["rustls-aws-lc-rs"] }
 ruma = { version = "0.18.0", features = ["html", "html-matrix"] }
@@ -36,6 +37,11 @@ zeroize = { version = "1", features = ["derive", "serde"] }
 getrandom = "0.4"
 linkify = "0.10"
 mime_guess = "2"
+imagesize = "0.15"
+emojis = "0.9"
+sha2 = "0.10"
+base64 = "0.22"
+tempfile = "3"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

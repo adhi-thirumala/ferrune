@@ -4,7 +4,7 @@
 use std::{cell::Cell, collections::VecDeque, sync::Arc};
 
 use ferrune_core::{
-    Command, Engine, Event, ServerInfo, SyncStatus, Zeroizing,
+    Command, Engine, Event, ServerInfo, SpaceHome, SpaceSummary, SyncStatus, Zeroizing,
     vm::{
         Account, DeviceTrust, EventRow, ItemKey, Pagination, Recovery, RoomDetails, RoomFilter, RoomSummary, Security,
         TimelineRow, Typing, Verification,
@@ -13,7 +13,18 @@ use ferrune_core::{
 use imbl::Vector;
 use rune::{TextEdit, Tx, Waker};
 
-use crate::media::Images;
+use crate::{
+    desktop::Desktop,
+    media::Images,
+    ui::{
+        autocomplete::Autocomplete,
+        create_room::RoomDialog,
+        emoji_picker::EmojiState,
+        lightbox::Lightbox,
+        room_info::RightPanel,
+        settings::{SettingsData, SettingsView},
+    },
+};
 
 pub struct State {
     pub engine: Option<Engine>,
@@ -23,6 +34,8 @@ pub struct State {
     pub phase: Phase,
     pub toasts: VecDeque<Toast>,
     next_toast: u64,
+    pub desktop: Desktop,
+    pub calls: crate::ui::call::Calls,
 }
 
 pub enum Phase {
@@ -82,9 +95,24 @@ pub struct Session {
     pub verification: Option<Verification>,
     pub dialog: Option<Dialog>,
     pub account_menu: bool,
+    pub emoji: EmojiState,
+    pub lightbox: Option<Lightbox>,
+    /// The open settings dialog.
+    pub settings: Option<Box<SettingsView>>,
+    /// What the engine reported for the settings dialog, kept while it's closed.
+    pub settings_data: SettingsData,
+    // Threads, spaces and room management
+    pub spaces: Arc<[SpaceSummary]>,
+    /// The space the room list is narrowed to.
+    pub space: Option<Arc<str>>,
+    pub space_home: Option<SpaceHome>,
+    /// The "+" menu above the room list.
+    pub compose_menu: bool,
+    pub room_dialog: Option<RoomDialog>,
 }
 
 /// Modal flows layered over the session.
+#[expect(clippy::large_enum_variant, reason = "at most one dialog exists at a time")]
 pub enum Dialog {
     /// "Confirm your identity": verify with another device or the recovery key.
     ConfirmIdentity,
@@ -109,6 +137,36 @@ pub struct RoomView {
     /// The row whose message action menu is open.
     pub menu: Option<Arc<str>>,
     pub typing_sent: bool,
+    pub autocomplete: Option<Autocomplete>,
+    /// A file drag is over the room.
+    pub drop_hover: bool,
+    /// This view is a thread in the right panel, named by its root event ID.
+    pub is_thread: bool,
+    /// The right panel: room info, members, threads and the open thread.
+    pub right: RightPanel,
+}
+
+impl RoomView {
+    pub fn new(id: Arc<str>, is_thread: bool) -> Self {
+        Self {
+            id,
+            details: None,
+            items: Vector::new(),
+            version: 0,
+            pagination: Pagination::Idle,
+            typing: Typing::default(),
+            composer: TextEdit::default(),
+            mode: ComposerMode::Normal,
+            at_bottom: true,
+            hover: None,
+            menu: None,
+            typing_sent: false,
+            autocomplete: None,
+            drop_hover: false,
+            is_thread,
+            right: RightPanel::default(),
+        }
+    }
 }
 
 pub enum ComposerMode {
@@ -124,7 +182,7 @@ pub struct Toast {
 }
 
 impl State {
-    pub fn new(engine: Option<Engine>) -> Self {
+    pub fn new(engine: Option<Engine>, desktop: Desktop) -> Self {
         Self {
             engine,
             dark: Cell::new(false),
@@ -132,11 +190,14 @@ impl State {
             phase: Phase::Starting,
             toasts: VecDeque::new(),
             next_toast: 0,
+            desktop,
+            calls: crate::ui::call::Calls::default(),
         }
     }
 
     pub fn setup(&mut self, waker: Waker) {
-        self.images.setup(waker);
+        self.images.setup(waker.clone());
+        self.calls.setup(waker);
     }
 
     pub fn send(&self, command: Command) {
@@ -181,21 +242,20 @@ impl State {
             return;
         }
         session.selected = Some(id.clone());
-        session.room = Some(RoomView {
-            id: id.clone(),
-            details: None,
-            items: Vector::new(),
-            version: 0,
-            pagination: Pagination::Idle,
-            typing: Typing::default(),
-            composer: TextEdit::default(),
-            mode: ComposerMode::Normal,
-            at_bottom: true,
-            hover: None,
-            menu: None,
-            typing_sent: false,
-        });
+        session.room = Some(RoomView::new(id.clone(), false));
         self.send(Command::OpenRoom(id));
+    }
+
+    /// The open room's view, or its open thread's, by ID.
+    pub fn view_mut(&mut self, id: &str) -> Option<&mut RoomView> {
+        let room = self.room_mut()?;
+        if *room.id == *id { Some(room) } else { room.right.thread.as_deref_mut().filter(|thread| *thread.id == *id) }
+    }
+
+    /// Sends a message command to the view `id`: the open room, or its open thread.
+    pub fn send_in(&self, id: &str, command: Command) {
+        let in_room = self.session().and_then(|s| s.room.as_ref()).is_some_and(|room| *room.id == *id);
+        self.send(if in_room { command } else { Command::Thread(Box::new(command)) });
     }
 
     pub fn apply(&mut self, event: Event, tx: &mut Tx) {
@@ -203,6 +263,8 @@ impl State {
             Event::Restoring => {}
             Event::LoggedOut { reason } => {
                 self.images.clear();
+                self.calls.end();
+                self.desktop.set_badge(0);
                 self.phase = Phase::Login(Box::new(Login::new(reason)));
                 tx.set_title("Ferrune");
             }
@@ -253,6 +315,15 @@ impl State {
                     verification: None,
                     dialog: None,
                     account_menu: false,
+                    emoji: EmojiState::default(),
+                    lightbox: None,
+                    settings: None,
+                    settings_data: SettingsData::default(),
+                    spaces: Arc::new([]),
+                    space: None,
+                    space_home: None,
+                    compose_menu: false,
+                    room_dialog: None,
                 }));
                 tx.instant();
             }
@@ -295,6 +366,7 @@ impl State {
                         }
                         _ => {}
                     }
+                    crate::ui::room_info::want_pins(self);
                 }
             }
             Event::Timeline { room, diffs } => {
@@ -351,10 +423,40 @@ impl State {
                 }
                 self.toast(text, false);
             }
+            Event::Members { room, query, members } => {
+                if let Some(view) = self.room_mut().filter(|view| view.id == room) {
+                    crate::ui::autocomplete::members(view, &query, members);
+                }
+            }
+            Event::Settings(update) => crate::ui::settings::apply(self, update),
+            Event::Notify(notify) => {
+                let open = self.session().and_then(|s| s.selected.as_deref());
+                self.desktop.notify(notify, open);
+            }
+            Event::Navigate(room) => {
+                crate::ui::create_room::navigated(self);
+                self.open_room(room);
+            }
+            event @ (Event::Spaces(_) | Event::SpaceHome(_)) => crate::ui::spaces::apply(self, event),
+            event @ (Event::ThreadTimeline { .. }
+            | Event::ThreadPagination { .. }
+            | Event::Threads { .. }
+            | Event::ThreadsPagination { .. }) => crate::ui::threads::apply(self, event),
+            event @ (Event::PinnedTimeline { .. } | Event::RoomMembers { .. } | Event::UserInfo(_)) => {
+                crate::ui::room_info::apply(self, event)
+            }
+            event @ (Event::UserDirectory { .. } | Event::PublicRooms { .. }) => crate::ui::create_room::apply(self, event),
+            event @ (Event::Call(_)
+            | Event::Ring(_)
+            | Event::RingEnded(_)
+            | Event::ScreenSources(_)
+            | Event::CallDevices(_)) => crate::ui::call::apply(self, event),
+            Event::Badge(count) => self.desktop.set_badge(count),
             Event::Error(text) => {
                 if let Some(Some(Dialog::EnterRecoveryKey { busy, .. })) = self.session_mut().map(|s| s.dialog.as_mut()) {
                     *busy = false;
                 }
+                crate::ui::create_room::failed(self);
                 self.toast(text, true);
             }
         }

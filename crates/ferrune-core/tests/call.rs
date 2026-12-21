@@ -1,0 +1,120 @@
+//! A call between two Ferrune engines through a real LiveKit SFU: MatrixRTC signalling, media
+//! keys over Olm, end-to-end encrypted media, and a screen share from the X11 capture backend.
+//!
+//! It needs the call stack (Tuwunel issuing LiveKit tokens, and the SFU) and an X server to
+//! capture, so it runs under Xvfb:
+//!
+//! ```sh
+//! crates/ferrune-core/tests/call-stack/up.sh
+//! xvfb-run -a env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \
+//!     cargo test -p ferrune-core --test call -- --ignored
+//! ```
+
+#[allow(dead_code, reason = "the harness is shared with the other live tests")]
+mod support;
+
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicU64, AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use ferrune_core::{CallParticipant, CallPhase, Command, ScreenSourceKind, VideoFrame, VideoSink};
+use support::{Device, Model, User};
+
+fn participant<'a>(model: &'a Model, user: &str) -> Option<&'a CallParticipant> {
+    model.call.as_ref()?.participants.iter().find(|p| &*p.user_id == user)
+}
+
+/// Counts the pictures of a video track and remembers the last one's size and mean luma.
+#[derive(Default)]
+struct Frames {
+    count: AtomicUsize,
+    size: AtomicU64,
+    luma: AtomicU64,
+}
+
+impl VideoSink for Frames {
+    fn frame(&self, frame: &VideoFrame<'_>) {
+        let (width, height) = (frame.width() as usize, frame.height() as usize);
+        let mut y = vec![0; width * height];
+        let mut uv = vec![0; width * height / 2];
+        frame.write_nv12(&mut y, &mut uv);
+        let mean = y.iter().map(|&v| u64::from(v)).sum::<u64>() / y.len().max(1) as u64;
+        self.size.store(((width as u64) << 32) | height as u64, Ordering::Relaxed);
+        self.luma.store(mean, Ordering::Relaxed);
+        self.count.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[test]
+#[ignore = "needs the call stack and an X server"]
+fn encrypted_call_with_screen_share() {
+    let alice = User::register("alice");
+    let bob = User::register("bob");
+    let mut a = Device::login("alice", &alice);
+    let mut b = Device::login("bob", &bob);
+    let room: Arc<str> = Arc::from(alice.create_dm(&bob));
+
+    b.wait("Alice's invite", |m| m.summary(&room).filter(|r| r.is_invite).map(drop));
+    b.send(Command::JoinRoom(room.clone()));
+    b.wait("joined the DM", |m| m.summary(&room).filter(|r| !r.is_invite && r.encrypted).map(drop));
+    a.wait("Bob in the DM", |m| m.summary(&room).filter(|r| r.encrypted && r.is_dm).map(drop));
+
+    // Alice calls: she is announced and connected, and the call is encrypted like the room.
+    a.send(Command::JoinCall { room: room.clone(), camera: false });
+    let call = a.wait("Alice in the call", |m| m.call.as_ref().filter(|c| c.phase == CallPhase::Connected).cloned());
+    assert!(call.encrypted, "the call of an encrypted room is encrypted");
+    assert_eq!(call.participants.len(), 1, "nobody else yet");
+    assert!(call.participants[0].local);
+
+    // A DM call rings the other side, who answers.
+    let ring = b.wait("the ring", |m| m.rings.first().cloned());
+    assert_eq!(ring.room, room);
+    assert!(!ring.video, "an audio call");
+    b.send(Command::JoinCall { room: room.clone(), camera: false });
+
+    // Each side sees the other's membership and media.
+    a.wait("Bob's media at Alice", |m| participant(m, &bob.id).filter(|p| p.connected).map(drop));
+    b.wait("Alice's media at Bob", |m| participant(m, &alice.id).filter(|p| p.connected).map(drop));
+
+    // Alice shares her screen through the X11 capturer.
+    a.send(Command::ListScreenSources);
+    let screen = a
+        .wait("screen sources", |m| m.screen_sources.clone())
+        .into_iter()
+        .find(|source| source.kind == ScreenSourceKind::Screen)
+        .expect("X11 lists the screen");
+    a.send(Command::ShareScreen(Some(screen)));
+    a.wait("Alice sharing", |m| m.call.as_ref().filter(|c| c.screen && c.participants[0].screen.is_some()).map(drop));
+
+    // Bob receives the share and decrypts it: the decoder only produces pictures from
+    // correctly decrypted frames.
+    let feed = b.wait("Alice's screen at Bob", |m| participant(m, &alice.id).and_then(|p| p.screen.clone()));
+    let frames = Arc::new(Frames::default());
+    feed.attach(frames.clone());
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while frames.count.load(Ordering::Relaxed) < 15 {
+        assert!(Instant::now() < deadline, "only {} pictures of the shared screen arrived", frames.count.load(Ordering::Relaxed));
+        b.settle(Duration::from_millis(100));
+    }
+    let size = frames.size.load(Ordering::Relaxed);
+    assert!(size >> 32 >= 320 && size & 0xffff_ffff >= 180, "the screen arrives at a real size: {size:x}");
+    // Xvfb's root window is black; limited-range black is luma 16.
+    assert!(frames.luma.load(Ordering::Relaxed) <= 20, "pictures decode to the screen's content");
+    assert!(!participant(&b.model, &alice.id).unwrap().undecryptable, "Alice's media decrypts");
+    feed.detach();
+
+    // Stopping the share removes it at Bob.
+    a.send(Command::ShareScreen(None));
+    b.wait("share gone at Bob", |m| participant(m, &alice.id).filter(|p| p.screen.is_none()).map(drop));
+
+    // Alice hangs up; Bob sees her leave and is alone.
+    a.send(Command::LeaveCall);
+    a.wait("Alice's call ended", |m| (m.calls_ended > 0 && m.call.is_none()).then_some(()));
+    b.wait("Alice left", |m| m.call.as_ref().filter(|c| c.participants.len() == 1).map(drop));
+    b.send(Command::LeaveCall);
+    b.wait("Bob's call ended", |m| (m.calls_ended > 0 && m.call.is_none()).then_some(()));
+}

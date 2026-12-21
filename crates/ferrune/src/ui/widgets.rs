@@ -82,11 +82,14 @@ pub fn field(t: &Theme, key: &str, edit: &TextEdit, placeholder: &str, style: Te
         .placeholder(placeholder, t.text_secondary)
         .color(t.text_primary)
         .w_full()
-        .h(40.0)
         .px(12.0)
+        // 40pt tall like Compound's inputs, the 1pt border included.
+        .py((38.0 - if style.line_height > 0.0 { style.line_height } else { style.size * 1.25 }) / 2.0)
         .radius(8.0)
         .fill(t.bg_canvas)
         .border(1.0, t.border_interactive_primary)
+        .hover_border(t.border_interactive_hovered)
+        .focus_within_ring(2.0, 0.0, t.border_focused)
 }
 
 /// A count or dot badge for unread state.

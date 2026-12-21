@@ -6,14 +6,18 @@ use ferrune_core::{
     Command,
     vm::{Pagination, RoomDetails},
 };
-use rune::{Color, Cursor, El, FileDialogOptions, ScrollPos, ScrollSpec, Tx, col, el, icon, row, text, text_input};
+use rune::{
+    ClipboardContent, Color, Cursor, El, FileDialogOptions, ScrollPos, ScrollSpec, Tx, col, el, icon, row, text, text_input,
+};
 
 use crate::{
     app::{ComposerMode, RoomView, Session, State, event},
     icons,
     theme::{Theme, font},
     ui::{
+        autocomplete, call, emoji_picker,
         message::{row_key, timeline_row},
+        room_info, threads,
         widgets::{Kind, avatar, button, icon_button},
     },
 };
@@ -24,9 +28,15 @@ const PAGINATE_MARGIN: f32 = 800.0;
 pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
     let mut column = col().key("room").grow(1.0).shrink().h_full().min_h(0.0).fill(t.bg_canvas);
     if let Some(details) = &view.details {
-        column = column.child(header(s, t, details));
+        column = column.child(header(s, t, view, details));
         if details.is_invite {
             return column.child(invite(t, details));
+        }
+        if let Some(banner) = call::banner(s, session, t, details) {
+            column = column.child(banner);
+        }
+        if let Some(banner) = room_info::pinned_banner(t, view) {
+            column = column.child(banner);
         }
     } else {
         column = column.child(el().h(64.0).border_sides([0.0, 0.0, 1.0, 0.0], t.separator));
@@ -36,10 +46,53 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
         column = column.child(typing_line(t, view));
     }
     let can_send = view.details.as_ref().is_none_or(|d| d.can_send && !d.tombstoned);
-    column.child(if can_send { composer(s, session, view, t) } else { read_only(t, view.details.as_ref()) })
+    if !can_send {
+        return column.child(read_only(t, view.details.as_ref()));
+    }
+    column = column
+        .child(composer(s, session, view, t))
+        .on_drop_files(|s: &mut State, paths: &[std::path::PathBuf], _: &mut Tx| {
+            if let Some(view) = s.room_mut() {
+                view.drop_hover = false;
+            }
+            for path in paths {
+                s.send(Command::SendFile(path.clone()));
+            }
+        })
+        .on_drop_hover(|s: &mut State, over: bool, _: &mut Tx| {
+            if let Some(view) = s.room_mut() {
+                view.drop_hover = over;
+            }
+        });
+    if view.drop_hover {
+        column = column.child(drop_overlay(t));
+    }
+    column
 }
 
-fn header(s: &State, t: &Theme, details: &RoomDetails) -> El {
+/// Element's "Drop file here to upload" cover while files are dragged over the room.
+fn drop_overlay(t: &Theme) -> El {
+    col()
+        .key("drop-overlay")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .padding(16.0)
+        .child(
+            col()
+                .grow(1.0)
+                .w_full()
+                .center()
+                .gap(12.0)
+                .radius(16.0)
+                .fill(t.bg_canvas.alpha(0.92))
+                .border(2.0, t.border_accent_subtle)
+                .child(el().size(64.0, 64.0).radius(32.0).center().fill(t.bg_accent_subtle).child(icon(&icons::ATTACHMENT, 32.0).color(t.icon_accent)))
+                .child(text("Drop file here to upload").font(font::HEADING_SM).color(t.text_primary)),
+        )
+}
+
+fn header(s: &State, t: &Theme, view: &RoomView, details: &RoomDetails) -> El {
     let subtitle: Cow<'_, str> = match &details.topic {
         Some(topic) if !topic.is_empty() => Cow::Borrowed(topic.lines().next().unwrap_or_default()),
         _ if details.is_dm => Cow::Borrowed("Direct message"),
@@ -67,6 +120,9 @@ fn header(s: &State, t: &Theme, details: &RoomDetails) -> El {
                 .child(title)
                 .child(text(subtitle).font(font::BODY_SM).color(t.text_secondary).truncate()),
         )
+        .children(call::header_buttons(s, t, details))
+        .child(threads::header_button(t, view))
+        .child(room_info::header_button(t, view))
 }
 
 fn invite(t: &Theme, details: &RoomDetails) -> El {
@@ -177,7 +233,7 @@ fn read_only(t: &Theme, details: Option<&RoomDetails>) -> El {
     row().h(56.0).center().border_sides([1.0, 0.0, 0.0, 0.0], t.separator).child(text(message).font(font::BODY_MD).color(t.text_secondary))
 }
 
-fn composer(_: &State, _: &Session, view: &RoomView, t: &Theme) -> El {
+fn composer(s: &State, _: &Session, view: &RoomView, t: &Theme) -> El {
     let encrypted = view.details.as_ref().is_some_and(|d| d.encrypted);
     let placeholder = match (&view.mode, encrypted) {
         (ComposerMode::Edit { .. }, _) => "Edit message",
@@ -201,9 +257,14 @@ fn composer(_: &State, _: &Session, view: &RoomView, t: &Theme) -> El {
         .min_h(24.0)
         .max_h(240.0)
         .py(9.0)
+        .pill_colors(t.bg_accent_subtle, Some(t.text_accent))
         .on_edit_opt(|s: &mut State| s.room_mut().map(|v| &mut v.composer))
         .on_input_change(on_composer_change)
+        .on_input_selection(autocomplete::refresh)
+        .on_input_paste(paste)
         .on_submit(send);
+    let emoji = icon_button(t, "emoji-button", &icons::REACTION, "Emoji", 32.0)
+        .on_press(|s: &mut State, tx: &mut Tx| emoji_picker::open(s, emoji_picker::Target::Composer, tx));
     let attach = icon_button(t, "attach", &icons::ATTACHMENT, "Attach files", 32.0).on_press(|_: &mut State, tx: &mut Tx| {
         tx.open_files(FileDialogOptions::default(), |s: &mut State, answer, _: &mut Tx| {
             if let Ok(Some(paths)) = answer {
@@ -227,9 +288,13 @@ fn composer(_: &State, _: &Session, view: &RoomView, t: &Theme) -> El {
         .cursor(if has_text { Cursor::Pointer } else { Cursor::Default })
         .child(icon(if matches!(view.mode, ComposerMode::Edit { .. }) { &icons::CHECK } else { &icons::SEND_SOLID }, 18.0).color(if has_text { t.icon_on_solid } else { t.icon_tertiary }))
         .on_press(send);
+    if let Some(ac) = &view.autocomplete {
+        column = column.child(autocomplete::popup(s, t, ac));
+    }
     column.child(
         row()
             .key("composer-box")
+            .on_key_preview(autocomplete::on_key)
             .px(8.0)
             .gap(4.0)
             .items_end()
@@ -239,8 +304,27 @@ fn composer(_: &State, _: &Session, view: &RoomView, t: &Theme) -> El {
             .border(1.0, t.border_interactive_secondary)
             .child(attach.mb(6.0))
             .child(input)
+            .child(emoji.mb(6.0))
             .child(send_button.mb(6.0)),
     )
+}
+
+/// Pasted files upload as attachments, and so does a pasted image that came without text (a
+/// screenshot, an image copied from a browser). Anything else is ordinary text.
+fn paste(s: &mut State, content: &ClipboardContent, _: &mut Tx) -> bool {
+    if !content.files().is_empty() {
+        for path in content.files() {
+            s.send(Command::SendFile(path.clone()));
+        }
+        return true;
+    }
+    match content.image() {
+        Some(image) if content.text().trim().is_empty() => {
+            s.send(Command::SendData { bytes: image.png().to_vec(), name: "image.png".into() });
+            true
+        }
+        _ => false,
+    }
 }
 
 fn mode_banner(t: &Theme, mode: &ComposerMode) -> Option<El> {
@@ -275,7 +359,8 @@ pub fn cancel_mode(s: &mut State, _: &mut Tx) {
     }
 }
 
-fn on_composer_change(s: &mut State, _: &mut Tx) {
+fn on_composer_change(s: &mut State, tx: &mut Tx) {
+    autocomplete::refresh(s, tx);
     let Some(view) = s.room_mut() else { return };
     let typing = !view.composer.text.trim().is_empty() && !matches!(view.mode, ComposerMode::Edit { .. });
     if typing != view.typing_sent {
@@ -286,13 +371,15 @@ fn on_composer_change(s: &mut State, _: &mut Tx) {
 
 fn send(s: &mut State, tx: &mut Tx) {
     let Some(view) = s.room_mut() else { return };
-    let body = view.composer.text.trim().to_owned();
+    let (body, mentions) = autocomplete::compose(&view.composer);
+    let body = body.trim().to_owned();
     if body.is_empty() {
         return;
     }
+    view.autocomplete = None;
     let command = match std::mem::replace(&mut view.mode, ComposerMode::Normal) {
-        ComposerMode::Normal => Command::Send { body, reply_to: None },
-        ComposerMode::Reply(row) => Command::Send { body, reply_to: event(&row).and_then(|e| e.event_id.clone()) },
+        ComposerMode::Normal => Command::Send { body, reply_to: None, mentions },
+        ComposerMode::Reply(row) => Command::Send { body, reply_to: event(&row).and_then(|e| e.event_id.clone()), mentions },
         ComposerMode::Edit { item, .. } => Command::Edit { item, body },
     };
     view.composer.replace_text("");

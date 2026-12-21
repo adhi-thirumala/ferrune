@@ -8,7 +8,7 @@ use matrix_sdk::{
     ruma::{
         UInt, UserId,
         events::{
-            MessageLikeEventType,
+            MessageLikeEventType, StateEventType,
             room::message::{FormattedBody, MessageFormat, MessageType},
         },
     },
@@ -51,13 +51,17 @@ pub(crate) async fn room_summary(room: &Room) -> RoomSummary {
         unread_messages: room.num_unread_messages(),
         unread_mentions: room.num_unread_mentions(),
         unread_notifications: room.num_unread_notifications(),
-        notify: match room.cached_user_defined_notification_mode() {
-            None => NotifyMode::Default,
-            Some(RoomNotificationMode::AllMessages) => NotifyMode::AllMessages,
-            Some(RoomNotificationMode::MentionsAndKeywordsOnly) => NotifyMode::MentionsAndKeywords,
-            Some(RoomNotificationMode::Mute) => NotifyMode::Mute,
-        },
+        notify: notify_mode(room),
         latest,
+    }
+}
+
+fn notify_mode(room: &Room) -> NotifyMode {
+    match room.cached_user_defined_notification_mode() {
+        None => NotifyMode::Default,
+        Some(RoomNotificationMode::AllMessages) => NotifyMode::AllMessages,
+        Some(RoomNotificationMode::MentionsAndKeywordsOnly) => NotifyMode::MentionsAndKeywords,
+        Some(RoomNotificationMode::Mute) => NotifyMode::Mute,
     }
 }
 
@@ -95,7 +99,7 @@ pub(crate) fn profile_name(profile: &TimelineDetails<Profile>, user: &UserId) ->
     }
 }
 
-fn profile_avatar(profile: &TimelineDetails<Profile>) -> Option<MediaRef> {
+pub(crate) fn profile_avatar(profile: &TimelineDetails<Profile>) -> Option<MediaRef> {
     match profile {
         TimelineDetails::Ready(Profile { avatar_url: Some(uri), .. }) => Some(MediaRef::plain(uri)),
         _ => None,
@@ -441,6 +445,22 @@ impl vm::RoomDetails {
             is_invite: room.state() == RoomState::Invited,
             inviter,
             tombstoned: room.successor_room().is_some(),
+            is_space: room.is_space(),
+            public: room.is_public().unwrap_or(false),
+            alias: room.canonical_alias().map(|alias| Arc::from(alias.as_str())),
+            favourite: room.is_favourite(),
+            low_priority: room.is_low_priority(),
+            notify: notify_mode(room),
+            pinned: room.pinned_event_ids().unwrap_or_default().iter().map(|id| Arc::from(id.as_str())).collect(),
+            perms: power.as_ref().map_or_else(Default::default, |p| vm::Permissions {
+                invite: p.user_can_invite(&own),
+                kick: p.user_can_kick(&own),
+                ban: p.user_can_ban(&own),
+                edit_details: [StateEventType::RoomName, StateEventType::RoomTopic, StateEventType::RoomAvatar]
+                    .into_iter()
+                    .all(|kind| p.user_can_send_state(&own, kind)),
+                pin: p.user_can_send_state(&own, StateEventType::RoomPinnedEvents),
+            }),
         }
     }
 }

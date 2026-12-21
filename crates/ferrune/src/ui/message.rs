@@ -16,7 +16,11 @@ use crate::{
     app::{ComposerMode, RoomView, State},
     icons,
     theme::{Theme, font},
-    ui::{time, widgets::avatar},
+    ui::{
+        emoji_picker::{self, Target},
+        lightbox, threads, time,
+        widgets::avatar,
+    },
 };
 
 /// Messages from one sender closer together than this share a header.
@@ -103,30 +107,40 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
     if event.edited {
         body = body.child(text("(edited)").font(font::BODY_XS).color(t.text_secondary));
     }
-    if let Some(thread) = &event.thread {
+    if let (Some(thread), Some(root), false) = (&event.thread, &event.event_id, view.is_thread) {
+        let replies = format!("{} {}", thread.replies, if thread.replies == 1 { "reply" } else { "replies" });
+        let root = root.clone();
         body = body.child(
             row()
+                .key(format!("{}-thread", event.id))
+                .role("button")
+                .label(format!("Open thread, {replies}"))
+                .focusable(true)
+                .cursor(Cursor::Pointer)
                 .gap(6.0)
                 .center_y()
                 .px(8.0)
                 .py(4.0)
                 .radius(8.0)
                 .fill(t.bg_subtle_secondary)
+                .hover_fill(t.bg_tertiary_hovered)
                 .self_start()
+                .max_w(560.0)
                 .child(icon(&icons::THREADS, 16.0).color(t.icon_secondary))
-                .child(text(format!("{} {}", thread.replies, if thread.replies == 1 { "reply" } else { "replies" })).font(font::BODY_SM_SEMI).color(t.text_primary))
-                .child(text(thread.latest.as_deref().unwrap_or("")).font(font::BODY_SM).color(t.text_secondary).shrink().truncate()),
+                .child(text(replies).font(font::BODY_SM_SEMI).color(t.text_primary))
+                .child(text(thread.latest.as_deref().unwrap_or("")).font(font::BODY_SM).color(t.text_secondary).shrink().truncate())
+                .on_press(move |s: &mut State, tx: &mut Tx| threads::open(s, root.clone(), tx)),
         );
     }
     if !event.reactions.is_empty() {
-        body = body.child(reactions(t, event));
+        body = body.child(reactions(t, view, event));
     }
 
     let mut trailing = row().w(64.0).gap(4.0).justify_end().items_start().pt(2.0);
     match event.send {
         SendState::Sending => trailing = trailing.child(text("Sending…").font(font::BODY_XS).color(t.text_secondary)),
         SendState::Failed { recoverable } => {
-            let item = event.item.clone();
+            let (item, view_id) = (event.item.clone(), view.id.clone());
             trailing = trailing.child(
                 row()
                     .key(format!("{}-retry", event.id))
@@ -138,7 +152,7 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
                     .center_y()
                     .child(icon(&icons::ERROR, 14.0).color(t.icon_critical))
                     .child(text(if recoverable { "Retry" } else { "Failed" }).font(font::BODY_XS).color(t.text_critical))
-                    .on_press(move |s: &mut State| s.send(Command::RetrySend(item.clone()))),
+                    .on_press(move |s: &mut State| s.send_in(&view_id, Command::RetrySend(item.clone()))),
             );
         }
         SendState::Remote | SendState::Sent => {
@@ -155,7 +169,7 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
         Shield::Red(why) => trailing = trailing.child(icon(&icons::ERROR_SOLID, 14.0).color(t.icon_critical).help(why)),
     }
 
-    let id = event.id.clone();
+    let (id, hover_view) = (event.id.clone(), view.id.clone());
     let mut row_el = row()
         .key(event.id.as_ref())
         .role("article")
@@ -166,7 +180,7 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
         .pb(2.0)
         .fill(if hovered { t.bg_subtle_secondary } else { Color::TRANSPARENT })
         .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
-            if let Some(view) = s.room_mut() {
+            if let Some(view) = s.view_mut(&hover_view) {
                 if inside {
                     view.hover = Some(id.clone());
                 } else if view.hover.as_deref() == Some(&*id) {
@@ -178,7 +192,7 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
         .child(body)
         .child(trailing);
     if hovered {
-        row_el = row_el.child(action_bar(t, view, item, event));
+        row_el = row_el.child(action_bar(s, t, view, item, event));
     }
     row_el
 }
@@ -201,9 +215,9 @@ fn reply_quote(s: &State, t: &Theme, reply: &ReplyPreview) -> El {
         .child(text(reply.text.as_deref().unwrap_or("Loading…")).font(font::BODY_SM).color(t.text_secondary).shrink().truncate())
 }
 
-fn reactions(t: &Theme, event: &EventRow) -> El {
+fn reactions(t: &Theme, view: &RoomView, event: &EventRow) -> El {
     row().gap(4.0).flex_wrap().children(event.reactions.iter().enumerate().map(|(i, reaction)| {
-        let item = event.item.clone();
+        let (item, view_id) = (event.item.clone(), view.id.clone());
         let key = reaction.key.to_string();
         let senders = reaction.senders.iter().map(|s| s.as_ref()).collect::<Vec<_>>().join(", ");
         row()
@@ -224,11 +238,14 @@ fn reactions(t: &Theme, event: &EventRow) -> El {
             .hover_fill(t.bg_tertiary_hovered)
             .child(text(reaction.key.as_ref()).font(font::BODY_MD))
             .child(text(reaction.count.to_string()).font(font::BODY_SM_MEDIUM).color(if reaction.mine { t.text_accent } else { t.text_secondary }))
-            .on_press(move |s: &mut State| s.send(Command::React { item: item.clone(), key: key.clone() }))
+            .on_press(move |s: &mut State| s.send_in(&view_id, Command::React { item: item.clone(), key: key.clone() }))
     }))
 }
 
-fn action_bar(t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow) -> El {
+fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow) -> El {
+    // A thread view has no details of its own; the room's govern what may be done.
+    let details = s.session().and_then(|s| s.room.as_ref()).and_then(|room| room.details.as_ref());
+    let composer = if view.is_thread { "thread-composer" } else { "composer" };
     let mut bar = row()
         .key(format!("{}-actions", event.id))
         .role("toolbar")
@@ -242,7 +259,7 @@ fn action_bar(t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, event: &Event
         .border(1.0, t.separator)
         .shadow(2.0, 8.0, Color::BLACK.alpha(if t.dark { 0.4 } else { 0.08 }));
     for (i, emoji) in QUICK_REACTIONS.iter().enumerate() {
-        let item = event.item.clone();
+        let (item, view_id) = (event.item.clone(), view.id.clone());
         bar = bar.child(
             el().key(format!("{}-quick-{i}", event.id))
                 .role("button")
@@ -254,35 +271,54 @@ fn action_bar(t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, event: &Event
                 .center()
                 .hover_fill(t.bg_tertiary_hovered)
                 .child(text(*emoji).font(font::BODY_LG))
-                .on_press(move |s: &mut State| s.send(Command::React { item: item.clone(), key: (*emoji).to_owned() })),
+                .on_press(move |s: &mut State| s.send_in(&view_id, Command::React { item: item.clone(), key: (*emoji).to_owned() })),
         );
     }
+    // The emoji picker reacts in the room's timeline, not a thread's.
+    if !view.is_thread {
+        let (react_item, react_row) = (event.item.clone(), event.id.clone());
+        bar = bar.child(action(t, &format!("{}-react", event.id), &icons::REACTION_ADD, "React", move |s: &mut State, tx: &mut Tx| {
+            emoji_picker::open(s, Target::React { item: react_item.clone(), row: react_row.clone() }, tx);
+        }));
+    }
     if event.can_reply {
-        let reply = item.clone();
+        let (reply, view_id) = (item.clone(), view.id.clone());
         bar = bar.child(action(t, &format!("{}-reply", event.id), &icons::REPLY, "Reply", move |s: &mut State, tx: &mut Tx| {
-            if let Some(view) = s.room_mut() {
+            if let Some(view) = s.view_mut(&view_id) {
                 view.mode = ComposerMode::Reply(reply.clone());
             }
-            tx.focus("composer", false);
+            tx.focus(composer, false);
+        }));
+    }
+    if let (false, true, Some(root)) = (view.is_thread, event.can_reply, event.event_id.clone()) {
+        bar = bar.child(action(t, &format!("{}-thread", event.id), &icons::THREADS, "Reply in thread", move |s: &mut State, tx: &mut Tx| {
+            threads::open(s, root.clone(), tx);
         }));
     }
     if event.editable {
         let edit = item.clone();
         let key = event.item.clone();
-        let body = event.content.summary();
+        let (body, view_id) = (event.content.summary(), view.id.clone());
         bar = bar.child(action(t, &format!("{}-edit", event.id), &icons::EDIT, "Edit", move |s: &mut State, tx: &mut Tx| {
-            if let Some(view) = s.room_mut() {
+            if let Some(view) = s.view_mut(&view_id) {
                 view.mode = ComposerMode::Edit { item: key.clone(), row: edit.clone() };
                 view.composer.replace_text(body.to_string());
             }
-            tx.focus("composer", false);
+            tx.focus(composer, false);
         }));
     }
-    let can_delete = event.own || view.details.as_ref().is_some_and(|d| d.can_redact_others);
+    if let (Some(details), Some(event_id)) = (details.filter(|d| d.perms.pin), event.event_id.clone()) {
+        let pinned = details.pinned.contains(&event_id);
+        let (glyph, label) = if pinned { (&icons::UNPIN, "Unpin") } else { (&icons::PIN, "Pin") };
+        bar = bar.child(action(t, &format!("{}-pin", event.id), glyph, label, move |s: &mut State, _: &mut Tx| {
+            s.send(Command::Pin { event: event_id.clone(), pinned: !pinned });
+        }));
+    }
+    let can_delete = event.own || details.is_some_and(|d| d.can_redact_others);
     if can_delete && !matches!(event.content, Content::Redacted) {
-        let key = event.item.clone();
+        let (key, view_id) = (event.item.clone(), view.id.clone());
         bar = bar.child(action(t, &format!("{}-delete", event.id), &icons::DELETE, "Remove", move |s: &mut State, _: &mut Tx| {
-            s.send(Command::Redact { item: key.clone(), reason: None });
+            s.send_in(&view_id, Command::Redact { item: key.clone(), reason: None });
         }));
     }
     let copy = event.content.summary();
@@ -322,8 +358,8 @@ fn content(s: &State, t: &Theme, event: &EventRow) -> El {
             }
             rendered
         }
-        Content::Image(media) | Content::Sticker(media) => image(s, t, media, false),
-        Content::Video(media) => image(s, t, media, true),
+        Content::Image(media) | Content::Sticker(media) => image(s, t, event, media, false),
+        Content::Video(media) => image(s, t, event, media, true),
         Content::Audio(media) | Content::File(media) => file(t, media),
         Content::Location { body } => muted_line(t, &icons::PIN, body),
         Content::Poll { question, answers } => col()
@@ -349,11 +385,24 @@ fn muted_line(t: &Theme, glyph: &'static rune::Icon, line: &str) -> El {
         .child(text(line).font(font::MESSAGE.italic()).color(t.text_secondary).wrap().shrink())
 }
 
-fn image(s: &State, t: &Theme, media: &Media, video: bool) -> El {
+fn image(s: &State, t: &Theme, event: &EventRow, media: &Media, video: bool) -> El {
     let (w, h) = fit(media.width.unwrap_or(320), media.height.unwrap_or(240), 360.0, 320.0);
     let source = media.thumbnail.as_ref().unwrap_or(&media.source);
     let px = (w.max(h) * 2.0) as u32;
-    let mut frame = el().size(w, h).radius(12.0).clip_rounded(12.0).fill(t.bg_subtle_secondary).center().label(media.name.as_ref());
+    let id = event.id.clone();
+    let mut frame = el()
+        .key(format!("{}-media", event.id))
+        .role("button")
+        .label(media.name.as_ref())
+        .help("View")
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .size(w, h)
+        .radius(12.0)
+        .clip_rounded(12.0)
+        .fill(t.bg_subtle_secondary)
+        .center()
+        .on_press(move |s: &mut State| lightbox::open(s, &id));
     if let Some(pixels) = s.images.pixels(s.engine.as_ref(), source, MediaSize::Thumbnail(px)) {
         frame = frame.pixels_fit(&pixels, SurfaceFit::Fill);
     } else if s.images.failed(source, MediaSize::Thumbnail(px)) {

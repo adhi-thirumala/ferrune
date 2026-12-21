@@ -14,7 +14,7 @@ use crate::{
     theme::{Theme, font},
     ui::{
         menu::{MenuItem, menu},
-        time,
+        spaces, time,
         widgets::{avatar, badge, dot, field, icon_button},
     },
 };
@@ -37,16 +37,6 @@ pub fn space_bar(s: &State, session: &Session, t: &Theme) -> El {
                 session.account_menu = !session.account_menu;
             }
         });
-    let home = el()
-        .key("space-home")
-        .role("button")
-        .label("Home")
-        .a11y_selected(true)
-        .size(40.0, 40.0)
-        .radius(12.0)
-        .center()
-        .fill(t.bg_tertiary_selected)
-        .child(icon(&icons::HOME_SOLID, 24.0).color(t.icon_primary));
     col()
         .w(68.0)
         .h_full()
@@ -57,7 +47,7 @@ pub fn space_bar(s: &State, session: &Session, t: &Theme) -> El {
         .fill(t.bg_subtle_secondary)
         .child(user)
         .child(el().w(36.0).h(1.0).fill(t.separator))
-        .child(home)
+        .child(spaces::bar(s, session, t))
 }
 
 pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
@@ -83,9 +73,13 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
         .h(48.0)
         .px(16.0)
         .center_y()
-        .child(text("Home").font(font::HEADING_SM).color(t.text_primary).grow(1.0).shrink().truncate())
+        .child(text(spaces::title(session).unwrap_or("Home")).font(font::HEADING_SM).color(t.text_primary).grow(1.0).shrink().truncate())
         .child(sync_indicator(t, session.sync))
-        .child(icon_button(t, "compose", &icons::COMPOSE, "Start chat", 32.0));
+        .child(icon_button(t, "compose", &icons::COMPOSE, "Add", 32.0).on_press(|s: &mut State| {
+            if let Some(session) = s.session_mut() {
+                session.compose_menu = !session.compose_menu;
+            }
+        }));
     let chips = row().px(16.0).pb(8.0).gap(8.0).flex_wrap().children(RoomFilter::CHIPS.into_iter().map(|filter| chip(t, session, filter)));
 
     let mut panel = col()

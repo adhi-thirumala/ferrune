@@ -18,7 +18,10 @@ use tracing::{error, warn};
 
 use crate::{
     Command, Config, Event, Sink, SyncStatus, auth, crypto::Crypto, media, rooms::RoomList, secrets::Paths,
-    timeline::OpenRoom, vm::Account,
+    settings::Settings, timeline::OpenRoom, vm::Account,
+    directory, room_admin,
+    spaces::{SpaceRooms, Spaces},
+    call::Calls,
 };
 
 /// Shared, immutable engine context handed to every task.
@@ -50,6 +53,8 @@ pub(crate) enum Internal {
     SessionReady(Client),
     /// The server revoked the session.
     SessionRevoked(String),
+    /// The selected space's rooms changed; `None` lifts the room list's space narrowing.
+    SpaceRooms(Option<SpaceRooms>),
 }
 
 /// A spawned task aborted when its owner drops it.
@@ -73,6 +78,9 @@ struct Session {
     rooms: RoomList,
     open: Option<OpenRoom>,
     crypto: Crypto,
+    settings: Settings,
+    spaces: Spaces,
+    calls: Calls,
     _watchers: Vec<Task>,
 }
 
@@ -110,6 +118,11 @@ pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedRe
                         auth::forget(&ctx).await;
                     }
                     ctx.emit(Event::LoggedOut { reason: Some(reason) });
+                }
+                Internal::SpaceRooms(rooms) => {
+                    if let Phase::Active(session) = &mut phase {
+                        session.rooms.set_space(rooms);
+                    }
                 }
             },
         }
@@ -176,6 +189,7 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
             session.open = None;
             match session.client.get_room(&room_id(&id)) {
                 Some(room) => {
+                    session.rooms.set_open(&session.sync, Some(id));
                     session.open = Some(OpenRoom::open(ctx.clone(), room).await);
                 }
                 None => ctx.error("Couldn't open room", "unknown room"),
@@ -183,6 +197,7 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         }
         Command::CloseRoom => {
             session.open = None;
+            session.rooms.set_open(&session.sync, None);
             ctx.emit(Event::Room(None));
         }
         Command::JoinRoom(id) | Command::LeaveRoom(id) | Command::SetFavourite { room: id, .. }
@@ -241,15 +256,33 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         | Command::AcceptVerification
         | Command::ConfirmEmoji
         | Command::RejectEmoji
-        | Command::CancelVerification) => session.crypto.handle(command),
-        command => match &mut session.open {
-            Some(open) => open.handle(command).await,
-            None => warn!("dropping {command:?}: no open room"),
-        },
+        | Command::CancelVerification
+        | Command::VerifyDevice(_)) => session.crypto.handle(command),
+        Command::Settings(request) => session.settings.handle(request),
+        Command::OpenLink(link) => session.settings.open_link(link),
+        Command::SelectSpace(space) => session.spaces.select(space.as_deref().map(room_id)).await,
+        Command::PaginateSpace => session.spaces.paginate(),
+        command @ (Command::JoinCall { .. }
+        | Command::LeaveCall
+        | Command::DeclineCall { .. }
+        | Command::CallMicrophone(_)
+        | Command::CallCamera(_)
+        | Command::ShareScreen(_)
+        | Command::ListScreenSources
+        | Command::ListCallDevices
+        | Command::SelectCallDevice { .. }) => session.calls.handle(command),
+        command => {
+            let Some(command) = room_admin::command(ctx, &session.client, command) else { return };
+            let Some(command) = directory::command(ctx, &session.client, command) else { return };
+            match &mut session.open {
+                Some(open) => open.handle(command).await,
+                None => warn!("dropping {command:?}: no open room"),
+            }
+        }
     }
 }
 
-fn room_id(id: &str) -> OwnedRoomId {
+pub(crate) fn room_id(id: &str) -> OwnedRoomId {
     RoomId::parse(id).expect("room ids come from the engine")
 }
 
@@ -264,6 +297,10 @@ async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_s
 
     let sync = Arc::new(SyncService::builder(client.clone()).with_offline_mode().build().await?);
     let rooms = RoomList::start(ctx.clone(), sync.room_list_service());
+    // Registers the notification handler, so it must run before the first sync response.
+    let settings = Settings::start(ctx.clone(), client.clone()).await;
+    // Registers the ring handler, so it too must run before the first sync response.
+    let calls = Calls::start(ctx.clone(), client.clone());
     sync.start().await;
 
     let watchers = vec![
@@ -272,12 +309,15 @@ async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_s
         Task::spawn(load_profile(ctx.clone(), client.clone(), account)),
     ];
     let crypto = Crypto::start(ctx.clone(), client.clone());
-    Ok(Session { client, sync, rooms, open: None, crypto, _watchers: watchers })
+    let spaces = Spaces::start(ctx.clone(), client.clone()).await;
+    Ok(Session { client, sync, rooms, open: None, crypto, settings, spaces, calls, _watchers: watchers })
 }
 
 fn watch_sync(ctx: Arc<Ctx>, sync: Arc<SyncService>) -> Task {
     Task::spawn(async move {
         let mut states = sync.state();
+        // The service was started before this subscription; report where it already is.
+        states.reset();
         while let Some(state) = states.next().await {
             let status = match state {
                 sync_service::State::Idle => SyncStatus::Connecting,
@@ -296,7 +336,7 @@ fn watch_sync(ctx: Arc<Ctx>, sync: Arc<SyncService>) -> Task {
     })
 }
 
-async fn load_profile(ctx: Arc<Ctx>, client: Client, mut account: Account) {
+pub(crate) async fn load_profile(ctx: Arc<Ctx>, client: Client, mut account: Account) {
     match client.account().fetch_user_profile().await {
         Ok(profile) => {
             account.display_name = profile.get_static::<DisplayName>().ok().flatten().map(Arc::from);

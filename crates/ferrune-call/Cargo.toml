@@ -1,0 +1,18 @@
+[package]
+name = "ferrune-call"
+description = "Media for Ferrune calls: LiveKit rooms, platform audio, camera and screen capture."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+livekit = { version = "0.14", default-features = false, features = ["native", "rustls-tls-native-roots", "glib-main-loop"] }
+nokhwa = { version = "0.10.11", features = ["input-native"] }
+tokio.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+futures-util.workspace = true
+
+[lints]
+workspace = true

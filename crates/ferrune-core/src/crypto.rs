@@ -2,7 +2,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use futures_util::StreamExt;
+use futures_util::{
+    FutureExt, StreamExt,
+    future::{BoxFuture, Shared},
+};
 use matrix_sdk::{
     Client,
     encryption::{
@@ -12,7 +15,7 @@ use matrix_sdk::{
         verification::{SasState, SasVerification, VerificationRequest, VerificationRequestState},
     },
     ruma::{
-        UserId,
+        DeviceId, UserId,
         events::{
             key::verification::{VerificationMethod, request::ToDeviceKeyVerificationRequestEvent},
             room::message::{MessageType, OriginalSyncRoomMessageEvent},
@@ -37,6 +40,11 @@ pub(crate) struct Crypto {
     ctx: Arc<Ctx>,
     client: Client,
     flow: Arc<Mutex<Flow>>,
+    /// Resolves once the SDK's post-login E2EE setup (cross-signing bootstrap, backup resume and
+    /// automatic backup creation) has finished. Commands wait for it: enabling recovery while
+    /// that setup is still creating a backup would create a second backup version, leaving the
+    /// recovery key stored for one and the server's latest backup the other.
+    setup: Shared<BoxFuture<'static, ()>>,
     _tasks: Vec<Task>,
 }
 
@@ -45,14 +53,18 @@ impl Crypto {
         let flow = Arc::new(Mutex::new(Flow::default()));
         listen_for_requests(&ctx, &client, &flow);
         let tasks = vec![watch_security(ctx.clone(), client.clone())];
-        Self { ctx, client, flow, _tasks: tasks }
+        let encryption = client.encryption();
+        let setup = async move { encryption.wait_for_e2ee_initialization_tasks().await }.boxed().shared();
+        Self { ctx, client, flow, setup, _tasks: tasks }
     }
 
     pub fn handle(&self, command: Command) {
         let ctx = self.ctx.clone();
         let client = self.client.clone();
         let flow = self.flow.clone();
+        let setup = self.setup.clone();
         tokio::spawn(async move {
+            setup.await;
             if let Err(err) = run(&ctx, &client, &flow, command).await {
                 ctx.error("Encryption", err);
             }
@@ -90,6 +102,18 @@ async fn run(ctx: &Arc<Ctx>, client: &Client, flow: &Arc<Mutex<Flow>>, command: 
                 .ok_or("This user hasn't set up cross-signing")?;
             let request =
                 identity.request_verification_with_methods(vec![VerificationMethod::SasV1]).await.map_err(|e| e.to_string())?;
+            ctx.emit(Event::Verification(Some(Verification::Waiting)));
+            track_request(ctx.clone(), flow.clone(), request);
+        }
+        Command::VerifyDevice(device) => {
+            let user = client.user_id().ok_or("not logged in")?;
+            let device = encryption
+                .get_device(user, <&DeviceId>::from(&*device))
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or("This session has no encryption keys yet")?;
+            let request =
+                device.request_verification_with_methods(vec![VerificationMethod::SasV1]).await.map_err(|e| e.to_string())?;
             ctx.emit(Event::Verification(Some(Verification::Waiting)));
             track_request(ctx.clone(), flow.clone(), request);
         }

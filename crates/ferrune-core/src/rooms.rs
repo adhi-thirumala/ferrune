@@ -12,9 +12,9 @@ use matrix_sdk_ui::{
         RoomListItem, RoomListLoadingState,
         filters::{
             BoxedFilterFn, ReadReceiptsCategory, RoomCategory, new_filter_all, new_filter_category,
-            new_filter_deduplicate_versions, new_filter_favourite, new_filter_invite, new_filter_low_priority,
-            new_filter_non_left, new_filter_normalized_match_room_name, new_filter_not, new_filter_read_receipts,
-            new_filter_space,
+            new_filter_deduplicate_versions, new_filter_favourite, new_filter_identifiers, new_filter_invite,
+            new_filter_low_priority, new_filter_non_left, new_filter_normalized_match_room_name, new_filter_not,
+            new_filter_read_receipts, new_filter_space,
         },
     },
     sync_service::SyncService,
@@ -26,6 +26,7 @@ use crate::{
     Event,
     convert::room_summary,
     engine::{Ctx, Task},
+    spaces::SpaceRooms,
     vm::{RoomFilter, RoomSummary},
 };
 
@@ -41,7 +42,12 @@ pub(crate) struct RoomList {
     ops: mpsc::UnboundedSender<ListOp>,
     filter: RoomFilter,
     search: String,
+    /// The selected space's rooms, which the list is narrowed to.
+    space: Option<SpaceRooms>,
     visible: Vec<Arc<str>>,
+    /// The open room, subscribed whether or not its row is on screen, so its full state (pins
+    /// included) stays live.
+    open: Option<Arc<str>>,
     _task: Task,
 }
 
@@ -52,7 +58,9 @@ impl RoomList {
             ops,
             filter: RoomFilter::All,
             search: String::new(),
+            space: None,
             visible: Vec::new(),
+            open: None,
             _task: Task::spawn(run(ctx, service, rx)),
         };
         list.apply_filter();
@@ -73,17 +81,33 @@ impl RoomList {
         }
     }
 
+    pub fn set_space(&mut self, space: Option<SpaceRooms>) {
+        self.space = space;
+        self.apply_filter();
+    }
+
     pub fn load_more(&self) {
         self.ops.send(ListOp::More).ok();
     }
 
     /// Subscribes the rooms on screen so their latest events and unread counts stay live.
     pub fn set_visible(&mut self, sync: &SyncService, rooms: Vec<Arc<str>>) {
-        if self.visible == rooms {
-            return;
+        if self.visible != rooms {
+            self.visible = rooms;
+            self.subscribe(sync);
         }
-        let ids: Vec<OwnedRoomId> = rooms.iter().filter_map(|id| RoomId::parse(&**id).ok()).collect();
-        self.visible = rooms;
+    }
+
+    pub fn set_open(&mut self, sync: &SyncService, room: Option<Arc<str>>) {
+        if self.open != room {
+            self.open = room;
+            self.subscribe(sync);
+        }
+    }
+
+    fn subscribe(&self, sync: &SyncService) {
+        let ids: Vec<OwnedRoomId> =
+            self.visible.iter().chain(&self.open).filter_map(|id| RoomId::parse(&**id).ok()).collect();
         let service = sync.room_list_service();
         tokio::spawn(async move {
             let refs: Vec<&RoomId> = ids.iter().map(|id| &**id).collect();
@@ -106,6 +130,9 @@ impl RoomList {
             RoomFilter::Invites => all.push(Box::new(new_filter_invite())),
             RoomFilter::Favourites => all.push(Box::new(new_filter_favourite())),
             RoomFilter::LowPriority => all.push(Box::new(new_filter_low_priority())),
+        }
+        if let Some(space) = &self.space {
+            all.push(Box::new(new_filter_identifiers(space.iter().cloned().collect())));
         }
         let search = self.search.trim();
         if !search.is_empty() {

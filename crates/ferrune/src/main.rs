@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod desktop;
 mod icons;
 mod media;
 mod secrets;
@@ -16,17 +17,20 @@ mod ui;
 use std::sync::Arc;
 
 use ferrune_core::{Command, Config, Engine};
-use rune::{App, AppSpec, dirs::AppDirs};
+use rune::{App, AppSpec, Tx, WindowHandle, dirs::AppDirs, prefs::Prefs};
 
-use crate::app::State;
+use crate::{app::State, desktop::Desktop};
 
 const APP_ID: &str = "im.ferrune.Ferrune";
 
 fn main() {
     let headless = rune::is_headless();
     rune::set_app_id(APP_ID);
-    if !headless && !rune::single_instance(APP_ID) {
-        return;
+    if !headless {
+        desktop::register();
+        if !rune::single_instance(APP_ID) {
+            return;
+        }
     }
     let dirs = AppDirs::new(APP_ID).expect("a home folder to keep Ferrune's data in");
     let _log_guard = init_logging(&dirs, headless);
@@ -36,7 +40,7 @@ fn main() {
         on_key: Some(ui::on_key),
         setup: Some(State::setup),
         scenes: ui::scenes::SCENES,
-        ..AppSpec::new("Ferrune", (1280.0, 820.0), || State::new(None), ui::view)
+        ..AppSpec::new("Ferrune", (1280.0, 820.0), || State::new(None, Desktop::new(Prefs::memory(), "logs".into())), ui::view)
     };
     let mut app = App::new(spec);
     if headless {
@@ -45,6 +49,24 @@ fn main() {
     }
 
     let handle = app.handle();
+    let mut desktop = Desktop::new(Prefs::open(APP_ID), dirs.logs().to_owned());
+    desktop.attach(handle.clone());
+    app = app
+        .keep_running()
+        .color_scheme(desktop.prefs.theme.scheme())
+        .on_focus(desktop::on_focus)
+        .on_close(desktop::on_close)
+        .on_quit(desktop::on_quit)
+        .on_placement(desktop::on_placement)
+        .on_open_url(desktop::on_open_url);
+    if let Some(placement) = desktop.placement() {
+        app = app.window_placement(placement);
+    }
+    let window_handle = handle.clone();
+    app = app.on_window(move |window: &WindowHandle| {
+        let window = window.clone();
+        window_handle.update(move |s: &mut State, _: &mut Tx| desktop::on_window(s, window));
+    });
     let sink = {
         let handle = handle.clone();
         Arc::new(move |event| handle.update(move |s: &mut State, tx| s.apply(event, tx)))
@@ -64,7 +86,7 @@ fn main() {
             return;
         }
     };
-    app = app.init(move || State::new(Some(engine))).on_ready(move |_| {
+    app = app.init(move || State::new(Some(engine), desktop)).on_ready(move |_| {
         handle.update(|s: &mut State, _| s.send(Command::Restore));
     });
     app.run();

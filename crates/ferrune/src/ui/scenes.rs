@@ -3,18 +3,39 @@
 use std::sync::Arc;
 
 use ferrune_core::{
-    ServerInfo, SyncStatus,
+    AccountInfo, CrossSigning, Device, Moderation, PublicRoom, PushSettings, Role, RoomMember, ServerInfo, SpaceChild,
+    SpaceHome, SpaceSummary, SyncStatus, ThreadReply, ThreadSummary, UserInfo,
     vm::{
-        Account, Content, EventRow, ItemKey, LatestPreview, NotifyMode, Pagination, Reaction, ReplyPreview, RichText,
+        Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, Member, NotifyMode, Pagination, Reaction,
+        ReplyPreview, RichText,
         RoomDetails, RoomFilter, RoomSummary, Security, SendState, Shield, TextKind, TimelineRow, Typing, Verification,
+        DeviceTrust, Permissions, Recovery, ThreadInfo,
     },
 };
 use imbl::Vector;
 use rune::TextEdit;
 
-use crate::app::{ComposerMode, Dialog, Login, LoginStep, Phase, RoomView, Session, State};
+use ferrune_core::{
+    CallDeviceList, CallDevices, CallParticipant, CallPhase, CallState, IncomingCall, ScreenSource, ScreenSourceKind,
+    VideoFeed,
+};
 
-pub const SCENES: &[(&str, fn(&mut State))] = &[
+use crate::{
+    app::{ComposerMode, Dialog, Login, LoginStep, Phase, RoomView, Session, State},
+    ui::{
+        autocomplete::{Autocomplete, Suggestions},
+        call::Picker,
+        emoji_picker::{EmojiState, Target},
+        lightbox::Lightbox,
+        create_room::{CreateForm, Explore, RoomDialog, UserSearch},
+        room_info::{Panel, RightPanel},
+        settings::{Form, SettingsData, SettingsView, Tab},
+    },
+};
+
+type Scene = (&'static str, fn(&mut State));
+
+pub const SCENES: &[Scene] = &[
     ("login", |s| s.phase = Phase::Login(Box::new(Login::new(None)))),
     ("credentials", credentials),
     ("home", home),
@@ -37,10 +58,378 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         room.mode = ComposerMode::Reply(room.items[3].clone());
         room.composer = TextEdit::new("Sounds good, see you there");
     }),
+    ("emoji-picker", |s| {
+        home(s);
+        let session = session(s);
+        session.emoji.recent = ["🎉", "👍", "❤️", "😂"].into_iter().filter_map(emojis::get).collect();
+        session.emoji.show(Target::Composer);
+    }),
+    ("lightbox", |s| {
+        home(s);
+        session(s).lightbox = Some(Lightbox {
+            media: Media {
+                name: "room-list.png".into(),
+                source: MediaRef::preview("mxc://example.org/room-list"),
+                thumbnail: None,
+                mime: Some("image/png".into()),
+                size: Some(482_133),
+                width: Some(1280),
+                height: Some(820),
+                duration_ms: None,
+                caption: None,
+            },
+            video: false,
+            sender: "@bob:example.org".into(),
+            sender_name: "Bob".into(),
+            ts: now() - 2 * 60_000,
+            zoom: None,
+        });
+    }),
+    ("settings-account", |s| settings(s, Tab::Account)),
+    ("settings-sessions", |s| settings(s, Tab::Sessions)),
+    ("settings-notifications", |s| settings(s, Tab::Notifications)),
+    ("settings-appearance", |s| settings(s, Tab::Appearance)),
+    ("settings-preferences", |s| settings(s, Tab::Preferences)),
+    ("settings-security", |s| settings(s, Tab::Security)),
+    ("settings-help", |s| settings(s, Tab::Help)),
+    ("settings-password", |s| {
+        settings(s, Tab::Account);
+        let view = session(s).settings.as_mut().expect("settings scene");
+        view.form = Some(Form::Password { old: TextEdit::default().secure(), new: TextEdit::default().secure(), confirm: TextEdit::default().secure() });
+        view.error = Some("Your current password is incorrect".into());
+    }),
+    ("autocomplete", |s| {
+        home(s);
+        let room = session(s).room.as_mut().expect("home opens a room");
+        room.composer = TextEdit::new("Thanks @ca");
+        room.autocomplete = Some(Autocomplete::preview(
+            "Thanks @ca".find('@').expect("has a mention"),
+            "ca",
+            Suggestions::Members(Box::new([
+                Member { user_id: "@carol:example.org".into(), name: "Carol".into(), avatar: None },
+                Member { user_id: "@cassie:example.org".into(), name: "Cassie Lee".into(), avatar: None },
+                Member { user_id: "@oscar:example.org".into(), name: "Oscar".into(), avatar: None },
+            ])),
+        ));
+    }),
+    // Threads, spaces and room management
+    ("spaces", spaces),
+    ("room-info", |s| right(s, Panel::Info)),
+    ("members", |s| {
+        right(s, Panel::Members);
+        let room = session(s).room.as_mut().expect("home opens a room");
+        room.right.members = Some(members());
+        crate::ui::members::refilter(&mut room.right);
+    }),
+    ("user-info", |s| {
+        right(s, Panel::User("@bob:example.org".into()));
+        session(s).room.as_mut().expect("home opens a room").right.user = Some(UserInfo {
+            room: "!design:example.org".into(),
+            user_id: "@bob:example.org".into(),
+            name: "Bob".into(),
+            avatar: None,
+            role: Role::Moderator,
+            is_self: false,
+            member: true,
+            banned: false,
+            ignored: false,
+            verified: Some(false),
+            can_kick: true,
+            can_ban: true,
+        });
+    }),
+    ("room-settings", |s| {
+        right(s, Panel::Settings);
+        let room = session(s).room.as_mut().expect("home opens a room");
+        room.right.name = TextEdit::new("Design");
+        room.right.topic = TextEdit::new("Element-style UI for Ferrune");
+    }),
+    ("pinned", |s| {
+        right(s, Panel::Pinned);
+        let room = session(s).room.as_mut().expect("home opens a room");
+        if let Some(details) = room.details.as_mut() {
+            details.pinned = Box::new(["$e3".into(), "$e5".into()]);
+        }
+        room.right.pinned = room.items.iter().filter(|row| matches!(crate::app::event(row), Some(e) if matches!(e.id.as_ref(), "e3" | "e5"))).cloned().collect();
+    }),
+    ("threads", |s| {
+        right(s, Panel::Threads);
+        session(s).room.as_mut().expect("home opens a room").right.threads = threads();
+    }),
+    ("thread", thread),
+    ("compose-menu", |s| {
+        home(s);
+        session(s).compose_menu = true;
+    }),
+    ("create-room", |s| {
+        home(s);
+        session(s).room_dialog = Some(RoomDialog::Create(CreateForm {
+            name: TextEdit::new("Release planning"),
+            topic: TextEdit::new("Shipping Ferrune 1.0"),
+            public: false,
+            encrypted: true,
+            space: false,
+            parent: None,
+            busy: false,
+        }));
+    }),
+    ("start-chat", |s| {
+        home(s);
+        session(s).room_dialog = Some(RoomDialog::StartChat(UserSearch { query: TextEdit::new("car"), results: directory(), busy: false }));
+    }),
+    ("invite", |s| {
+        home(s);
+        session(s).room_dialog = Some(RoomDialog::Invite {
+            room: "!design:example.org".into(),
+            search: UserSearch { query: TextEdit::new("car"), results: directory(), busy: false },
+        });
+    }),
+    ("explore", |s| {
+        home(s);
+        let room = |id: &str, name: &str, topic: &str, members: u64, is_space: bool, joined: bool| PublicRoom {
+            id: id.into(),
+            name: name.into(),
+            topic: Some(topic.into()),
+            alias: Some(format!("#{}:example.org", name.to_lowercase().replace(' ', "-")).into()),
+            avatar: None,
+            members,
+            is_space,
+            joined,
+        };
+        session(s).room_dialog = Some(RoomDialog::Explore(Explore {
+            query: TextEdit::new("rust"),
+            server: TextEdit::default(),
+            rooms: vec![
+                room("!rust:example.org", "Rust", "Everything Rust", 12_408, false, false),
+                room("!sdk:example.org", "Matrix Rust SDK", "Development of matrix-rust-sdk", 1_204, false, true),
+                room("!rustspace:example.org", "Rust Community", "Rooms of the Rust community", 3_311, true, false),
+            ],
+            next: Some("next".into()),
+            loading: false,
+            busy: false,
+        }));
+    }),
+    ("moderate", |s| {
+        right(s, Panel::Members);
+        let room = session(s).room.as_mut().expect("home opens a room");
+        room.right.members = Some(members());
+        crate::ui::members::refilter(&mut room.right);
+        session(s).room_dialog = Some(RoomDialog::Moderate {
+            user: "@bob:example.org".into(),
+            name: "Bob".into(),
+            action: Moderation::Ban,
+            reason: TextEdit::new("Spam"),
+        });
+    }),
+    // Calls
+    ("call", |s| call(s, false)),
+    ("call-screen-share", |s| call(s, true)),
+    ("call-screen-picker", |s| {
+        call(s, false);
+        let source = |id, title: &str, kind| ScreenSource { id, title: title.into(), kind };
+        s.calls.picker = Some(Picker::Screens(Some(vec![
+            source(1, "Screen 1", ScreenSourceKind::Screen),
+            source(2, "Screen 2", ScreenSourceKind::Screen),
+            source(3, "Ferrune", ScreenSourceKind::Window),
+            source(4, "Terminal — cargo run", ScreenSourceKind::Window),
+        ])));
+    }),
+    ("call-devices", |s| {
+        call(s, false);
+        let device = |id: &str, name: &str| ferrune_core::CallDevice { id: id.into(), name: name.into() };
+        s.calls.picker = Some(Picker::Devices(Some(CallDeviceList {
+            devices: CallDevices {
+                microphones: vec![device("mic-1", "Built-in microphone"), device("mic-2", "USB headset")],
+                speakers: vec![device("out-1", "Built-in speakers"), device("out-2", "USB headset")],
+                cameras: vec![device("0", "Integrated camera")],
+            },
+            microphone: Some("mic-2".into()),
+            speaker: None,
+            camera: Some("0".into()),
+        })));
+    }),
+    ("call-return", |s| {
+        call(s, false);
+        s.calls.expanded = false;
+    }),
+    ("call-join", |s| {
+        home(s);
+        let rooms = &mut session(s).rooms;
+        rooms.set(0, Arc::new(RoomSummary { has_call: true, ..(*rooms[0]).clone() }));
+    }),
+    ("call-ring", |s| {
+        home(s);
+        s.calls.rings.push(IncomingCall {
+            room: "!bob:example.org".into(),
+            notification: "$ring".into(),
+            caller: "Bob".into(),
+            avatar: None,
+            video: true,
+        });
+    }),
 ];
+
+/// Alice in the Design room's call with three others, one with the camera on; `presenting`
+/// adds Bob's screen share. Video is a synthetic test picture.
+fn call(s: &mut State, presenting: bool) {
+    home(s);
+    let participant = |user: &str, name: &str, local: bool| CallParticipant {
+        user_id: user.into(),
+        device_id: "DEVICE".into(),
+        name: name.into(),
+        avatar: None,
+        local,
+        connected: true,
+        muted: false,
+        speaking: false,
+        undecryptable: false,
+        camera: None,
+        screen: None,
+    };
+    let participants = vec![
+        CallParticipant { camera: Some(VideoFeed::new()), ..participant("@alice:example.org", "Alice", true) },
+        CallParticipant { speaking: true, screen: presenting.then(VideoFeed::new), ..participant("@bob:example.org", "Bob", false) },
+        CallParticipant { muted: true, ..participant("@carol:example.org", "Carol", false) },
+        CallParticipant { connected: false, ..participant("@dave:example.org", "Dave", false) },
+    ];
+    crate::ui::call::apply(
+        s,
+        ferrune_core::Event::Call(Some(Box::new(CallState {
+            room: "!design:example.org".into(),
+            phase: CallPhase::Connected,
+            encrypted: true,
+            microphone: true,
+            camera: true,
+            screen: false,
+            participants,
+        }))),
+    );
+    let call = s.calls.call.as_ref().expect("scene call");
+    for (n, feed) in call.participants.iter().flat_map(|p| [&p.camera, &p.screen]).flatten().enumerate() {
+        let surface = s.calls.surface(feed).expect("a surface per feed");
+        surface.push_bytes(rune::native_surface::synthetic(1280, 720, n as u64 * 40), 1).expect("valid picture");
+    }
+}
 
 fn session(s: &mut State) -> &mut Session {
     s.session_mut().expect("scene has a session")
+}
+
+fn right(s: &mut State, panel: Panel) {
+    home(s);
+    session(s).room.as_mut().expect("home opens a room").right.open = panel;
+}
+
+fn members() -> Arc<[RoomMember]> {
+    [
+        ("@alice:example.org", "Alice", Role::Owner, false),
+        ("@bob:example.org", "Bob", Role::Moderator, false),
+        ("@carol:example.org", "Carol", Role::User, false),
+        ("@dave:example.org", "Dave", Role::User, false),
+        ("@erin:example.org", "Erin", Role::User, false),
+        ("@frank:example.org", "Frank", Role::User, true),
+    ]
+    .into_iter()
+    .map(|(id, name, role, invited)| RoomMember { user_id: id.into(), name: name.into(), avatar: None, role, invited })
+    .collect()
+}
+
+fn directory() -> Box<[Member]> {
+    Box::new([
+        Member { user_id: "@carol:example.org".into(), name: "Carol".into(), avatar: None },
+        Member { user_id: "@carlos:example.org".into(), name: "Carlos Diaz".into(), avatar: None },
+        Member { user_id: "@caroline:matrix.org".into(), name: "Caroline".into(), avatar: None },
+    ])
+}
+
+fn threads() -> Vector<Arc<ThreadSummary>> {
+    let thread = |root: &str, sender: &str, name: &str, text: &str, replies: u32, latest: Option<(&str, &str, i64)>, minutes_ago: i64| {
+        Arc::new(ThreadSummary {
+            root: root.into(),
+            sender: sender.into(),
+            sender_name: name.into(),
+            sender_avatar: None,
+            text: text.into(),
+            ts: now() - minutes_ago * 60_000,
+            replies,
+            latest: latest.map(|(name, text, ago)| ThreadReply { sender_name: name.into(), text: text.into(), ts: now() - ago * 60_000 }),
+        })
+    };
+    [
+        thread("$e3", "@bob:example.org", "Bob", "Can we look at the filter chips together?", 4, Some(("Alice", "Sure, after lunch", 1)), 6),
+        thread("$t2", "@carol:example.org", "Carol", "Proposal: dark mode tokens", 12, Some(("Dave", "+1 on the contrast fix", 40)), 300),
+        thread("$t3", "@erin:example.org", "Erin", "Release notes draft", 1, Some(("Bob", "Looks good!", 2000)), 3000),
+    ]
+    .into_iter()
+    .collect()
+}
+
+/// The thread panel open on Bob's question, with its root's summary in the room.
+fn thread(s: &mut State) {
+    right(s, Panel::Thread);
+    let room = session(s).room.as_mut().expect("home opens a room");
+    room.right.threads = threads();
+    let root = message("e3", "@bob:example.org", "Bob", 6, "Can we look at the filter chips together?");
+    let index = room.items.iter().position(|row| crate::app::event(row).is_some_and(|e| &*e.id == "e3")).expect("e3 in home");
+    room.items.set(index, Arc::new(TimelineRow::Event(Box::new(EventRow { thread: Some(ThreadInfo { replies: 3, latest: Some("Alice: Sure, after lunch".into()) }), ..root.clone() }))));
+    let mut view = RoomView::new("$e3".into(), true);
+    view.items = [
+        TimelineRow::Event(Box::new(root)),
+        TimelineRow::Event(Box::new(message("t1", "@carol:example.org", "Carol", 5, "I can join too"))),
+        TimelineRow::Event(Box::new(message("t2", "@bob:example.org", "Bob", 4, "Great, 2pm then?"))),
+        TimelineRow::Event(Box::new(message("t3", "@alice:example.org", "Alice", 1, "Sure, after lunch"))),
+    ]
+    .into_iter()
+    .map(Arc::new)
+    .collect();
+    view.pagination = Pagination::ReachedStart;
+    view.composer = TextEdit::new("See you there");
+    room.right.thread = Some(Box::new(view));
+}
+
+/// Two spaces in the space bar, the first selected with its home open.
+fn spaces(s: &mut State) {
+    home(s);
+    let session = session(s);
+    let space = |id: &str, name: &str, rooms: u32, unread: u64, mentions: u64| SpaceSummary {
+        id: id.into(),
+        name: name.into(),
+        avatar: None,
+        level: 0,
+        rooms,
+        unread,
+        mentions,
+    };
+    session.spaces = Arc::new([space("!ferrune:example.org", "Ferrune", 4, 3, 1), space("!rustlang:example.org", "Rust", 12, 5, 0)]);
+    session.space = Some("!ferrune:example.org".into());
+    session.room = None;
+    session.selected = None;
+    let child = |id: &str, name: &str, topic: &str, members: u64, joined: bool, is_space: bool, suggested: bool| SpaceChild {
+        id: id.into(),
+        name: name.into(),
+        topic: Some(topic.into()),
+        avatar: None,
+        members,
+        joined,
+        is_space,
+        suggested,
+        via: Box::new(["example.org".into()]),
+    };
+    session.space_home = Some(SpaceHome {
+        id: "!ferrune:example.org".into(),
+        name: "Ferrune".into(),
+        topic: Some("A Rust Matrix client in the style of Element".into()),
+        avatar: None,
+        members: 42,
+        children: Box::new([
+            child("!design:example.org", "Design", "Element-style UI for Ferrune", 6, true, false, true),
+            child("!ops:example.org", "Ops", "Builds and releases", 4, true, false, false),
+            child("!announce:example.org", "Announcements", "News about Ferrune", 40, false, false, true),
+            child("!contrib:example.org", "Contributors", "Rooms for contributors", 18, false, true, false),
+        ]),
+        loading: false,
+        end_reached: true,
+    });
 }
 
 fn credentials(s: &mut State) {
@@ -167,6 +556,14 @@ fn home(s: &mut State) {
                 is_invite: false,
                 inviter: None,
                 tombstoned: false,
+                is_space: false,
+                public: false,
+                alias: Some("#design:example.org".into()),
+                favourite: false,
+                low_priority: false,
+                notify: NotifyMode::Default,
+                pinned: Box::new([]),
+                perms: Permissions { invite: true, kick: true, ban: true, edit_details: true, pin: true },
             }),
             items,
             version: 1,
@@ -178,10 +575,63 @@ fn home(s: &mut State) {
             hover: None,
             menu: None,
             typing_sent: false,
+            autocomplete: None,
+            drop_hover: false,
+            is_thread: false,
+            right: RightPanel::default(),
         }),
         security: Security::default(),
         verification: None,
         dialog: None,
         account_menu: false,
+        emoji: EmojiState::default(),
+        lightbox: None,
+        settings: None,
+        settings_data: SettingsData::default(),
+        spaces: Arc::new([]),
+        space: None,
+        space_home: None,
+        compose_menu: false,
+        room_dialog: None,
+    }));
+}
+
+/// The settings dialog on `tab`, with what the engine reports for a password account.
+fn settings(s: &mut State, tab: Tab) {
+    home(s);
+    let session = session(s);
+    session.security = Security { trust: DeviceTrust::Verified, recovery: Recovery::Enabled, backup_enabled: true, has_other_devices: true };
+    session.settings_data = SettingsData {
+        account: Some(AccountInfo {
+            homeserver: "https://matrix.example.org/".into(),
+            oauth: false,
+            account_page: false,
+            can_change_password: true,
+            cross_signing: CrossSigning { master: true, self_signing: true, user_signing: true },
+        }),
+        devices: Some(Arc::from([
+            Device { id: "FERRUNE".into(), name: Some("Ferrune (Linux)".into()), last_seen_ts: Some(now()), last_seen_ip: Some("192.0.2.10".into()), verified: true, current: true },
+            Device { id: "PHONEXYZ".into(), name: Some("Element X (Android)".into()), last_seen_ts: Some(now() - 3 * 3_600_000), last_seen_ip: Some("198.51.100.4".into()), verified: true, current: false },
+            Device { id: "OLDWEB".into(), name: Some("app.element.io: Firefox on Windows".into()), last_seen_ts: Some(now() - 40 * 86_400_000), last_seen_ip: None, verified: false, current: false },
+        ])),
+        push: Some(PushSettings {
+            enabled: true,
+            direct_all: true,
+            group_all: false,
+            user_mentions: true,
+            room_mentions: true,
+            invites: true,
+            calls: true,
+            keywords: Arc::from([Arc::from("ferrune"), Arc::from("release")]),
+        }),
+        ignored: Arc::from([Arc::from("@spammer:example.org")]),
+    };
+    session.settings = Some(Box::new(SettingsView {
+        tab,
+        display_name: TextEdit::new("Alice"),
+        keyword: TextEdit::default(),
+        form: None,
+        busy: None,
+        error: None,
     }));
 }

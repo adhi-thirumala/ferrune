@@ -8,20 +8,40 @@
 //! thread.
 
 mod auth;
+mod call;
 mod convert;
 mod crypto;
+mod devices;
+mod directory;
 mod engine;
 mod html;
 mod media;
+mod members;
+mod notifications;
+mod room_admin;
 mod rooms;
 mod secrets;
+mod settings;
+mod spaces;
+mod threads;
 mod timeline;
 pub mod vm;
 
 use std::{path::PathBuf, sync::Arc};
 
+pub use call::{
+    CallDevice, CallDeviceList, CallDevices, CallParticipant, CallPhase, CallState, DeviceKind, IncomingCall,
+    ScreenSource, ScreenSourceKind, VideoFeed, VideoFrame, VideoSink,
+};
+pub use devices::Device;
+pub use directory::{NewRoom, PublicRoom};
 pub use eyeball_im::VectorDiff;
+pub use notifications::{Notify, PushChange, PushSettings};
+pub use room_admin::{Moderation, Role, RoomEdit, RoomMember, UserInfo};
 pub use secrets::SecretStore;
+pub use settings::{AccountInfo, AccountPage, CrossSigning, SettingsOp, SettingsRequest, SettingsUpdate};
+pub use spaces::{SpaceChild, SpaceHome, SpaceSummary};
+pub use threads::{ThreadReply, ThreadSummary};
 use tokio::sync::mpsc;
 use vm::*;
 pub use zeroize::Zeroizing;
@@ -71,7 +91,8 @@ pub enum Command {
     SetMarkedUnread { room: Arc<str>, unread: bool },
 
     Paginate,
-    Send { body: String, reply_to: Option<Arc<str>> },
+    /// `body` is Markdown; `mentions` are the user IDs it mentions, sent as `m.mentions`.
+    Send { body: String, reply_to: Option<Arc<str>>, mentions: Box<[Arc<str>]> },
     Edit { item: ItemKey, body: String },
     React { item: ItemKey, key: String },
     Redact { item: ItemKey, reason: Option<String> },
@@ -94,6 +115,74 @@ pub enum Command {
     ConfirmEmoji,
     RejectEmoji,
     CancelVerification,
+
+    // Composer and media UX
+    /// Joined members of the open room matching a query; answered with [`Event::Members`].
+    SearchMembers(String),
+    /// Upload in-memory file contents (a pasted image, say) to the open room.
+    SendData { bytes: Vec<u8>, name: String },
+
+    // Settings, notifications and desktop integration
+    /// A request from the settings dialog; answered with [`Event::Settings`].
+    Settings(SettingsRequest),
+    /// Verify another session of this account with emoji.
+    VerifyDevice(Arc<str>),
+    /// Open the room a `matrix:` or matrix.to link points at; answered with [`Event::Navigate`].
+    OpenLink(String),
+
+    // Threads, spaces and room management
+    /// Narrow the room list to a space's rooms and open its home (`None`: all rooms).
+    SelectSpace(Option<Arc<str>>),
+    /// Load more children of the selected space.
+    PaginateSpace,
+    /// Open the open room's thread rooted at this event in the thread panel.
+    OpenThread(Arc<str>),
+    CloseThread,
+    /// A message command (send, paginate, react…) for the open thread.
+    Thread(Box<Command>),
+    /// Load (more of) the open room's thread list; answered with [`Event::Threads`].
+    LoadThreads,
+    /// Load the open room's pinned messages; answered with [`Event::PinnedTimeline`].
+    LoadPinned,
+    Pin { event: Arc<str>, pinned: bool },
+    /// Answered with [`Event::RoomMembers`], again whenever a membership changes.
+    LoadMembers,
+    /// A user of the open room; answered with [`Event::UserInfo`].
+    LoadUser(Arc<str>),
+    /// Kick, ban or unban a user of the open room.
+    Moderate { user: Arc<str>, action: Moderation, reason: Option<String> },
+    EditRoom(RoomEdit),
+    SetNotifyMode { room: Arc<str>, mode: NotifyMode },
+    SetLowPriority { room: Arc<str>, low_priority: bool },
+    Invite { room: Arc<str>, user: Arc<str> },
+    IgnoreUser { user: Arc<str>, ignore: bool },
+    /// Answered with [`Event::Navigate`] to the new room.
+    CreateRoom(NewRoom),
+    /// Open the direct chat with a user, creating it if needed; answered with [`Event::Navigate`].
+    StartDm(Arc<str>),
+    /// Answered with [`Event::UserDirectory`].
+    SearchUsers(String),
+    /// Search a server's public rooms (`None`: ours); `since` continues a previous search.
+    SearchPublicRooms { query: String, server: Option<String>, since: Option<String> },
+    /// Join by room ID, alias or matrix.to / `matrix:` link; answered with [`Event::Navigate`].
+    JoinByAddress { address: String, via: Box<[Arc<str>]> },
+
+    // Calls
+    /// Join the room's call (starting it if there is none), leaving any other call; reported
+    /// with [`Event::Call`].
+    JoinCall { room: Arc<str>, camera: bool },
+    LeaveCall,
+    /// Turn down a ring; `notification` is [`IncomingCall::notification`].
+    DeclineCall { room: Arc<str>, notification: Arc<str> },
+    CallMicrophone(bool),
+    CallCamera(bool),
+    /// Share this screen or window (one of [`Event::ScreenSources`]), or stop sharing.
+    ShareScreen(Option<ScreenSource>),
+    /// Answered with [`Event::ScreenSources`].
+    ListScreenSources,
+    /// Answered with [`Event::CallDevices`].
+    ListCallDevices,
+    SelectCallDevice { kind: DeviceKind, id: String },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -138,6 +227,45 @@ pub enum Event {
     RecoveryKey(Zeroizing<String>),
     Notice(String),
     Error(String),
+
+    // Composer and media UX
+    /// Members of `room` matching `query`, best matches first.
+    Members { room: Arc<str>, query: String, members: Box<[Member]> },
+
+    // Settings, notifications and desktop integration
+    Settings(SettingsUpdate),
+    /// A new message the push rules say should notify.
+    Notify(Notify),
+    /// Show this room (a resolved link).
+    Navigate(Arc<str>),
+    /// Notifying unread messages across all joined rooms, for the taskbar or dock badge.
+    Badge(u32),
+
+    // Threads, spaces and room management
+    /// Joined spaces in space bar order, subspaces after their parent.
+    Spaces(Arc<[SpaceSummary]>),
+    /// The selected space's home; `None` once no space is selected.
+    SpaceHome(Option<SpaceHome>),
+    ThreadTimeline { root: Arc<str>, diffs: Vec<VectorDiff<Arc<TimelineRow>>> },
+    ThreadPagination { root: Arc<str>, state: Pagination },
+    Threads { room: Arc<str>, diffs: Vec<VectorDiff<Arc<ThreadSummary>>> },
+    /// [`Pagination::ReachedStart`] once every thread is listed.
+    ThreadsPagination { room: Arc<str>, state: Pagination },
+    PinnedTimeline { room: Arc<str>, diffs: Vec<VectorDiff<Arc<TimelineRow>>> },
+    RoomMembers { room: Arc<str>, members: Arc<[RoomMember]> },
+    UserInfo(UserInfo),
+    UserDirectory { query: String, users: Box<[Member]> },
+    /// `append` continues the previous result; `next` pages further.
+    PublicRooms { query: String, append: bool, rooms: Box<[PublicRoom]>, next: Option<String> },
+
+    // Calls
+    /// The call we are in, after every change; `None` once it ended.
+    Call(Option<Box<CallState>>),
+    Ring(IncomingCall),
+    /// The ring with this notification ID stopped: answered elsewhere, expired, or the call ended.
+    RingEnded(Arc<str>),
+    ScreenSources(Vec<ScreenSource>),
+    CallDevices(CallDeviceList),
 }
 
 /// Handle to the running engine. Dropping it shuts the runtime down.

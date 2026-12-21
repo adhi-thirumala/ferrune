@@ -30,6 +30,11 @@ impl MediaRef {
         Self::new(MediaSource::Plain(uri.to_owned()))
     }
 
+    /// A reference to `mxc` that no engine call will resolve, for UI previews and tests.
+    pub fn preview(mxc: &str) -> Self {
+        Self::new(MediaSource::Plain(mxc.into()))
+    }
+
     pub fn key(&self) -> &Arc<str> {
         &self.key
     }
@@ -47,6 +52,14 @@ impl PartialEq for MediaRef {
 pub enum MediaSize {
     Thumbnail(u32),
     Original,
+}
+
+/// A room member, as composer autocomplete offers it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Member {
+    pub user_id: Arc<str>,
+    pub name: Arc<str>,
+    pub avatar: Option<MediaRef>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -157,6 +170,27 @@ pub struct RoomDetails {
     pub is_invite: bool,
     pub inviter: Option<Arc<str>>,
     pub tombstoned: bool,
+    pub is_space: bool,
+    /// Anyone can join without an invite.
+    pub public: bool,
+    pub alias: Option<Arc<str>>,
+    pub favourite: bool,
+    pub low_priority: bool,
+    pub notify: NotifyMode,
+    /// Pinned event IDs, in pin order.
+    pub pinned: Box<[Arc<str>]>,
+    pub perms: Permissions,
+}
+
+/// What the power levels let this user do in the open room.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Permissions {
+    pub invite: bool,
+    pub kick: bool,
+    pub ban: bool,
+    /// Change the name, topic and avatar.
+    pub edit_details: bool,
+    pub pin: bool,
 }
 
 /// Opaque handle naming a timeline event in commands (local echo or remote event).

@@ -1,0 +1,404 @@
+//! Harness for the live tests: fresh accounts on the local homeserver, engines with in-memory
+//! secret stores and temporary folders, and a model that folds the engine's events the way the
+//! UI does so tests can wait for observable state.
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, LazyLock, Mutex,
+        mpsc::{self, Receiver, RecvTimeoutError},
+    },
+    time::{Duration, Instant},
+};
+
+use ferrune_core::{
+    Command, Config, Engine, Event, PublicRoom, RoomMember, SecretStore, SpaceHome, SpaceSummary, SyncStatus,
+    ThreadSummary, UserInfo, Zeroizing,
+    vm::{
+        Account, Content, EventRow, Member, Pagination, RoomDetails, RoomSummary, Security, TimelineRow, Typing,
+        Verification,
+    },
+};
+use matrix_sdk::{
+    Client,
+    ruma::{
+        OwnedRoomId, UserId,
+        api::{
+            client::{
+                account::register,
+                uiaa::{AuthData, RegistrationToken},
+            },
+            error::ErrorKind,
+        },
+    },
+};
+use tempfile::TempDir;
+
+pub const HOMESERVER: &str = "http://localhost:6167";
+const REGISTRATION_TOKEN: &str = "ferrune-dev";
+/// How long any single expectation may take before the test fails.
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Runtime for the setup work the engine has no command for (registration, room creation).
+/// Forcing it also installs the `RUST_LOG`-filtered tracing subscriber.
+static RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .with_test_writer()
+        .try_init()
+        .ok();
+    tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("test runtime")
+});
+
+/// A freshly registered account, so runs never see each other's cross-signing or rooms.
+pub struct User {
+    pub id: String,
+    pub password: String,
+}
+
+impl User {
+    pub fn register(prefix: &str) -> Self {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_nanos();
+        let localpart = format!("{prefix}-{nanos:x}");
+        let password = format!("password-{localpart}");
+        RUNTIME.block_on(async {
+            let client = Client::builder().homeserver_url(HOMESERVER).build().await.expect("client");
+            let mut request = register::v3::Request::new();
+            request.username = Some(localpart.clone());
+            request.password = Some(password.clone());
+            request.inhibit_login = true;
+            let session = match client.matrix_auth().register(request.clone()).await {
+                Ok(_) => return,
+                Err(err) => err.as_uiaa_response().expect("registration asks for a token").session.clone(),
+            };
+            let mut token = RegistrationToken::new(REGISTRATION_TOKEN.into());
+            token.session = session;
+            request.auth = Some(AuthData::RegistrationToken(token));
+            // Suites register many accounts at once; the server rate-limits bursts.
+            for _ in 0..30 {
+                match client.matrix_auth().register(request.clone()).await {
+                    Ok(_) => return,
+                    Err(err) if matches!(err.client_api_error_kind(), Some(ErrorKind::LimitExceeded(_))) => {
+                        tokio::time::sleep(Duration::from_millis(500)).await;
+                    }
+                    Err(err) => panic!("registration with token: {err}"),
+                }
+            }
+            panic!("registration stayed rate-limited");
+        });
+        Self { id: format!("@{localpart}:localhost"), password }
+    }
+
+    /// Runs `f` with a throwaway, logged-in SDK client of this user, then logs it out again.
+    pub fn with_client<T>(&self, f: impl AsyncFnOnce(&Client) -> T) -> T {
+        RUNTIME.block_on(async {
+            let client = Client::builder().homeserver_url(HOMESERVER).build().await.expect("client");
+            client
+                .matrix_auth()
+                .login_username(&self.id, &self.password)
+                .initial_device_display_name("Ferrune test helper")
+                .await
+                .expect("helper login");
+            let out = f(&client).await;
+            client.logout().await.expect("helper logout");
+            out
+        })
+    }
+
+    /// Creates an encrypted DM with `other` invited and returns its room ID.
+    pub fn create_dm(&self, other: &User) -> String {
+        let other = UserId::parse(&other.id).expect("user id");
+        self.with_client(async |client: &Client| {
+            let room = client.create_dm(&other).await.expect("create DM");
+            let id: OwnedRoomId = room.room_id().to_owned();
+            id.to_string()
+        })
+    }
+}
+
+/// Secrets kept in memory instead of the OS keyring.
+#[derive(Default)]
+pub struct MemorySecrets(Mutex<HashMap<String, Zeroizing<Vec<u8>>>>);
+
+impl MemorySecrets {
+    pub fn accounts(&self) -> Vec<String> {
+        self.0.lock().unwrap().keys().cloned().collect()
+    }
+}
+
+impl SecretStore for MemorySecrets {
+    fn read(&self, account: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+        Ok(self.0.lock().unwrap().get(account).cloned())
+    }
+
+    fn write(&self, account: &str, secret: &[u8]) -> Result<(), String> {
+        self.0.lock().unwrap().insert(account.to_owned(), Zeroizing::new(secret.to_vec()));
+        Ok(())
+    }
+
+    fn delete(&self, account: &str) -> Result<(), String> {
+        self.0.lock().unwrap().remove(account);
+        Ok(())
+    }
+}
+
+/// Everything the engine reported so far, folded like the UI folds it.
+#[derive(Default)]
+pub struct Model {
+    pub restoring: bool,
+    pub account: Option<Account>,
+    pub logged_out: Option<Option<String>>,
+    pub login_failed: Option<String>,
+    pub sync: Option<SyncStatus>,
+    pub rooms: imbl::Vector<Arc<RoomSummary>>,
+    pub room: Option<RoomDetails>,
+    pub timelines: HashMap<Arc<str>, imbl::Vector<Arc<TimelineRow>>>,
+    pub pagination: HashMap<Arc<str>, Pagination>,
+    pub typing: HashMap<Arc<str>, Typing>,
+    pub media: HashMap<Arc<str>, Result<Arc<[u8]>, String>>,
+    pub security: Security,
+    pub verification: Option<Verification>,
+    pub recovery_keys: Vec<Zeroizing<String>>,
+    pub notices: Vec<String>,
+    // Threads, spaces and room management
+    pub navigations: Vec<Arc<str>>,
+    pub spaces: Arc<[SpaceSummary]>,
+    pub space_home: Option<SpaceHome>,
+    pub threads: HashMap<Arc<str>, imbl::Vector<Arc<ThreadSummary>>>,
+    pub thread_timelines: HashMap<Arc<str>, imbl::Vector<Arc<TimelineRow>>>,
+    pub pinned: HashMap<Arc<str>, imbl::Vector<Arc<TimelineRow>>>,
+    pub members: HashMap<Arc<str>, Arc<[RoomMember]>>,
+    pub user_info: Option<UserInfo>,
+    pub user_directory: Option<(String, Box<[Member]>)>,
+    pub public_rooms: Option<(String, Box<[PublicRoom]>)>,
+    // Settings, notifications and desktop integration
+    pub notifications: Vec<ferrune_core::Notify>,
+    pub push: Option<ferrune_core::PushSettings>,
+    pub devices: Option<Arc<[ferrune_core::Device]>>,
+    pub settings_done: Vec<(ferrune_core::SettingsOp, Result<(), String>)>,
+    pub badge: Option<u32>,
+    // Calls
+    pub call: Option<Box<ferrune_core::CallState>>,
+    pub calls_ended: usize,
+    pub rings: Vec<ferrune_core::IncomingCall>,
+    pub screen_sources: Option<Vec<ferrune_core::ScreenSource>>,
+}
+
+impl Model {
+    fn apply(&mut self, event: Event) {
+        match event {
+            Event::Restoring => self.restoring = true,
+            Event::LoggedOut { reason } => {
+                self.account = None;
+                self.logged_out = Some(reason);
+            }
+            Event::Server(_) | Event::OpenUrl(_) => {}
+            Event::LoginFailed(err) => self.login_failed = Some(err),
+            Event::LoggedIn(account) | Event::Profile(account) => {
+                self.logged_out = None;
+                self.account = Some(account);
+            }
+            Event::Sync(status) => self.sync = Some(status),
+            Event::RoomList(diffs) => diffs.into_iter().for_each(|d| d.apply(&mut self.rooms)),
+            Event::RoomCount(_) => {}
+            Event::Room(details) => self.room = details,
+            Event::Timeline { room, diffs } => {
+                let rows = self.timelines.entry(room).or_default();
+                diffs.into_iter().for_each(|d| d.apply(rows));
+            }
+            Event::Pagination { room, state } => {
+                self.pagination.insert(room, state);
+            }
+            Event::Typing { room, typing } => {
+                self.typing.insert(room, typing);
+            }
+            Event::Media { key, bytes, .. } => {
+                self.media.insert(key, bytes);
+            }
+            Event::Security(security) => self.security = security,
+            Event::Verification(verification) => self.verification = verification,
+            Event::RecoveryKey(key) => self.recovery_keys.push(key),
+            Event::Notice(notice) => self.notices.push(notice),
+            Event::Error(err) => panic!("engine reported an error: {err}"),
+            Event::Navigate(room) => self.navigations.push(room),
+            Event::Spaces(spaces) => self.spaces = spaces,
+            Event::SpaceHome(home) => self.space_home = home,
+            Event::Threads { room, diffs } => {
+                let threads = self.threads.entry(room).or_default();
+                diffs.into_iter().for_each(|d| d.apply(threads));
+            }
+            Event::ThreadTimeline { root, diffs } => {
+                let rows = self.thread_timelines.entry(root).or_default();
+                diffs.into_iter().for_each(|d| d.apply(rows));
+            }
+            Event::PinnedTimeline { room, diffs } => {
+                let rows = self.pinned.entry(room).or_default();
+                diffs.into_iter().for_each(|d| d.apply(rows));
+            }
+            Event::RoomMembers { room, members } => {
+                self.members.insert(room, members);
+            }
+            Event::UserInfo(info) => self.user_info = Some(info),
+            Event::UserDirectory { query, users } => self.user_directory = Some((query, users)),
+            Event::PublicRooms { query, rooms, .. } => self.public_rooms = Some((query, rooms)),
+            Event::Notify(notify) => self.notifications.push(notify),
+            Event::Badge(count) => self.badge = Some(count),
+            Event::Call(call) => {
+                self.calls_ended += usize::from(call.is_none());
+                self.call = call;
+            }
+            Event::Ring(ring) => self.rings.push(ring),
+            Event::RingEnded(id) => self.rings.retain(|ring| ring.notification != id),
+            Event::ScreenSources(sources) => self.screen_sources = Some(sources),
+            Event::Settings(update) => match update {
+                ferrune_core::SettingsUpdate::Push(push) => self.push = Some(push),
+                ferrune_core::SettingsUpdate::Devices(devices) => self.devices = Some(devices),
+                ferrune_core::SettingsUpdate::Done { op, result } => self.settings_done.push((op, result)),
+                _ => {}
+            },
+            #[allow(unreachable_patterns)]
+            _ => {}
+        }
+    }
+
+    pub fn summary(&self, room: &str) -> Option<&RoomSummary> {
+        self.rooms.iter().map(|r| &**r).find(|r| &*r.id == room)
+    }
+
+    pub fn rows(&self, room: &str) -> impl Iterator<Item = &TimelineRow> {
+        self.timelines.get(room).into_iter().flat_map(|rows| rows.iter().map(|r| &**r))
+    }
+
+    pub fn events(&self, room: &str) -> impl Iterator<Item = &EventRow> {
+        self.rows(room).filter_map(|row| match row {
+            TimelineRow::Event(event) => Some(&**event),
+            _ => None,
+        })
+    }
+
+    /// The remote (sent) message whose plain text is `text`.
+    pub fn message(&self, room: &str, text: &str) -> Option<&EventRow> {
+        self.events(room).find(|e| e.event_id.is_some() && text_of(e).as_deref() == Some(text))
+    }
+
+    pub fn by_event_id(&self, room: &str, event_id: &str) -> Option<&EventRow> {
+        self.events(room).find(|e| e.event_id.as_deref() == Some(event_id))
+    }
+}
+
+pub fn text_of(event: &EventRow) -> Option<String> {
+    match &event.content {
+        Content::Text { body, .. } => Some(body.plain()),
+        _ => None,
+    }
+}
+
+/// One Ferrune session: an engine over its own data and cache folders.
+pub struct Device {
+    engine: Option<Engine>,
+    events: Receiver<Event>,
+    pub secrets: Arc<MemorySecrets>,
+    pub dir: TempDir,
+    pub model: Model,
+    name: String,
+}
+
+impl Device {
+    pub fn new(name: &str) -> Self {
+        LazyLock::force(&RUNTIME);
+        let dir = tempfile::Builder::new().prefix("ferrune-live-").tempdir().expect("temp dir");
+        let secrets = Arc::new(MemorySecrets::default());
+        let (engine, events) = spawn(dir.path(), name, secrets.clone());
+        Self { engine: Some(engine), events, secrets, dir, model: Model::default(), name: name.to_owned() }
+    }
+
+    /// Logs in with a password and waits for the session to sync.
+    pub fn login(name: &str, user: &User) -> Self {
+        let mut device = Self::new(name);
+        device.send(Command::LoginPassword {
+            server: HOMESERVER.into(),
+            user: user.id.clone(),
+            password: Zeroizing::new(user.password.clone()),
+        });
+        device.wait("login", |m| {
+            if let Some(err) = &m.login_failed {
+                panic!("login failed: {err}");
+            }
+            m.account.as_ref().map(drop)
+        });
+        device.wait("sync running", |m| (m.sync == Some(SyncStatus::Running)).then_some(()));
+        device
+    }
+
+    pub fn data_dir(&self) -> PathBuf {
+        self.dir.path().join("data")
+    }
+
+    pub fn cache_dir(&self) -> PathBuf {
+        self.dir.path().join("cache")
+    }
+
+    pub fn user_id(&self) -> String {
+        self.model.account.as_ref().expect("logged in").user_id.to_string()
+    }
+
+    pub fn device_id(&self) -> String {
+        self.model.account.as_ref().expect("logged in").device_id.to_string()
+    }
+
+    /// Shuts the engine down and starts a new one over the same folders and secrets, as an app
+    /// restart does.
+    pub fn restart(&mut self) {
+        drop(self.engine.take());
+        let (engine, events) = spawn(self.dir.path(), &self.name, self.secrets.clone());
+        self.engine = Some(engine);
+        self.events = events;
+        self.model = Model::default();
+    }
+
+    pub fn send(&self, command: Command) {
+        self.engine.as_ref().expect("engine running").send(command);
+    }
+
+    /// Applies events until `check` returns a value, panicking after [`TIMEOUT`].
+    pub fn wait<T>(&mut self, what: &str, mut check: impl FnMut(&Model) -> Option<T>) -> T {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            if let Some(value) = check(&self.model) {
+                return value;
+            }
+            match self.events.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(event) => self.model.apply(event),
+                Err(RecvTimeoutError::Timeout) => panic!(
+                    "{}: timed out waiting for {what}; security {:?}, verification {:?}, rooms {:#?}",
+                    self.name, self.model.security, self.model.verification, self.model.rooms
+                ),
+                Err(RecvTimeoutError::Disconnected) => panic!("{}: engine stopped while waiting for {what}", self.name),
+            }
+        }
+    }
+
+    /// Applies whatever arrives within `period`, for checks that something does not happen.
+    pub fn settle(&mut self, period: Duration) {
+        let deadline = Instant::now() + period;
+        while let Ok(event) = self.events.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            self.model.apply(event);
+        }
+    }
+}
+
+fn spawn(dir: &Path, name: &str, secrets: Arc<MemorySecrets>) -> (Engine, Receiver<Event>) {
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let config = Config {
+        data_dir: dir.join("data"),
+        cache_dir: dir.join("cache"),
+        device_name: format!("Ferrune test {name}"),
+        client_name: "Ferrune tests".into(),
+        client_uri: "https://ferrune.invalid".into(),
+        secrets,
+    };
+    let engine = Engine::spawn(config, Arc::new(move |event| drop(tx.lock().unwrap().send(event)))).expect("engine");
+    (engine, rx)
+}

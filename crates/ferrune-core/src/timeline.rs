@@ -1,37 +1,46 @@
 //! The open room: its live timeline, typing users and every message action.
 
-use std::{
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
 };
 
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt;
 use matrix_sdk::{
     Room,
+    attachment::{AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo},
     event_cache::PaginationStatus,
+    event_handler::EventHandlerDropGuard,
     room::edit::EditedContent,
     ruma::{
-        EventId, OwnedUserId,
+        EventId, OwnedUserId, UInt, UserId,
         api::client::receipt::create_receipt::v3::ReceiptType,
-        events::room::message::{RoomMessageEventContent, RoomMessageEventContentWithoutRelation},
+        events::{
+            Mentions,
+            room::message::{RoomMessageEventContent, RoomMessageEventContentWithoutRelation},
+        },
     },
 };
-use matrix_sdk_ui::timeline::{AttachmentConfig, AttachmentSource, RoomExt, SendTarget, Timeline, TimelineItem};
+use matrix_sdk_ui::timeline::{
+    AttachmentConfig, AttachmentSource, RoomExt, SendTarget, Timeline, TimelineFocus, TimelineItem,
+};
 use tracing::warn;
 
 use crate::{
     Command, Event,
     convert::timeline_row,
     engine::{Ctx, Task},
+    members, room_admin,
+    threads::{OpenThread, ThreadList},
     vm::{Pagination, RoomDetails, TimelineRow, Typing},
 };
 
+/// Builds the event reporting diffs of a timeline named by an ID.
+pub(crate) type TimelineEvent = fn(Arc<str>, Vec<VectorDiff<Arc<TimelineRow>>>) -> Event;
+
 /// Events requested per back-pagination.
-const PAGE: u16 = 40;
+pub(crate) const PAGE: u16 = 40;
 
 pub(crate) struct OpenRoom {
     id: Arc<str>,
@@ -40,6 +49,14 @@ pub(crate) struct OpenRoom {
     ctx: Arc<Ctx>,
     paginating: Arc<AtomicBool>,
     typing: bool,
+    /// The thread in the thread panel.
+    thread: Option<OpenThread>,
+    /// The thread list, once the UI has asked for it.
+    threads: Option<ThreadList>,
+    /// The pinned messages timeline, once the UI has asked for it.
+    pinned: Option<(Arc<Timeline>, Task)>,
+    /// Keeps the member list live once the UI has asked for it.
+    members: Option<EventHandlerDropGuard>,
     _tasks: Vec<Task>,
 }
 
@@ -54,16 +71,24 @@ impl OpenRoom {
             ctx: ctx.clone(),
             paginating: Arc::new(AtomicBool::new(false)),
             typing: false,
+            thread: None,
+            threads: None,
+            pinned: None,
+            members: None,
             _tasks: Vec::new(),
         };
-        let timeline = match room.timeline().await {
+        // Thread replies live in the thread panel; the room shows their roots' summaries.
+        let live = TimelineFocus::Live { hide_threaded_events: true };
+        let timeline = match room.timeline_builder().with_focus(live).build().await {
             Ok(timeline) => Arc::new(timeline),
             Err(err) => {
                 ctx.error("Couldn't open the timeline", err);
                 return open;
             }
         };
-        open._tasks.push(watch_items(ctx.clone(), id.clone(), &timeline, room.own_user_id().to_owned()).await);
+        let own = room.own_user_id().to_owned();
+        let event: TimelineEvent = |room, diffs| Event::Timeline { room, diffs };
+        open._tasks.push(watch_items(ctx.clone(), id.clone(), &timeline, own, event).await);
         if let Some(task) = watch_pagination(ctx.clone(), id.clone(), &timeline).await {
             open._tasks.push(task);
         }
@@ -93,57 +118,8 @@ impl OpenRoom {
                     flag.store(false, Ordering::Release);
                 });
             }
-            Command::Send { body, reply_to } => {
-                self.set_typing(false);
-                tokio::spawn(async move {
-                    let content = RoomMessageEventContentWithoutRelation::text_markdown(body);
-                    let result = match reply_to.as_deref().map(EventId::parse) {
-                        Some(Ok(event_id)) => timeline.send_reply(content, event_id).await.map(drop),
-                        _ => timeline.send(RoomMessageEventContent::from(content).into()).await.map(drop),
-                    };
-                    if let Err(err) = result {
-                        ctx.error("Couldn't send the message", err);
-                    }
-                });
-            }
-            Command::Edit { item, body } => {
-                tokio::spawn(async move {
-                    let content = EditedContent::RoomMessage(RoomMessageEventContentWithoutRelation::text_markdown(body));
-                    if let Err(err) = timeline.edit(&item.0, content).await {
-                        ctx.error("Couldn't edit the message", err);
-                    }
-                });
-            }
-            Command::React { item, key } => {
-                tokio::spawn(async move {
-                    if let Err(err) = timeline.toggle_reaction(&item.0, &key).await {
-                        ctx.error("Couldn't react", err);
-                    }
-                });
-            }
-            Command::Redact { item, reason } => {
-                tokio::spawn(async move {
-                    if let Err(err) = timeline.redact(&item.0, reason.as_deref()).await {
-                        ctx.error("Couldn't delete the message", err);
-                    }
-                });
-            }
-            Command::RetrySend(item) => {
-                tokio::spawn(async move {
-                    if let Err(err) = timeline.retry_send(&item.0, SendTarget::Event).await {
-                        ctx.error("Couldn't retry sending", err);
-                    }
-                });
-            }
-            Command::CancelSend(item) => {
-                tokio::spawn(async move {
-                    if let Err(err) = timeline.abort_send(&item.0, SendTarget::Event).await {
-                        ctx.error("Couldn't cancel sending", err);
-                    }
-                });
-            }
-            Command::SendFile(path) => {
-                tokio::spawn(send_file(ctx, timeline, path));
+            Command::SearchMembers(query) => {
+                tokio::spawn(members::search(ctx, self.room.clone(), self.id.clone(), query));
             }
             Command::MarkRead => {
                 tokio::spawn(async move {
@@ -153,7 +129,40 @@ impl OpenRoom {
                 });
             }
             Command::Typing(typing) => self.set_typing(typing),
-            command => warn!("not a room command: {command:?}"),
+            Command::OpenThread(root) => {
+                if self.thread.as_ref().is_none_or(|thread| thread.root() != &*root) {
+                    self.thread = None;
+                    self.thread = OpenThread::open(ctx, &self.room, root).await;
+                }
+            }
+            Command::CloseThread => self.thread = None,
+            Command::Thread(command) => match &self.thread {
+                Some(thread) => thread.handle(*command),
+                None => warn!("dropping {command:?}: no open thread"),
+            },
+            Command::LoadThreads => match &self.threads {
+                Some(threads) => threads.paginate(),
+                None => self.threads = Some(ThreadList::open(ctx, self.room.clone())),
+            },
+            Command::LoadMembers => {
+                if self.members.is_none() {
+                    self.members = Some(room_admin::watch_members(ctx, &self.room));
+                }
+            }
+            Command::LoadPinned => {
+                if self.pinned.is_none() {
+                    self.pinned = open_pinned(ctx, &self.room, self.id.clone()).await;
+                }
+            }
+            command => {
+                if matches!(command, Command::Send { .. }) {
+                    self.set_typing(false);
+                }
+                let Some(command) = message_command(ctx.clone(), timeline, command) else { return };
+                if let Some(command) = room_admin::room_command(&ctx, &self.room, command) {
+                    warn!("not a room command: {command:?}");
+                }
+            }
         }
     }
 
@@ -177,22 +186,134 @@ impl Drop for OpenRoom {
     }
 }
 
-async fn send_file(ctx: Arc<Ctx>, timeline: Arc<Timeline>, path: PathBuf) {
-    let mime = mime_guess::from_path(&path).first_or_octet_stream();
-    if let Err(err) = timeline.send_attachment(AttachmentSource::File(path), mime, AttachmentConfig::default()).await {
+/// The room's pinned messages as a live timeline, reported as [`Event::PinnedTimeline`].
+async fn open_pinned(ctx: Arc<Ctx>, room: &Room, id: Arc<str>) -> Option<(Arc<Timeline>, Task)> {
+    let timeline = match room.timeline_builder().with_focus(TimelineFocus::PinnedEvents).build().await {
+        Ok(timeline) => Arc::new(timeline),
+        Err(err) => {
+            ctx.error("Couldn't load the pinned messages", err);
+            return None;
+        }
+    };
+    let event: TimelineEvent = |room, diffs| Event::PinnedTimeline { room, diffs };
+    let task = watch_items(ctx, id, &timeline, room.own_user_id().to_owned(), event).await;
+    Some((timeline, task))
+}
+
+/// Starts a message command (send, edit, react, redact, retry, cancel, upload) on `timeline`,
+/// the room's or a thread's; hands back any other command.
+pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: Command) -> Option<Command> {
+    match command {
+        Command::Send { body, reply_to, mentions } => {
+            tokio::spawn(async move {
+                let mentions = Mentions::with_user_ids(mentions.iter().filter_map(|id| UserId::parse(&**id).ok()));
+                let content = RoomMessageEventContentWithoutRelation::text_markdown(body).add_mentions(mentions);
+                let result = match reply_to.as_deref().map(EventId::parse) {
+                    Some(Ok(event_id)) => timeline.send_reply(content, event_id).await.map(drop),
+                    _ => timeline.send(RoomMessageEventContent::from(content).into()).await.map(drop),
+                };
+                if let Err(err) = result {
+                    ctx.error("Couldn't send the message", err);
+                }
+            });
+        }
+        Command::Edit { item, body } => {
+            tokio::spawn(async move {
+                let content = EditedContent::RoomMessage(RoomMessageEventContentWithoutRelation::text_markdown(body));
+                if let Err(err) = timeline.edit(&item.0, content).await {
+                    ctx.error("Couldn't edit the message", err);
+                }
+            });
+        }
+        Command::React { item, key } => {
+            tokio::spawn(async move {
+                if let Err(err) = timeline.toggle_reaction(&item.0, &key).await {
+                    ctx.error("Couldn't react", err);
+                }
+            });
+        }
+        Command::Redact { item, reason } => {
+            tokio::spawn(async move {
+                if let Err(err) = timeline.redact(&item.0, reason.as_deref()).await {
+                    ctx.error("Couldn't delete the message", err);
+                }
+            });
+        }
+        Command::RetrySend(item) => {
+            tokio::spawn(async move {
+                if let Err(err) = timeline.retry_send(&item.0, SendTarget::Event).await {
+                    ctx.error("Couldn't retry sending", err);
+                }
+            });
+        }
+        Command::CancelSend(item) => {
+            tokio::spawn(async move {
+                if let Err(err) = timeline.abort_send(&item.0, SendTarget::Event).await {
+                    ctx.error("Couldn't cancel sending", err);
+                }
+            });
+        }
+        Command::SendFile(path) => {
+            let mime = mime_guess::from_path(&path).first_or_octet_stream();
+            tokio::spawn(send_file(ctx, timeline, AttachmentSource::File(path), mime));
+        }
+        Command::SendData { bytes, name } => {
+            let mime = mime_guess::from_path(&name).first_or_octet_stream();
+            tokio::spawn(send_file(ctx, timeline, AttachmentSource::Data { bytes, filename: name }, mime));
+        }
+        command => return Some(command),
+    }
+    None
+}
+
+async fn send_file(ctx: Arc<Ctx>, timeline: Arc<Timeline>, source: AttachmentSource, mime: mime_guess::Mime) {
+    // The SDK only puts the size into the event when told, in the info variant matching the
+    // MIME type; receivers show it next to the file and lay images out at their real aspect
+    // ratio before downloading them, so images also carry their dimensions (read from the header).
+    let size = match &source {
+        AttachmentSource::Data { bytes, .. } => Some(bytes.len() as u64),
+        AttachmentSource::File(path) => tokio::fs::metadata(path).await.ok().map(|meta| meta.len()),
+    }
+    .and_then(UInt::new);
+    let info = match mime.type_() {
+        mime_guess::mime::IMAGE => {
+            let dimensions = match &source {
+                AttachmentSource::Data { bytes, .. } => imagesize::blob_size(bytes).ok(),
+                AttachmentSource::File(path) => {
+                    let path = path.clone();
+                    tokio::task::spawn_blocking(move || imagesize::size(path).ok()).await.ok().flatten()
+                }
+            };
+            let (width, height) = dimensions
+                .map_or((None, None), |d| (UInt::new(d.width as u64), UInt::new(d.height as u64)));
+            AttachmentInfo::Image(BaseImageInfo { width, height, size, ..Default::default() })
+        }
+        mime_guess::mime::VIDEO => AttachmentInfo::Video(BaseVideoInfo { size, ..Default::default() }),
+        mime_guess::mime::AUDIO => AttachmentInfo::Audio(BaseAudioInfo { size, ..Default::default() }),
+        _ => AttachmentInfo::File(BaseFileInfo { size }),
+    };
+    let config = AttachmentConfig { info: Some(info), ..Default::default() };
+    if let Err(err) = timeline.send_attachment(source, mime, config).await {
         ctx.error("Couldn't send the file", err);
     }
 }
 
-async fn watch_items(ctx: Arc<Ctx>, room: Arc<str>, timeline: &Timeline, own: OwnedUserId) -> Task {
+/// Reports `timeline`'s items as view-model diffs, named `id`, through `event`.
+pub(crate) async fn watch_items(
+    ctx: Arc<Ctx>,
+    id: Arc<str>,
+    timeline: &Timeline,
+    own: OwnedUserId,
+    event: TimelineEvent,
+) -> Task {
     let (items, mut stream) = timeline.subscribe().await;
     let convert = move |item: Arc<TimelineItem>| Arc::new(timeline_row(&item, &own));
     let values = items.into_iter().map(&convert).collect();
-    ctx.emit(Event::Timeline { room: room.clone(), diffs: vec![VectorDiff::Reset { values }] });
+    ctx.emit(event(id.clone(), vec![VectorDiff::Reset { values }]));
     Task::spawn(async move {
         while let Some(diffs) = stream.next().await {
             let diffs: Vec<VectorDiff<Arc<TimelineRow>>> = diffs.into_iter().map(|d| d.map(&convert)).collect();
-            ctx.emit(Event::Timeline { room: room.clone(), diffs });
+            ctx.emit(event(id.clone(), diffs));
         }
     })
 }
