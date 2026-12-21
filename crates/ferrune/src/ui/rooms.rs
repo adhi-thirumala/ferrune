@@ -6,14 +6,13 @@ use ferrune_core::{
     Command, SyncStatus,
     vm::{DeviceTrust, Recovery, RoomFilter, RoomSummary},
 };
-use rune::{Align, Cursor, El, ScrollPos, Side, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, ScrollPos, Tx, col, el, icon, row, text};
 
 use crate::{
     app::{Dialog, Session, State},
     icons,
     theme::{Theme, font},
     ui::{
-        menu::{MenuItem, menu},
         spaces, time,
         widgets::{avatar, badge, dot, field, icon_button},
     },
@@ -26,7 +25,7 @@ pub fn space_bar(s: &State, session: &Session, t: &Theme) -> El {
     let account = &session.account;
     let name = account.display_name.as_deref().unwrap_or(&account.user_id);
     let user = el()
-        .key("account-button")
+        .key("account-trigger")
         .role("button")
         .label("User menu")
         .focusable(true)
@@ -42,7 +41,7 @@ pub fn space_bar(s: &State, session: &Session, t: &Theme) -> El {
         .h_full()
         .pt(12.0)
         .pb(12.0)
-        .gap(16.0)
+        .gap(8.0)
         .center_y()
         .fill(t.bg_subtle_secondary)
         .child(user)
@@ -75,7 +74,7 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
         .center_y()
         .child(text(spaces::title(session).unwrap_or("Home")).font(font::HEADING_SM).color(t.text_primary).grow(1.0).shrink().truncate())
         .child(sync_indicator(t, session.sync))
-        .child(icon_button(t, "compose", &icons::COMPOSE, "Add", 32.0).on_press(|s: &mut State| {
+        .child(icon_button(t, "compose-trigger", &icons::COMPOSE, "Add", 32.0).on_press(|s: &mut State| {
             if let Some(session) = s.session_mut() {
                 session.compose_menu = !session.compose_menu;
             }
@@ -210,7 +209,7 @@ fn list(s: &State, session: &Session, t: &Theme) -> El {
             session.rooms.len(),
             ROW_H,
             |s: &State, i| match s.session().and_then(|session| session.rooms.get(i)) {
-                Some(room) => Cow::Owned(format!("room-{}", room.id)),
+                Some(room) => Cow::Owned(format!("room-row-{}-trigger", room.id)),
                 None => Cow::Borrowed("room-missing"),
             },
             |s: &State, i| {
@@ -300,7 +299,6 @@ fn room_row(s: &State, session: &Session, room: &Arc<RoomSummary>, t: &Theme) ->
     }
     let id = room.id.clone();
     let row_el = row()
-        .key(format!("room-row-{}", room.id))
         .role("option")
         .label(room.name.as_ref())
         .a11y_selected(selected)
@@ -326,34 +324,46 @@ fn room_row(s: &State, session: &Session, room: &Arc<RoomSummary>, t: &Theme) ->
     })
 }
 
+fn close_room_menu(s: &mut State) {
+    if let Some(session) = s.session_mut() {
+        session.room_menu = None;
+    }
+}
+
 /// The context menu of the room whose row was right-clicked, drawn over the window.
-pub fn room_menu(t: &Theme, room: &RoomSummary) -> El {
-    let anchor = format!("room-row-{}", room.id);
+pub fn room_menu(t: &Theme, room: &RoomSummary, layer: &mut Vec<El>) {
+    let item = |label: &'static str, glyph: &'static rune::Icon| {
+        rune_kit::MenuItem::new(label).icon(glyph).on_select(close_room_menu)
+    };
     let id = room.id.clone();
-    let mut items = Vec::new();
+    let mut menu = rune_kit::Menu::new(format!("room-row-{}", room.id))
+        .placement(rune_kit::Placement::BottomEnd)
+        .gutter(4.0)
+        .min_width(200.0)
+        .open(true)
+        .on_close(close_room_menu);
     if room.is_invite {
         let (a, b) = (id.clone(), id.clone());
-        items.push(MenuItem::new("Accept invite", &icons::CHECK, move |s| s.send(Command::JoinRoom(a.clone()))));
-        items.push(MenuItem::new("Decline invite", &icons::CLOSE, move |s| s.send(Command::LeaveRoom(b.clone()))).critical());
+        menu = menu
+            .item(item("Accept invite", &icons::CHECK).on_select(move |s: &mut State| s.send(Command::JoinRoom(a.clone()))))
+            .item(item("Decline invite", &icons::CLOSE).danger(true).on_select(move |s: &mut State| s.send(Command::LeaveRoom(b.clone()))));
     } else {
         let unread = room.is_unread();
         let favourite = room.favourite;
         let (a, b, c) = (id.clone(), id.clone(), id.clone());
-        items.push(MenuItem::new(
-            if unread { "Mark as read" } else { "Mark as unread" },
-            &icons::MARK_AS_UNREAD,
-            move |s| s.send(Command::SetMarkedUnread { room: a.clone(), unread: !unread }),
-        ));
-        items.push(MenuItem::new(
-            if favourite { "Remove from favourites" } else { "Favourite" },
-            if favourite { &icons::FAVOURITE_SOLID } else { &icons::FAVOURITE },
-            move |s| s.send(Command::SetFavourite { room: b.clone(), favourite: !favourite }),
-        ));
-        items.push(MenuItem::new("Leave room", &icons::LEAVE, move |s| s.send(Command::LeaveRoom(c.clone()))).critical());
+        menu = menu
+            .item(
+                item(if unread { "Mark as read" } else { "Mark as unread" }, &icons::MARK_AS_UNREAD)
+                    .on_select(move |s: &mut State| s.send(Command::SetMarkedUnread { room: a.clone(), unread: !unread })),
+            )
+            .item(
+                item(
+                    if favourite { "Remove from favourites" } else { "Favourite" },
+                    if favourite { &icons::FAVOURITE_SOLID } else { &icons::FAVOURITE },
+                )
+                .on_select(move |s: &mut State| s.send(Command::SetFavourite { room: b.clone(), favourite: !favourite })),
+            )
+            .item(item("Leave room", &icons::LEAVE).danger(true).on_select(move |s: &mut State| s.send(Command::LeaveRoom(c.clone()))));
     }
-    menu(t, &anchor, Side::Bottom, Align::End, None, items, |s| {
-        if let Some(session) = s.session_mut() {
-            session.room_menu = None;
-        }
-    })
+    menu.build_overlay(&t.kit(), layer);
 }

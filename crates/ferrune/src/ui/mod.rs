@@ -7,7 +7,6 @@ pub mod emoji_picker;
 pub mod lightbox;
 mod login;
 mod members;
-mod menu;
 mod message;
 mod room;
 pub mod room_info;
@@ -20,13 +19,13 @@ pub mod threads;
 mod time;
 mod widgets;
 
-use rune::{Align, Color, Cursor, Cx, El, Key, KeyEvent, Side, Tx, col, el, icon, row, text};
+use rune::{Cx, El, Key, KeyEvent, Tx, col, el, icon, row, text};
 
 use crate::{
     app::{Dialog, Phase, Session, State},
     icons,
     theme::{Theme, font},
-    ui::menu::{MenuItem, menu},
+    ui::widgets::avatar,
 };
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -34,16 +33,18 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     s.dark.set(dark);
     cx.zoom(f32::from(s.desktop.prefs.font_size) / f32::from(crate::desktop::DEFAULT_FONT_SIZE));
     let t = Theme::get(dark);
+    // Overlays (menus, dialogs, viewers) stack above the window in this order.
+    let mut layer = Vec::new();
     let body = match &s.phase {
         Phase::Starting => splash(t),
+        Phase::RestoreFailed(err) => login::restore_failed(err, t),
         Phase::Login(login) => login::view(login, t),
-        Phase::Session(session) => shell(s, session, t),
+        Phase::Session(session) => shell(s, session, t, &mut layer),
     };
-    let mut root = el().key("root").w_full().h_full().fill(t.bg_canvas).child(body);
     if !s.toasts.is_empty() {
-        root = root.child(toasts(s, t));
+        layer.push(toasts(s, t));
     }
-    root
+    rune_kit::root(el().key("root").w_full().h_full().fill(t.bg_canvas).child(body), layer)
 }
 
 fn splash(t: &Theme) -> El {
@@ -56,7 +57,7 @@ fn splash(t: &Theme) -> El {
         .child(text("Ferrune").font(font::HEADING_MD).color(t.text_primary))
 }
 
-fn shell(s: &State, session: &Session, t: &Theme) -> El {
+fn shell(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) -> El {
     let main = match (call::view(s, session), &session.room, &session.space_home) {
         (Some(call), _, _) => call,
         (None, Some(view), _) => room::view(s, session, view, t),
@@ -77,36 +78,34 @@ fn shell(s: &State, session: &Session, t: &Theme) -> El {
         shell = shell.child(card);
     }
     if let Some(rings) = call::rings(s, session, t) {
-        shell = shell.child(rings);
+        layer.push(rings);
     }
-    if let Some(picker) = call::picker(t, &s.calls) {
-        shell = shell.child(picker);
-    }
+    call::picker(t, &s.calls, layer);
     if session.compose_menu {
-        shell = shell.child(create_room::compose_menu(t, session));
+        create_room::compose_menu(t, session, layer);
     }
     if let Some(dialog) = &session.room_dialog {
-        shell = shell.child(create_room::dialog(s, t, dialog));
+        create_room::dialog(s, t, dialog, layer);
     }
     if session.account_menu {
-        shell = shell.child(account_menu(t, session));
+        account_menu(s, t, session, layer);
     }
     if let Some(room) = session.room_menu.as_ref().and_then(|id| session.rooms.iter().find(|r| r.id == *id)) {
-        shell = shell.child(rooms::room_menu(t, room));
+        rooms::room_menu(t, room, layer);
     }
     if session.emoji.picker.is_some() {
-        shell = shell.child(emoji_picker::view(t, &session.emoji));
+        layer.push(emoji_picker::view(t, &session.emoji));
     }
     if let Some(lightbox) = &session.lightbox {
-        shell = shell.child(lightbox::view(s, t, lightbox));
+        layer.push(lightbox::view(s, t, lightbox));
     }
     if let Some(view) = &session.settings {
-        shell = shell.child(settings::view(s, session, view, t));
+        settings::view(s, session, view, t, layer);
     }
     if let Some(dialog) = &session.dialog {
-        shell = shell.child(security::dialog(t, session, dialog));
+        security::dialog(t, session, dialog, layer);
     } else if let Some(verification) = &session.verification {
-        shell = shell.child(security::verification(t, verification));
+        security::verification(t, verification, layer);
     }
     shell
 }
@@ -123,74 +122,75 @@ fn empty_room(t: &Theme, session: &Session) -> El {
         .child(text("Pick a conversation from the list to start chatting.").font(font::BODY_MD).color(t.text_secondary))
 }
 
-fn account_menu(t: &Theme, session: &Session) -> El {
-    let mut items = vec![
-        MenuItem::new("All settings", &icons::SETTINGS, |s| settings::open(s, settings::Tab::Account)),
-        MenuItem::new("Verify this device", &icons::VERIFIED, |s| s.send(ferrune_core::Command::VerifyThisDevice)),
-    ];
+fn close_account_menu(s: &mut State) {
+    if let Some(session) = s.session_mut() {
+        session.account_menu = false;
+    }
+}
+
+fn account_menu(s: &State, t: &Theme, session: &Session, layer: &mut Vec<El>) {
+    let name = session.account.display_name.as_deref().unwrap_or(&session.account.user_id);
+    let header = row()
+        .px(12.0)
+        .py(8.0)
+        .gap(10.0)
+        .center_y()
+        .child(avatar(s, t, &session.account.user_id, name, session.account.avatar.as_ref(), 32.0))
+        .child(
+            col()
+                .gap(2.0)
+                .child(text(name).font(font::BODY_MD_SEMI).color(t.text_primary))
+                .child(text(session.account.user_id.as_ref()).font(font::BODY_SM).color(t.text_secondary)),
+        );
+    let item = |label: &'static str, glyph: &'static rune::Icon| {
+        rune_kit::MenuItem::new(label).icon(glyph).on_select(close_account_menu)
+    };
+    let mut menu = rune_kit::Menu::new("account")
+        .placement(rune_kit::Placement::RightStart)
+        .gutter(4.0)
+        .min_width(200.0)
+        .open(true)
+        .on_close(close_account_menu)
+        .custom(header)
+        .separator()
+        .item(item("All settings", &icons::SETTINGS).on_select(|s: &mut State| settings::open(s, settings::Tab::Account)))
+        .item(item("Verify this device", &icons::VERIFIED).on_select(|s: &mut State| s.send(ferrune_core::Command::VerifyThisDevice)));
     match session.security.recovery {
         ferrune_core::vm::Recovery::Disabled => {
-            items.push(MenuItem::new("Set up recovery", &icons::KEY, |s| s.send(ferrune_core::Command::EnableRecovery)));
+            menu = menu.item(item("Set up recovery", &icons::KEY).on_select(|s: &mut State| s.send(ferrune_core::Command::EnableRecovery)));
         }
         ferrune_core::vm::Recovery::Enabled => {
-            items.push(MenuItem::new("Change recovery key", &icons::KEY, |s| s.send(ferrune_core::Command::ResetRecoveryKey)));
+            menu = menu.item(item("Change recovery key", &icons::KEY).on_select(|s: &mut State| s.send(ferrune_core::Command::ResetRecoveryKey)));
         }
         _ => {}
     }
-    items.push(
-        MenuItem::new("Sign out", &icons::SIGN_OUT, |s| {
+    menu.item(
+        item("Sign out", &icons::SIGN_OUT).danger(true).on_select(|s: &mut State| {
             if let Some(session) = s.session_mut() {
                 session.dialog = Some(Dialog::ConfirmLogout);
             }
-        })
-        .critical(),
-    );
-    let header = col()
-        .px(16.0)
-        .py(8.0)
-        .child(text(session.account.display_name.as_deref().unwrap_or(&session.account.user_id)).font(font::BODY_MD_SEMI).color(t.text_primary))
-        .child(text(session.account.user_id.as_ref()).font(font::BODY_SM).color(t.text_secondary));
-    menu(t, "account-button", Side::Right, Align::Start, Some(header), items, |s| {
-        if let Some(session) = s.session_mut() {
-            session.account_menu = false;
-        }
-    })
+        }),
+    )
+    .build_overlay(&t.kit(), layer);
 }
 
 fn toasts(s: &State, t: &Theme) -> El {
-    col()
-        .key("toasts")
-        .role("status")
-        .pin(None, None, Some(24.0), Some(24.0))
-        .w(360.0)
-        .gap(8.0)
-        .children(s.toasts.iter().map(|toast| {
-            let id = toast.id;
-            row()
-                .key(format!("toast-{id}"))
-                .gap(12.0)
-                .padding(12.0)
-                .center_y()
-                .radius(12.0)
-                .fill(if toast.error { t.bg_critical_subtle } else { t.bg_action_primary })
-                .shadow(4.0, 16.0, Color::BLACK.alpha(0.2))
-                .child(
-                    text(toast.text.as_str())
-                        .font(font::BODY_MD)
-                        .color(if toast.error { t.text_critical } else { t.text_on_solid })
-                        .wrap()
-                        .grow(1.0)
-                        .shrink(),
-                )
-                .child(
-                    el().key(format!("toast-close-{id}"))
-                        .role("button")
-                        .label("Dismiss")
-                        .cursor(Cursor::Pointer)
-                        .child(icon(&icons::CLOSE, 16.0).color(if toast.error { t.icon_critical } else { t.icon_on_solid }))
-                        .on_press(move |s: &mut State| s.dismiss_toast(id)),
-                )
-        }))
+    let kit = t.kit();
+    let mut region = rune_kit::ToastRegion::new().pin(None, None, Some(24.0), Some(24.0)).gap(8.0);
+    for toast in &s.toasts {
+        let id = toast.id;
+        let base = rune_kit::Toast::new(format!("toast-{id}"), toast.text.as_str())
+            .wrap_title(true)
+            .width(360.0)
+            .on_close(move |s: &mut State| s.dismiss_toast(id));
+        let toast = if toast.error {
+            base.role("alert").lead(icon(&icons::ERROR, 16.0).color(t.icon_critical))
+        } else {
+            base.icon(&kit, &icons::INFO)
+        };
+        region = region.toast(toast.build(&kit));
+    }
+    region.build(&kit)
 }
 
 /// Window-wide shortcuts, as in Element: ⌘/Ctrl+K searches rooms, Escape backs out of

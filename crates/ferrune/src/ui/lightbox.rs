@@ -8,6 +8,7 @@ use ferrune_core::{
     vm::{Content, Media, MediaSize},
 };
 use rune::{Color, Cursor, El, FileDialogOptions, SurfaceFit, Tx, col, el, icon, row, text};
+use rune_kit::{ImageZoom, Preview};
 
 use crate::{
     app::{State, event},
@@ -16,10 +17,6 @@ use crate::{
     ui::{time, widgets::avatar},
 };
 
-const ZOOM_STEP: f32 = 1.5;
-const MAX_ZOOM: f32 = 8.0;
-const MIN_ZOOM: f32 = 0.25;
-
 pub struct Lightbox {
     pub media: Media,
     /// A video shows its poster frame; downloading saves the video itself.
@@ -27,8 +24,8 @@ pub struct Lightbox {
     pub sender: Arc<str>,
     pub sender_name: Arc<str>,
     pub ts: i64,
-    /// Scale over the image's own pixel size; `None` fits it to the window.
-    pub zoom: Option<f32>,
+    /// The image's zoom and pan, fitted to the window when it opens.
+    pub zoom: ImageZoom,
 }
 
 /// Shows the image, sticker or video of timeline row `row`.
@@ -47,14 +44,13 @@ pub fn open(s: &mut State, row: &str) {
         sender: event.sender.clone(),
         sender_name: event.sender_name.clone(),
         ts: event.ts,
-        zoom: None,
+        zoom: ImageZoom::new(),
     });
 }
 
-fn zoom(s: &mut State, f: impl Fn(Option<f32>) -> Option<f32>) {
-    if let Some(lightbox) = s.session_mut().and_then(|s| s.lightbox.as_mut()) {
-        lightbox.zoom = f(lightbox.zoom);
-    }
+/// The open lightbox's zoom: its zoom buttons and image pane exist only while it is open.
+fn zoom(s: &mut State) -> &mut ImageZoom {
+    &mut s.session_mut().and_then(|s| s.lightbox.as_mut()).expect("the lightbox is open").zoom
 }
 
 fn close(s: &mut State) {
@@ -99,12 +95,8 @@ pub fn view(s: &State, t: &Theme, lightbox: &Lightbox) -> El {
                 .child(text(lightbox.sender_name.as_ref()).font(font::BODY_MD_SEMI).color(fg).truncate())
                 .child(text(format!("{} · {}", time::divider(lightbox.ts), time::clock(lightbox.ts))).font(font::BODY_SM).color(muted)),
         )
-        .child(button("lightbox-zoom-out", &icons::ZOOM_OUT, "Zoom out").on_press(|s: &mut State| {
-            zoom(s, |z| z.map(|z| z / ZOOM_STEP).filter(|z| *z >= MIN_ZOOM))
-        }))
-        .child(button("lightbox-zoom-in", &icons::ZOOM_IN, "Zoom in").on_press(|s: &mut State| {
-            zoom(s, |z| Some(z.map_or(1.0, |z| (z * ZOOM_STEP).min(MAX_ZOOM))))
-        }))
+        .child(button("lightbox-zoom-out", &icons::ZOOM_OUT, "Zoom out").on_press(|s: &mut State, tx: &mut Tx| zoom(s).zoom_out(tx)))
+        .child(button("lightbox-zoom-in", &icons::ZOOM_IN, "Zoom in").on_press(|s: &mut State, tx: &mut Tx| zoom(s).zoom_in(tx)))
         .child(button("lightbox-download", &icons::DOWNLOAD, "Download").on_press(move |_: &mut State, tx: &mut Tx| {
             let source = source.clone();
             let options = FileDialogOptions { file_name: Some(name.to_string()), ..Default::default() };
@@ -116,24 +108,17 @@ pub fn view(s: &State, t: &Theme, lightbox: &Lightbox) -> El {
         }))
         .child(button("lightbox-close", &icons::CLOSE, "Close").on_press(|s: &mut State| close(s)));
 
-    let stage = match (&pixels, lightbox.zoom) {
-        (Some(pixels), Some(zoom)) => {
+    let stage = match &pixels {
+        Some(pixels) => {
             let (w, h) = pixels.size();
-            el().key("lightbox-stage")
-                .grow(1.0)
-                .min_h(0.0)
-                .w_full()
-                .scroll_xy()
-                .child(el().size(w as f32 * zoom, h as f32 * zoom).pixels_fit(pixels, SurfaceFit::Fit).label(media.name.as_ref()))
+            // The app has no poll hook to run Kit's zoom glides, so zoom steps land at once.
+            Preview::pane(zoom, [w as f32, h as f32], el().pixels_fit(pixels, SurfaceFit::Fit))
+                .key("lightbox-stage")
+                .padding(24.0)
+                .label(media.name.as_ref())
+                .build_auto(&lightbox.zoom, &t.kit(), true)
         }
-        (Some(pixels), None) => el()
-            .key("lightbox-stage")
-            .grow(1.0)
-            .min_h(0.0)
-            .w_full()
-            .padding(24.0)
-            .child(el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit).label(media.name.as_ref())),
-        (None, _) => {
+        None => {
             let failed = s.images.failed(shown, MediaSize::Original);
             col().key("lightbox-stage").grow(1.0).w_full().center().gap(12.0).child(if failed {
                 text("Couldn't load this image").font(font::BODY_MD).color(muted)

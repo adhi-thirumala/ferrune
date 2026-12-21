@@ -197,6 +197,11 @@ pub fn compose(edit: &TextEdit) -> (String, Box<[Arc<str>]>) {
     let mut at = 0;
     for (range, user) in edit.pills() {
         body.push_str(&edit.text[at..range.start]);
+        let Ok(id) = <&ruma::UserId>::try_from(user) else {
+            body.push_str(&edit.text[range.clone()]);
+            at = range.end;
+            continue;
+        };
         body.push('[');
         for c in edit.text[range.clone()].chars() {
             if matches!(c, '[' | ']' | '\\' | '*' | '_' | '`') {
@@ -204,7 +209,7 @@ pub fn compose(edit: &TextEdit) -> (String, Box<[Arc<str>]>) {
             }
             body.push(c);
         }
-        write!(body, "](https://matrix.to/#/{user})").expect("writing to a String");
+        write!(body, "]({})", id.matrix_to_uri()).expect("writing to a String");
         if !mentions.iter().any(|m| **m == *user) {
             mentions.push(Arc::from(user));
         }

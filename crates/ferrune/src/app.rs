@@ -40,6 +40,8 @@ pub struct State {
 
 pub enum Phase {
     Starting,
+    /// The saved session couldn't be loaded (keyring unavailable); offers a retry.
+    RestoreFailed(String),
     Login(Box<Login>),
     Session(Box<Session>),
 }
@@ -260,7 +262,8 @@ impl State {
 
     pub fn apply(&mut self, event: Event, tx: &mut Tx) {
         match event {
-            Event::Restoring => {}
+            Event::Restoring => self.phase = Phase::Starting,
+            Event::RestoreFailed(err) => self.phase = Phase::RestoreFailed(err),
             Event::LoggedOut { reason } => {
                 self.images.clear();
                 self.calls.end();

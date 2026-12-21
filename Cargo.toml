@@ -15,6 +15,7 @@ ferrune-call = { path = "crates/ferrune-call" }
 
 rune = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91", features = ["native-file-dialog"] }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91", default-features = false, features = ["menu", "media-viewer"] }
 
 matrix-sdk = { version = "0.21.0", default-features = false, features = ["e2e-encryption", "automatic-room-key-forwarding", "bundled-sqlite", "rustls-aws-lc-rs", "markdown", "local-server", "experimental-send-custom-to-device"] }
 matrix-sdk-base = { version = "0.21.0", default-features = false, features = ["e2e-encryption"] }
@@ -41,6 +42,7 @@ imagesize = "0.15"
 emojis = "0.9"
 sha2 = "0.10"
 base64 = "0.22"
+hex = "0.4"
 tempfile = "3"
 
 [workspace.lints.rust]

@@ -14,6 +14,7 @@ use ferrune_core::{
 };
 use imbl::Vector;
 use rune::TextEdit;
+use rune_kit::ImageZoom;
 
 use ferrune_core::{
     CallDeviceList, CallDevices, CallParticipant, CallPhase, CallState, IncomingCall, ScreenSource, ScreenSourceKind,
@@ -37,6 +38,9 @@ type Scene = (&'static str, fn(&mut State));
 
 pub const SCENES: &[Scene] = &[
     ("login", |s| s.phase = Phase::Login(Box::new(Login::new(None)))),
+    ("restore-failed", |s| {
+        s.phase = Phase::RestoreFailed("credential store failed: org.freedesktop.DBus.Error.NoReply: Remote peer disconnected".into())
+    }),
     ("credentials", credentials),
     ("home", home),
     ("verify", |s| {
@@ -82,7 +86,7 @@ pub const SCENES: &[Scene] = &[
             sender: "@bob:example.org".into(),
             sender_name: "Bob".into(),
             ts: now() - 2 * 60_000,
-            zoom: None,
+            zoom: ImageZoom::new(),
         });
     }),
     ("settings-account", |s| settings(s, Tab::Account)),
@@ -160,6 +164,14 @@ pub const SCENES: &[Scene] = &[
     ("compose-menu", |s| {
         home(s);
         session(s).compose_menu = true;
+    }),
+    ("account-menu", |s| {
+        home(s);
+        session(s).account_menu = true;
+    }),
+    ("room-menu", |s| {
+        home(s);
+        session(s).room_menu = Some("!design:example.org".into());
     }),
     ("create-room", |s| {
         home(s);
@@ -266,6 +278,11 @@ pub const SCENES: &[Scene] = &[
             avatar: None,
             video: true,
         });
+    }),
+    ("toasts", |s| {
+        home(s);
+        s.toast("Link copied", false);
+        s.toast("Couldn't open the file chooser: no portal available", true);
     }),
 ];
 
@@ -457,7 +474,7 @@ fn summary(id: &str, name: &str, preview: &str, sender: Option<&str>, minutes_ag
         unread_mentions: mentions,
         unread_notifications: unread,
         notify: NotifyMode::Default,
-        latest: Some(LatestPreview { sender: sender.map(Arc::from), text: preview.into(), ts: now() - minutes_ago * 60_000, failed: false }),
+        latest: Some(LatestPreview { sender: sender.map(Arc::from), text: ferrune_core::one_line(preview), ts: now() - minutes_ago * 60_000, failed: false }),
     })
 }
 
@@ -493,7 +510,7 @@ fn home(s: &mut State) {
         summary("!design:example.org", "Design", "Shipped the new room list 🎉", Some("Bob"), 2, 3, 1),
         summary("!bob:example.org", "Bob", "Lunch at 1?", None, 14, 1, 0),
         summary("!rust:example.org", "Rust Matrix SDK", "Timeline pagination is in", Some("Carol"), 55, 0, 0),
-        summary("!ops:example.org", "Ops", "Deploy finished", Some("Dave"), 180, 0, 0),
+        summary("!ops:example.org", "Ops", "Deploy checklist:\n- migrate database\n- roll web tier\n- flush caches\n- verify health checks\n- announce in #general", Some("Dave"), 180, 0, 0),
         summary("!carol:example.org", "Carol", "Thanks!", None, 60 * 26, 0, 0),
         summary("!random:example.org", "Random", "🐈", Some("Erin"), 60 * 24 * 3, 0, 0),
         summary("!books:example.org", "Book club", "Next pick: Piranesi", Some("Frank"), 60 * 24 * 12, 0, 0),

@@ -1,7 +1,8 @@
 //! Compound components: buttons, icon buttons, text fields, avatars and badges.
 
 use ferrune_core::vm::{MediaRef, MediaSize};
-use rune::{Color, Cursor, El, Icon, SurfaceFit, TextEdit, TextStyle, el, icon, row, text, text_input};
+use rune::{Color, El, Icon, SurfaceFit, TextEdit, TextStyle, el, icon, text, text_input};
+use rune_kit::{Badge, Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant};
 
 use crate::{
     app::State,
@@ -18,59 +19,55 @@ pub enum Kind {
 
 /// A Compound button: 40pt (`large`) or 32pt tall, pill-shaped.
 pub fn button(t: &Theme, key: &str, label: &str, kind: Kind, large: bool) -> El {
-    let (fill, hover, color, border) = match kind {
-        Kind::Primary => (t.bg_action_primary, t.bg_action_primary_hovered, t.text_on_solid, None),
-        Kind::Secondary => (t.bg_canvas, t.bg_action_secondary_hovered, t.text_primary, Some(t.border_interactive_secondary)),
-        Kind::Tertiary => (Color::TRANSPARENT, t.bg_tertiary_hovered, t.text_primary, None),
-        Kind::Destructive => (t.bg_critical, t.bg_critical.mix(t.bg_canvas, 0.15), t.text_on_solid, None),
-    };
-    let height = if large { 40.0 } else { 32.0 };
-    let mut b = row()
-        .key(key)
-        .role("button")
-        .focusable(true)
-        .h(height)
-        .px(if large { 24.0 } else { 16.0 })
-        .radius(height / 2.0)
-        .center()
-        .fill(fill)
-        .hover_fill(hover)
-        .cursor(Cursor::Pointer)
-        .child(text(label).font(if large { font::BODY_LG_SEMI } else { font::BODY_MD_SEMI }).color(color));
-    if let Some(border) = border {
-        b = b.border(1.0, border);
-    }
-    b
+    kit_button(t, label, kind, large).build(&t.kit()).key(key)
 }
 
 /// A disabled-looking button that ignores presses.
 pub fn button_disabled(t: &Theme, key: &str, label: &str, large: bool) -> El {
-    let height = if large { 40.0 } else { 32.0 };
-    row()
-        .key(key)
-        .role("button")
-        .disabled(true)
-        .h(height)
-        .px(if large { 24.0 } else { 16.0 })
-        .radius(height / 2.0)
-        .center()
-        .fill(t.bg_action_primary_disabled)
-        .child(text(label).font(if large { font::BODY_LG_SEMI } else { font::BODY_MD_SEMI }).color(t.text_on_solid))
+    kit_button(t, label, Kind::Primary, large).disabled(true).build(&t.kit()).key(key)
+}
+
+/// The Kit button both [`button`] and [`button_disabled`] build, in Compound's skin.
+fn kit_button(t: &Theme, label: &str, kind: Kind, large: bool) -> Button {
+    let (font, size) =
+        if large { (font::BODY_LG_SEMI, ControlSize::Large) } else { (font::BODY_MD_SEMI, ControlSize::Regular) };
+    let label_text = label.to_owned();
+    let b = Button::new(label.to_owned())
+        .control_size(size)
+        .label_with(move |_, ink| text(label_text.as_str()).font(font).color(ink));
+    match kind {
+        // Compound's solid dark pill: Kit's contrast surface, without its sheen and shadow.
+        Kind::Primary => b.variant(ButtonVariant::Contrast).skin_with(|s| s.sheen(None).shadows(Vec::new())),
+        Kind::Secondary => {
+            let (fill, border) = (t.bg_canvas, t.border_interactive_secondary);
+            b.variant(ButtonVariant::Outline).skin_with(move |s| s.fill(fill).ring(Some((1.0, border))))
+        }
+        Kind::Tertiary => b.variant(ButtonVariant::Ghost),
+        Kind::Destructive => {
+            let (fill, hover, ink) = (t.bg_critical, t.bg_critical.mix(t.bg_canvas, 0.15), t.text_on_solid);
+            b.variant(ButtonVariant::Contrast).skin_with(move |s| {
+                s.fill(fill).hover(hover).pressed(hover).ink(ink).icon(ink).sheen(None).shadows(Vec::new())
+            })
+        }
+    }
 }
 
 /// A round, borderless icon button with a hover disc, as in Element's headers and toolbars.
 pub fn icon_button(t: &Theme, key: &str, glyph: &'static Icon, label: &str, size: f32) -> El {
-    el().key(key)
-        .role("button")
-        .label(label)
+    // The size tier sets the corner radius; `side` keeps the exact box callers ask for.
+    let size_tier = match size {
+        s if s <= 20.0 => ControlSize::Small,
+        s if s <= 24.0 => ControlSize::Regular,
+        s if s <= 28.0 => ControlSize::Large,
+        _ => ControlSize::ExtraLarge,
+    };
+    IconButton::from_el_with(move |ink| icon(glyph, (size * 0.6).round()).color(ink))
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(size_tier)
+        .side(size)
         .help(label)
-        .focusable(true)
-        .size(size, size)
-        .radius(size / 2.0)
-        .center()
-        .hover_fill(t.bg_tertiary_hovered)
-        .cursor(Cursor::Pointer)
-        .child(icon(glyph, (size * 0.6).round()).color(t.icon_secondary))
+        .build(&t.kit())
+        .key(key)
 }
 
 /// A Compound text field: 1pt border, 8pt radius, focus ring in the focus colour.
@@ -96,14 +93,15 @@ pub fn field(t: &Theme, key: &str, edit: &TextEdit, placeholder: &str, style: Te
 pub fn badge(t: &Theme, count: u64, highlight: bool) -> El {
     let (fill, color) = if highlight { (t.bg_accent, t.text_on_solid) } else { (t.bg_subtle_primary, t.text_primary) };
     let label = if count > 99 { "99+".to_owned() } else { count.to_string() };
-    row()
+    // Compound's 20pt pill, whatever the Kit badge metrics.
+    Badge::new(label)
+        .colors(fill, color, None)
+        .font(font::BODY_SM_SEMI)
+        .build(&t.kit())
         .h(20.0)
         .min_w(20.0)
         .px(6.0)
         .radius(10.0)
-        .center()
-        .fill(fill)
-        .child(text(label).font(font::BODY_SM_SEMI).color(color))
 }
 
 pub fn dot(color: Color) -> El {

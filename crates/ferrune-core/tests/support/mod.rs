@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, LazyLock, Mutex,
+        atomic::{AtomicUsize, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError},
     },
     time::{Duration, Instant},
@@ -119,26 +120,37 @@ impl User {
 
 /// Secrets kept in memory instead of the OS keyring.
 #[derive(Default)]
-pub struct MemorySecrets(Mutex<HashMap<String, Zeroizing<Vec<u8>>>>);
+pub struct MemorySecrets {
+    secrets: Mutex<HashMap<String, Zeroizing<Vec<u8>>>>,
+    /// How many upcoming reads fail, as a crashed or restarting keyring daemon does.
+    failing_reads: AtomicUsize,
+}
 
 impl MemorySecrets {
     pub fn accounts(&self) -> Vec<String> {
-        self.0.lock().unwrap().keys().cloned().collect()
+        self.secrets.lock().unwrap().keys().cloned().collect()
+    }
+
+    pub fn fail_reads(&self, count: usize) {
+        self.failing_reads.store(count, Ordering::SeqCst);
     }
 }
 
 impl SecretStore for MemorySecrets {
     fn read(&self, account: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
-        Ok(self.0.lock().unwrap().get(account).cloned())
+        if self.failing_reads.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() {
+            return Err("org.freedesktop.DBus.Error.NoReply: Remote peer disconnected".into());
+        }
+        Ok(self.secrets.lock().unwrap().get(account).cloned())
     }
 
     fn write(&self, account: &str, secret: &[u8]) -> Result<(), String> {
-        self.0.lock().unwrap().insert(account.to_owned(), Zeroizing::new(secret.to_vec()));
+        self.secrets.lock().unwrap().insert(account.to_owned(), Zeroizing::new(secret.to_vec()));
         Ok(())
     }
 
     fn delete(&self, account: &str) -> Result<(), String> {
-        self.0.lock().unwrap().remove(account);
+        self.secrets.lock().unwrap().remove(account);
         Ok(())
     }
 }
@@ -149,6 +161,7 @@ pub struct Model {
     pub restoring: bool,
     pub account: Option<Account>,
     pub logged_out: Option<Option<String>>,
+    pub restore_failed: Option<String>,
     pub login_failed: Option<String>,
     pub sync: Option<SyncStatus>,
     pub rooms: imbl::Vector<Arc<RoomSummary>>,
@@ -193,6 +206,7 @@ impl Model {
                 self.account = None;
                 self.logged_out = Some(reason);
             }
+            Event::RestoreFailed(err) => self.restore_failed = Some(err),
             Event::Server(_) | Event::OpenUrl(_) => {}
             Event::LoginFailed(err) => self.login_failed = Some(err),
             Event::LoggedIn(account) | Event::Profile(account) => {

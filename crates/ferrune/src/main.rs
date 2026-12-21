@@ -110,13 +110,25 @@ fn init_logging(dirs: &AppDirs, headless: bool) -> Option<tracing_appender::non_
         fmt().with_env_filter(filter).with_writer(std::io::stderr).init();
         return None;
     }
-    let appender = tracing_appender::rolling::Builder::new()
-        .rotation(tracing_appender::rolling::Rotation::DAILY)
-        .max_log_files(7)
-        .filename_prefix("ferrune")
-        .filename_suffix("log")
-        .build(dirs.logs())
-        .ok()?;
+    // The appender prunes old logs by listing the folder before it first creates it.
+    let appender = std::fs::create_dir_all(dirs.logs())
+        .map_err(|err| err.to_string())
+        .and_then(|()| {
+            tracing_appender::rolling::Builder::new()
+                .rotation(tracing_appender::rolling::Rotation::DAILY)
+                .max_log_files(7)
+                .filename_prefix("ferrune")
+                .filename_suffix("log")
+                .build(dirs.logs())
+                .map_err(|err| err.to_string())
+        });
+    let appender = match appender {
+        Ok(appender) => appender,
+        Err(err) => {
+            eprintln!("ferrune: logging to {} is off: {err}", dirs.logs().display());
+            return None;
+        }
+    };
     let (writer, guard) = tracing_appender::non_blocking(appender);
     fmt().with_env_filter(filter).with_ansi(false).with_writer(writer).init();
     Some(guard)

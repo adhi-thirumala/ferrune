@@ -561,8 +561,11 @@ fn inline_el(t: &Theme, inline: &Inline, style: rune::TextStyle, color: Color) -
     if !strikes.is_empty() {
         el = el.strikes(strikes);
     }
-    el.on_link(|_: &mut State, target: &str, tx: &mut Tx| {
-        let url = if target.starts_with("matrix:") { format!("https://matrix.to/#/{}", target.trim_start_matches("matrix:")) } else { target.to_owned() };
-        tx.open_url(&url).ok();
+    el.on_link(|s: &mut State, target: &str, tx: &mut Tx| {
+        if ruma::MatrixToUri::parse(target).is_ok() || ruma::MatrixUri::parse(target).is_ok() {
+            s.send(Command::OpenLink(target.to_owned()));
+        } else {
+            tx.open_url(target).ok();
+        }
     })
 }

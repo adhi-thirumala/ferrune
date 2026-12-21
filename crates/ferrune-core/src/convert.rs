@@ -89,8 +89,37 @@ async fn latest_preview(room: &Room, is_dm: bool) -> Option<LatestPreview> {
     };
     let content = convert_content(&content, &sender, &profile);
     let sender = (!is_dm && !own && !matches!(content, Content::State(_))).then(|| profile_name(&profile, &sender));
-    Some(LatestPreview { sender, text: content.summary(), ts: ts.0.into(), failed })
+    Some(LatestPreview { sender, text: one_line(&content.summary()), ts: ts.0.into(), failed })
 }
+
+/// Collapses whitespace runs (newlines included) to single spaces and caps the result at
+/// [`PREVIEW_CHARS`] characters, for previews drawn on one line.
+pub fn one_line(text: &str) -> Arc<str> {
+    let mut out = String::with_capacity(text.len().min(PREVIEW_CHARS * 4));
+    let mut chars = 0;
+    for word in text.split_whitespace() {
+        if chars > 0 {
+            if chars == PREVIEW_CHARS {
+                break;
+            }
+            out.push(' ');
+            chars += 1;
+        }
+        for c in word.chars() {
+            if chars == PREVIEW_CHARS {
+                break;
+            }
+            out.push(c);
+            chars += 1;
+        }
+    }
+    while out.ends_with(' ') {
+        out.pop();
+    }
+    out.into()
+}
+
+const PREVIEW_CHARS: usize = 200;
 
 pub(crate) fn profile_name(profile: &TimelineDetails<Profile>, user: &UserId) -> Arc<str> {
     match profile {
@@ -125,7 +154,7 @@ fn event_row(id: &str, event: &EventTimelineItem, own: &UserId) -> EventRow {
             event_id: Arc::from(reply.event_id.as_str()),
             sender_name: Some(profile_name(&embedded.sender_profile, &embedded.sender)),
             sender_avatar: profile_avatar(&embedded.sender_profile),
-            text: Some(convert_content(&embedded.content, &embedded.sender, &embedded.sender_profile).summary()),
+            text: Some(one_line(&convert_content(&embedded.content, &embedded.sender, &embedded.sender_profile).summary())),
         },
         _ => ReplyPreview { event_id: Arc::from(reply.event_id.as_str()), sender_name: None, sender_avatar: None, text: None },
     });
@@ -133,7 +162,7 @@ fn event_row(id: &str, event: &EventTimelineItem, own: &UserId) -> EventRow {
         replies: summary.num_replies,
         latest: match &summary.latest_event {
             TimelineDetails::Ready(latest) => {
-                Some(convert_content(&latest.content, &latest.sender, &latest.sender_profile).summary())
+                Some(one_line(&convert_content(&latest.content, &latest.sender, &latest.sender_profile).summary()))
             }
             _ => None,
         },
@@ -467,7 +496,7 @@ impl vm::RoomDetails {
 
 #[cfg(test)]
 mod tests {
-    use super::only_emoji;
+    use super::{one_line, only_emoji, PREVIEW_CHARS};
 
     #[test]
     fn only_emoji_matches_element() {
@@ -476,5 +505,14 @@ mod tests {
         assert!(only_emoji("🇬🇧"));
         assert!(!only_emoji("ok 👍"));
         assert!(!only_emoji(""));
+    }
+
+    #[test]
+    fn one_line_collapses_and_caps() {
+        assert_eq!(&*one_line("  Cards:\n- one\n\n- two\t three \r\n"), "Cards: - one - two three");
+        let long = one_line(&"é\n".repeat(500));
+        assert!(long.chars().count() <= PREVIEW_CHARS);
+        assert!(long.chars().count() > PREVIEW_CHARS - 5);
+        assert!(!long.ends_with(' '));
     }
 }

@@ -12,7 +12,8 @@ mod sessions;
 use std::{path::PathBuf, sync::Arc};
 
 use ferrune_core::{AccountInfo, Command, Device, PushSettings, SettingsOp, SettingsRequest, SettingsUpdate};
-use rune::{Color, Cursor, El, Icon, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Icon, ScrollSpec, TextEdit, Tx, col, icon, row, text};
+use rune_kit::Switch;
 
 use crate::{
     app::{Session, State},
@@ -184,7 +185,7 @@ pub(super) fn request(s: &mut State, op: SettingsOp, request: SettingsRequest) {
     s.send(Command::Settings(request));
 }
 
-pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme) -> El {
+pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer: &mut Vec<El>) {
     let nav = col()
         .key("settings-tabs")
         .role("tablist")
@@ -253,26 +254,20 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme) -> El 
                 .scroll(ScrollSpec::default())
                 .child(body.w_full().max_w(640.0)),
         );
-    let card = row()
-        .key("settings")
-        .role("dialog")
-        .label("Settings")
-        .w(960.0)
-        .h(720.0)
-        .max_w_full()
-        .max_h_full()
-        .radius(16.0)
-        .clip_rounded(16.0)
-        .fill(t.bg_canvas)
-        .shadow(8.0, 48.0, Color::BLACK.alpha(0.3))
-        .child(nav)
-        .child(content)
-        .modal(true, |s: &mut State| close(s));
-    let mut layer = el().absolute(0.0, 0.0).w_full().h_full().padding(24.0).center().fill(t.scrim).child(card);
+    let kit = t.kit();
+    rune_kit::Dialog::new("settings", "Settings")
+        .open(true)
+        .header(false)
+        .body_padded(false)
+        .width(960.0)
+        .height(720.0)
+        .layer_margin(24.0)
+        .on_close(close)
+        .child(row().w_full().h_full().fill(t.bg_canvas).child(nav).child(content))
+        .build(&kit, layer);
     if let Some(form) = &view.form {
-        layer = layer.child(form_card(t, view, form));
+        form_dialog(t, view, form).build(&kit, layer);
     }
-    layer
 }
 
 fn close(s: &mut State) {
@@ -281,7 +276,7 @@ fn close(s: &mut State) {
     }
 }
 
-fn form_card(t: &Theme, view: &SettingsView, form: &Form) -> El {
+fn form_dialog(t: &Theme, view: &SettingsView, form: &Form) -> rune_kit::Dialog {
     let busy = view.busy == Some(form.op());
     let body = match form {
         Form::Password { old, new, confirm } => account::password_form(t, old, new, confirm, busy),
@@ -292,17 +287,7 @@ fn form_card(t: &Theme, view: &SettingsView, form: &Form) -> El {
         Form::ImportKeys { path, passphrase } => security::import_form(t, path, passphrase, busy),
         Form::DisableRecovery => security::disable_recovery_form(t, busy),
     };
-    let mut card = col()
-        .key("settings-form")
-        .role("dialog")
-        .w(440.0)
-        .max_w_full()
-        .padding(28.0)
-        .gap(16.0)
-        .radius(16.0)
-        .fill(t.bg_canvas_level1)
-        .shadow(8.0, 48.0, Color::BLACK.alpha(0.3))
-        .child(body);
+    let mut card = col().gap(16.0).child(body);
     if let Some(error) = &view.error {
         card = card.child(
             row()
@@ -314,12 +299,14 @@ fn form_card(t: &Theme, view: &SettingsView, form: &Form) -> El {
                 .child(text(error.as_str()).font(font::BODY_SM).color(t.text_critical).wrap().grow(1.0).shrink()),
         );
     }
-    el().absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .center()
-        .fill(t.scrim)
-        .child(card.modal(true, |s: &mut State| set_form(s, None)))
+    rune_kit::Dialog::new("settings-form", "")
+        .open(true)
+        .header(false)
+        .body_padded(true)
+        .width(440.0)
+        .fit()
+        .on_close(|s: &mut State| set_form(s, None))
+        .child(card)
 }
 
 /// A form's title and explanation.
@@ -359,41 +346,29 @@ pub(super) fn description(t: &Theme, body: &str) -> El {
 
 /// A label with an optional explanation and a Compound switch; `action` gets the new value.
 pub(crate) fn toggle(t: &Theme, key: &str, label: &str, help: Option<&str>, on: bool, enabled: bool, action: fn(&mut State, bool, &mut Tx)) -> El {
-    let (track, knob) = match (on, enabled) {
-        (true, true) => (t.bg_accent, t.icon_on_solid),
-        (true, false) => (t.bg_action_primary_disabled, t.icon_on_solid),
-        (false, _) => (t.bg_canvas, if enabled { t.icon_secondary } else { t.icon_tertiary }),
-    };
-    let switch = el()
-        .w(44.0)
-        .h(24.0)
-        .radius(12.0)
-        .fill(track)
-        .border(1.0, if on { track } else { t.border_interactive_primary })
-        .child(el().size(16.0, 16.0).radius(8.0).fill(knob).absolute(if on { 24.0 } else { 4.0 }, 4.0))
-        .a11y_hidden();
-    let mut labels = col().grow(1.0).shrink().gap(2.0).child(
-        text(label).font(font::BODY_MD_MEDIUM).color(if enabled { t.text_primary } else { t.text_disabled }).wrap(),
-    );
+    // The switch carries the semantics; its visible label is this column, which stays clickable.
+    let mut labels = col()
+        .grow(1.0)
+        .shrink()
+        .gap(2.0)
+        .a11y_hidden()
+        .child(text(label).font(font::BODY_MD_MEDIUM).color(if enabled { t.text_primary } else { t.text_disabled }).wrap());
     if let Some(help) = help {
         labels = labels.child(text(help).font(font::BODY_SM).color(t.text_secondary).wrap());
     }
-    let row = row()
-        .key(key)
-        .role("switch")
-        .label(label)
-        .checked(on)
-        .w_full()
-        .py(8.0)
-        .gap(16.0)
-        .center_y()
-        .child(labels)
-        .child(switch);
     if enabled {
-        row.focusable(true).cursor(Cursor::Pointer).on_press(move |s: &mut State, tx: &mut Tx| action(s, !on, tx))
-    } else {
-        row.disabled(true)
+        labels = labels.cursor(Cursor::Pointer).on_press(move |s: &mut State, tx: &mut Tx| action(s, !on, tx));
     }
+    let switch = Switch::new(on)
+        .key(key)
+        .label(label)
+        .hide_label()
+        .flat()
+        .track_on_color(t.bg_accent)
+        .disabled(!enabled)
+        .on_toggle_tx(move |s: &mut State, tx: &mut Tx| action(s, !on, tx))
+        .build(&t.kit());
+    row().w_full().py(8.0).gap(16.0).center_y().child(labels).child(switch)
 }
 
 /// A label and value line, as Element's Help & About and session details show them.

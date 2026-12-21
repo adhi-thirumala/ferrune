@@ -28,6 +28,30 @@ fn account_index(device: &Device) -> (String, String) {
 
 #[test]
 #[ignore = "needs local homeserver"]
+fn restore_survives_an_unavailable_keyring() {
+    let alice = User::register("alice");
+    let mut device = Device::login("A", &alice);
+    let device_id = device.device_id();
+
+    // Down for longer than the engine's own retries: it reports the failure and deletes nothing.
+    device.restart();
+    device.secrets.fail_reads(3);
+    device.send(Command::Restore);
+    let err = device.wait("restore failure", |m| m.restore_failed.clone());
+    assert!(err.contains("NoReply"), "the keyring's error is shown: {err}");
+    assert_eq!(device.model.logged_out, None, "a keyring outage isn't a logout");
+    assert_eq!(account_index(&device).0, alice.id, "account index kept");
+    assert_eq!(device.secrets.accounts(), std::slice::from_ref(&alice.id), "keyring entry kept");
+
+    // Back after a brief outage: the user's retry gets through the engine's own retries.
+    device.secrets.fail_reads(2);
+    device.send(Command::Restore);
+    device.wait("restored session", |m| m.account.clone());
+    assert_eq!(device.device_id(), device_id, "same device after the retry");
+}
+
+#[test]
+#[ignore = "needs local homeserver"]
 fn password_login_restore_and_logout() {
     let alice = User::register("alice");
     let mut device = Device::login("A", &alice);

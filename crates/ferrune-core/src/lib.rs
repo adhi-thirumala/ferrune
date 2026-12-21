@@ -33,6 +33,7 @@ pub use call::{
     CallDevice, CallDeviceList, CallDevices, CallParticipant, CallPhase, CallState, DeviceKind, IncomingCall,
     ScreenSource, ScreenSourceKind, VideoFeed, VideoFrame, VideoSink,
 };
+pub use convert::one_line;
 pub use devices::Device;
 pub use directory::{NewRoom, PublicRoom};
 pub use eyeball_im::VectorDiff;
@@ -204,6 +205,9 @@ pub enum SyncStatus {
 pub enum Event {
     Restoring,
     LoggedOut { reason: Option<String> },
+    /// A saved session exists but couldn't be loaded, e.g. the OS keyring was unavailable or
+    /// locked. Nothing was deleted; [`Command::Restore`] tries again.
+    RestoreFailed(String),
     Server(Result<ServerInfo, String>),
     LoginFailed(String),
     /// Open this URL in the user's browser to continue an OAuth login.

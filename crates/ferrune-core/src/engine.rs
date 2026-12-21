@@ -135,7 +135,7 @@ pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedRe
 async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, command: Command) {
     match command {
         Command::Restore => {
-            if matches!(phase, Phase::LoggedOut) {
+            if !matches!(phase, Phase::Active(_)) {
                 ctx.emit(Event::Restoring);
                 *phase = Phase::Pending { _login: Task::spawn(auth::restore(ctx.clone())) };
             }

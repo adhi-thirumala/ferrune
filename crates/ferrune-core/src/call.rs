@@ -13,7 +13,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     pin::Pin,
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 use base64::{
@@ -32,7 +32,7 @@ use matrix_sdk::{
     event_handler::EventHandlerDropGuard,
     reqwest,
     ruma::{
-        OwnedDeviceId, OwnedEventId, OwnedRoomId, OwnedUserId,
+        MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedEventId, OwnedRoomId, OwnedUserId,
         api::{
             client::{
                 delayed_events::update_delayed_event::UpdateAction,
@@ -42,7 +42,11 @@ use matrix_sdk::{
         },
         events::{
             AnySyncMessageLikeEvent, AnyToDeviceEventContent, StateEventType, ToDeviceEventType,
-            rtc::decline::RtcDeclineEventContent,
+            call::member::{Application, CallMemberEventContent, Focus as CallFocus},
+            rtc::{
+                decline::RtcDeclineEventContent,
+                notification::{CallIntent, NotificationType, RtcNotificationEventContent},
+            },
         },
         serde::Raw,
     },
@@ -157,10 +161,6 @@ pub struct CallDeviceList {
     pub camera: Option<String>,
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
-}
-
 /// The LiveKit identity the homeserver's MSC4195 `get_token` assigns to a member: unpadded
 /// base64 of the SHA-256 of `[user_id, member_id]` as JSON.
 fn hashed_identity(user: &str, member_id: &str) -> String {
@@ -246,17 +246,8 @@ struct RingEvent {
     kind: String,
     sender: OwnedUserId,
     event_id: OwnedEventId,
-    origin_server_ts: u64,
-    content: RingContent,
-}
-
-#[derive(Deserialize)]
-struct RingContent {
-    notification_type: String,
-    sender_ts: u64,
-    lifetime: u64,
-    #[serde(rename = "m.call.intent")]
-    intent: Option<String>,
+    origin_server_ts: MilliSecondsSinceUnixEpoch,
+    content: RtcNotificationEventContent,
 }
 
 /// Shows a ring for a live `ring` notification of someone else's call, until it expires, the
@@ -264,19 +255,16 @@ struct RingContent {
 async fn ring(ctx: Arc<Ctx>, room: Room, event: Raw<AnySyncMessageLikeEvent>) {
     let Ok(event) = event.deserialize_as_unchecked::<RingEvent>() else { return };
     if !NOTIFICATION_TYPES.contains(&event.kind.as_str())
-        || event.content.notification_type != "ring"
+        || event.content.notification_type != NotificationType::Ring
         || room.own_user_id() == event.sender
     {
         return;
     }
+    let mut content = event.content;
+    content.lifetime = content.lifetime.min(Duration::from_millis(RING_MAX_LIFETIME));
     // Trust the sender's clock unless it runs ahead of the server's, as Element does.
-    let start = if event.content.sender_ts.saturating_sub(event.origin_server_ts) > 20_000 {
-        event.origin_server_ts
-    } else {
-        event.content.sender_ts
-    };
-    let expires = start + event.content.lifetime.min(RING_MAX_LIFETIME);
-    let now = now_ms();
+    let expires = content.expiration_ts(event.origin_server_ts, None);
+    let now = MilliSecondsSinceUnixEpoch::now();
     if expires <= now || !room.has_active_room_call() {
         return;
     }
@@ -287,10 +275,10 @@ async fn ring(ctx: Arc<Ctx>, room: Room, event: Raw<AnySyncMessageLikeEvent>) {
         notification: notification.clone(),
         caller,
         avatar,
-        video: event.content.intent.as_deref().is_none_or(|intent| intent.ends_with("video")),
+        video: !matches!(content.call_intent, Some(CallIntent::Audio)),
     }));
     let mut info = room.subscribe_info();
-    let deadline = tokio::time::sleep(Duration::from_millis(expires - now));
+    let deadline = tokio::time::sleep(Duration::from_millis(u64::from(expires.get() - now.get())));
     tokio::pin!(deadline);
     loop {
         tokio::select! {
@@ -324,66 +312,59 @@ struct Member {
     user: OwnedUserId,
     device: OwnedDeviceId,
     /// When the membership started; a rejoin is a new membership.
-    created: u64,
+    created: MilliSecondsSinceUnixEpoch,
     /// The LiveKit identities it may publish under, one per authentication flow its transport
     /// allows.
     identities: Vec<String>,
 }
 
-type Recipient = (OwnedUserId, OwnedDeviceId, u64);
+type Recipient = (OwnedUserId, OwnedDeviceId, MilliSecondsSinceUnixEpoch);
 
 #[derive(Deserialize)]
 struct MemberEvent {
     sender: OwnedUserId,
-    origin_server_ts: u64,
-    content: MemberContent,
-}
-
-#[derive(Deserialize)]
-struct MemberContent {
-    application: Option<String>,
-    call_id: Option<String>,
-    scope: Option<String>,
-    device_id: Option<OwnedDeviceId>,
-    expires: Option<u64>,
-    created_ts: Option<u64>,
-    #[serde(rename = "membershipID")]
-    membership_id: Option<String>,
-    #[serde(default)]
-    foci_preferred: Vec<Transport>,
-}
-
-#[derive(Deserialize)]
-struct Transport {
-    #[serde(rename = "type")]
-    kind: String,
-    url: Option<String>,
-    livekit_service_url: Option<String>,
+    origin_server_ts: MilliSecondsSinceUnixEpoch,
+    content: CallMemberEventContent,
 }
 
 impl MemberEvent {
-    /// The membership, if it is a live one in the room's call.
-    fn member(self, now: u64) -> Option<Member> {
-        let content = self.content;
-        let in_room_call = content.application.as_deref() == Some("m.call")
-            && content.call_id.as_deref().unwrap_or_default().is_empty()
-            && content.scope.as_deref() != Some("m.user");
-        let device = content.device_id.filter(|_| in_room_call)?;
-        let created = content.created_ts.unwrap_or(self.origin_server_ts);
-        if created + content.expires.unwrap_or(MEMBERSHIP_EXPIRY.as_millis() as u64) <= now {
-            return None;
-        }
-        let legacy = format!("{}:{device}", self.sender);
-        let member_id = content.membership_id.as_deref().unwrap_or(&legacy);
-        let livekit = || content.foci_preferred.iter().filter(|t| t.kind == "livekit" || t.kind == "m.livekit");
-        let mut identities = Vec::new();
-        if livekit().any(|t| t.url.is_some()) {
-            identities.push(hashed_identity(self.sender.as_str(), member_id));
-        }
-        if identities.is_empty() || livekit().any(|t| t.livekit_service_url.is_some()) {
-            identities.push(legacy);
-        }
-        Some(Member { user: self.sender, device, created, identities })
+    /// The live memberships in the room's call, one per device.
+    #[expect(deprecated, reason = "older Element Call clients still announce the legacy LiveKit focus")]
+    fn members(self) -> Vec<Member> {
+        let Self { sender, origin_server_ts, content } = self;
+        content
+            .active_memberships(Some(origin_server_ts))
+            .into_iter()
+            .filter(|m| {
+                m.is_room_call()
+                    && matches!(m.application(), Application::Call(call) if call.call_id.is_empty())
+            })
+            .map(|membership| {
+                let device = membership.device_id().to_owned();
+                // Element Call names a session member `user:device`, the identity its MSC4195
+                // token hashes.
+                let member_id = format!("{sender}:{device}");
+                let livekit = || {
+                    membership.foci_preferred().iter().filter_map(|focus| match focus {
+                        CallFocus::Livekit(focus) | CallFocus::LegacyLivekit(focus) => Some(focus),
+                        _ => None,
+                    })
+                };
+                let mut identities = Vec::new();
+                if livekit().any(|focus| focus.url.is_some()) {
+                    identities.push(hashed_identity(sender.as_str(), &member_id));
+                }
+                if identities.is_empty() || livekit().any(|focus| focus.service_url.is_some()) {
+                    identities.push(member_id);
+                }
+                Member {
+                    user: sender.clone(),
+                    device,
+                    created: membership.created_ts().unwrap_or(origin_server_ts),
+                    identities,
+                }
+            })
+            .collect()
     }
 }
 
@@ -397,14 +378,13 @@ async fn members(room: &Room) -> Vec<Member> {
         }
     };
     let (own_user, own_device) = (room.own_user_id(), room.client().device_id().map(ToOwned::to_owned));
-    let now = now_ms();
     let mut members: Vec<Member> = events
         .into_iter()
         .filter_map(|event| match event {
             RawAnySyncOrStrippedState::Sync(raw) => raw.deserialize_as_unchecked::<MemberEvent>().ok(),
             RawAnySyncOrStrippedState::Stripped(_) => None,
         })
-        .filter_map(|event| event.member(now))
+        .flat_map(MemberEvent::members)
         .filter(|member| !(member.user == own_user && Some(&member.device) == own_device.as_ref()))
         .collect();
     members.sort_by_key(|member| member.created);
@@ -606,7 +586,7 @@ struct Call {
     use_key_at: Option<Instant>,
     received: HashMap<(OwnedUserId, OwnedDeviceId), ReceivedKeys>,
     delay_id: Option<String>,
-    created_ts: u64,
+    created_ts: MilliSecondsSinceUnixEpoch,
     expires: Duration,
     refresh_at: Instant,
 }
@@ -726,7 +706,7 @@ impl Call {
             use_key_at: None,
             received: HashMap::new(),
             delay_id: None,
-            created_ts: now_ms(),
+            created_ts: MilliSecondsSinceUnixEpoch::now(),
             expires: MEMBERSHIP_EXPIRY,
             refresh_at: Instant::now() + MEMBERSHIP_EXPIRY - EXPIRY_HEADROOM,
         };
@@ -788,7 +768,7 @@ impl Call {
             "notification_type": "ring",
             "m.mentions": { "user_ids": [], "room": true },
             "m.relates_to": { "rel_type": "m.reference", "event_id": membership },
-            "sender_ts": now_ms(),
+            "sender_ts": MilliSecondsSinceUnixEpoch::now(),
             "lifetime": RING_LIFETIME.as_millis() as u64,
             "m.call.intent": if self.video_intent { "video" } else { "audio" },
         });
@@ -895,7 +875,7 @@ impl Call {
             "media_key": media_key,
             "keys": media_key,
             "member": { "claimed_device_id": self.device, "id": self.member_id },
-            "sent_ts": now_ms(),
+            "sent_ts": MilliSecondsSinceUnixEpoch::now(),
         });
         let content = Raw::new(&content).expect("JSON serializes").cast_unchecked::<AnyToDeviceEventContent>();
         match encryption

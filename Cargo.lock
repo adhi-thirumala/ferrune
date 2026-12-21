@@ -1338,7 +1338,9 @@ dependencies = [
  "ferrune-core",
  "imbl",
  "jiff",
+ "ruma",
  "rune",
+ "rune-kit",
  "rune-notify",
  "tracing",
  "tracing-appender",
@@ -1368,6 +1370,7 @@ dependencies = [
  "ferrune-call",
  "futures-util",
  "getrandom 0.4.4",
+ "hex",
  "imagesize",
  "imbl",
  "linkify",
@@ -4786,6 +4789,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-headless"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=ac4883a328c5cf6fc94780f5b00ceec85fc08a91#ac4883a328c5cf6fc94780f5b00ceec85fc08a91"
+dependencies = [
+ "rune",
+]
+
+[[package]]
 name = "rune-host"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=ac4883a328c5cf6fc94780f5b00ceec85fc08a91#ac4883a328c5cf6fc94780f5b00ceec85fc08a91"
@@ -4862,6 +4873,27 @@ source = "git+https://github.com/anomalyco/rune?rev=ac4883a328c5cf6fc94780f5b00c
 name = "rune-justify"
 version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=ac4883a328c5cf6fc94780f5b00ceec85fc08a91#ac4883a328c5cf6fc94780f5b00ceec85fc08a91"
+
+[[package]]
+name = "rune-kit"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=ac4883a328c5cf6fc94780f5b00ceec85fc08a91#ac4883a328c5cf6fc94780f5b00ceec85fc08a91"
+dependencies = [
+ "rune-kit-core",
+]
+
+[[package]]
+name = "rune-kit-core"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=ac4883a328c5cf6fc94780f5b00ceec85fc08a91#ac4883a328c5cf6fc94780f5b00ceec85fc08a91"
+dependencies = [
+ "procwatch",
+ "rune",
+ "rune-core",
+ "rune-headless",
+ "rune-motion",
+ "rune-unicode",
+]
 
 [[package]]
 name = "rune-layout"

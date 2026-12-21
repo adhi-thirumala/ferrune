@@ -70,6 +70,35 @@ fn back(s: &mut State, tx: &mut Tx) {
     }
 }
 
+/// The saved session is there but couldn't be read, usually because the keyring is down or
+/// locked: retry, or sign in again (which starts a new session).
+pub fn restore_failed(err: &str, t: &Theme) -> El {
+    let card = col()
+        .key("restore-failed")
+        .w(440.0)
+        .gap(16.0)
+        .padding(40.0)
+        .radius(16.0)
+        .fill(t.bg_canvas)
+        .border(1.0, t.separator)
+        .child(text("Couldn't open your session").font(font::HEADING_MD).color(t.text_primary))
+        .child(
+            text("Ferrune couldn't read your saved sign-in from the system keyring. Your messages and keys are still on this device; make sure the keyring is unlocked and try again.")
+                .font(font::BODY_MD)
+                .color(t.text_secondary)
+                .wrap(),
+        )
+        .child(callout(t, err, true))
+        .child(button(t, "restore-retry", "Try again", Kind::Primary, true).on_press(|s: &mut State| {
+            s.phase = Phase::Starting;
+            s.send(Command::Restore);
+        }))
+        .child(button(t, "restore-sign-in", "Sign in instead", Kind::Secondary, true).on_press(|s: &mut State| {
+            s.phase = Phase::Login(Box::new(Login::new(None)));
+        }));
+    col().w_full().h_full().center().child(card)
+}
+
 pub fn view(login: &Login, t: &Theme) -> El {
     let card = match login.step {
         LoginStep::Server => server_step(login, t),

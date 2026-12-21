@@ -1,8 +1,9 @@
 //! Element's Compound design tokens (light and dark semantic colours, v11.3.1) and type scale.
 
-use std::sync::LazyLock;
+use std::{rc::Rc, sync::LazyLock};
 
 use rune::{Color, TextStyle};
+use rune_kit::{BySize, ButtonMetrics, IconButtonMetrics, Kit, Radius, StateColors, SwitchMetrics, Type};
 
 #[derive(Debug)]
 pub struct Theme {
@@ -22,8 +23,6 @@ pub struct Theme {
     pub bg_subtle_secondary: Color,
     pub bg_action_primary: Color,
     pub bg_action_primary_hovered: Color,
-    pub bg_action_primary_disabled: Color,
-    pub bg_action_secondary_hovered: Color,
     pub bg_tertiary_hovered: Color,
     pub bg_tertiary_selected: Color,
     pub bg_critical: Color,
@@ -54,6 +53,14 @@ impl Theme {
         if dark { &DARK } else { &LIGHT }
     }
 
+    /// Rune Kit's tokens mapped from these Compound tokens, so Kit components look like Element.
+    pub fn kit(&self) -> Rc<Kit> {
+        thread_local! {
+            static KITS: [Rc<Kit>; 2] = [Rc::new(compound_kit(&LIGHT)), Rc::new(compound_kit(&DARK))];
+        }
+        KITS.with(|kits| kits[usize::from(self.dark)].clone())
+    }
+
     /// Element colours names and initials by a stable hash of the user or room ID.
     pub fn id_color(&self, id: &str) -> (Color, Color) {
         let index = id.bytes().map(u32::from).sum::<u32>() as usize % 6;
@@ -63,6 +70,85 @@ impl Theme {
 
 fn c(rgb: u32) -> Color {
     Color::srgb(rgb)
+}
+
+fn compound_kit(t: &Theme) -> Kit {
+    let mut kit = Kit::neutral(t.dark);
+    let p = &mut kit.c;
+    p.page = t.bg_canvas;
+    p.bg_base = t.bg_canvas;
+    p.bg_deep = t.bg_canvas;
+    p.layer_01 = t.bg_subtle_secondary;
+    p.layer_02 = t.bg_subtle_primary;
+    p.bg_contrast = t.bg_action_primary;
+    p.bg_icon_button_contrast = t.bg_action_primary;
+    p.contrast_hover = t.bg_action_primary_hovered;
+    p.bg_accent = t.bg_accent;
+    p.text_base = t.text_primary;
+    p.text_strong = t.text_primary;
+    p.text_muted = t.text_secondary;
+    p.text_weak = t.text_secondary;
+    p.text_faint = t.text_disabled;
+    p.text_contrast = t.text_on_solid;
+    p.text_accent = t.text_accent;
+    p.icon_base = t.icon_primary;
+    p.icon_muted = t.icon_secondary;
+    p.icon_faint = t.icon_tertiary;
+    p.icon_contrast = t.icon_on_solid;
+    p.icon_accent = t.icon_accent;
+    p.border_muted = t.separator;
+    p.border_weak = t.separator;
+    p.border_base = t.border_interactive_secondary;
+    p.border_strong = t.border_interactive_primary;
+    p.border_hover = t.border_interactive_hovered;
+    p.border_focus = t.border_focused;
+    p.hover = t.bg_tertiary_hovered;
+    p.pressed = t.bg_tertiary_selected;
+    p.scrim = t.scrim;
+    p.surface_base = t.bg_canvas;
+    p.surface_hover = t.bg_tertiary_hovered;
+    p.surface_raised = t.bg_canvas_level1;
+    p.surface_raised_base = t.bg_canvas_level1;
+    p.surface_float = t.bg_canvas_level1;
+    p.knob_on = t.icon_on_solid;
+    p.danger = StateColors { bg: t.bg_critical_subtle, fg: t.text_critical, border: t.bg_critical, icon: t.icon_critical };
+    p.success = StateColors { bg: t.bg_accent_subtle, fg: t.text_success, border: t.border_accent_subtle, icon: t.icon_success };
+    p.info = StateColors { bg: t.bg_info_subtle, fg: t.text_primary, border: t.border_interactive_secondary, icon: t.icon_primary };
+    kit.radius = Radius { xs: 4.0, sm: 6.0, md: 8.0, lg: 12.0, xl: 16.0 };
+    // Compound's controls: pill buttons, round icon buttons and a 44 × 24 switch.
+    let pill = |height: f32, padding_x: f32, icon: f32| ButtonMetrics { height, padding_x, radius: height / 2.0, icon };
+    kit.metrics.button = Some(BySize {
+        regular: pill(32.0, 16.0, 16.0),
+        large: pill(40.0, 24.0, 20.0),
+        ..ButtonMetrics::kit(&kit)
+    });
+    let round = |size: f32| IconButtonMetrics { size, radius: size / 2.0, icon: (size * 0.6).round() };
+    kit.metrics.icon_button = Some(BySize {
+        small: round(20.0),
+        regular: round(24.0),
+        large: round(28.0),
+        extra_large: round(36.0),
+        ..IconButtonMetrics::kit(&kit)
+    });
+    kit.metrics.switch = Some(BySize {
+        mini: SwitchMetrics { track_width: 44.0, track_height: 24.0, knob_width: 16.0, knob_height: 16.0, inset: 4.0 },
+        ..SwitchMetrics::NS_SWITCH
+    });
+    kit.ty = Type {
+        ui: font::BODY_MD,
+        ui_medium: font::BODY_MD_MEDIUM,
+        ui_compact: font::BODY_MD.lh(16.0),
+        small: font::BODY_SM,
+        small_medium: font::BODY_SM_MEDIUM,
+        body: font::BODY_MD,
+        body_medium: font::BODY_MD_MEDIUM,
+        text_small: font::BODY_SM,
+        text_small_medium: font::BODY_SM_MEDIUM,
+        text_xsmall: font::BODY_XS,
+        text_xsmall_medium: font::BODY_XS,
+        mono: font::CODE,
+    };
+    kit
 }
 
 static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
@@ -82,8 +168,6 @@ static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
     bg_subtle_secondary: c(0xf0f2f5),
     bg_action_primary: c(0x1b1d22),
     bg_action_primary_hovered: c(0x3c4045),
-    bg_action_primary_disabled: c(0xa6adb7),
-    bg_action_secondary_hovered: Color::srgba(0x355f7a0a),
     bg_tertiary_hovered: c(0xf0f2f5),
     bg_tertiary_selected: c(0xe1e6ec),
     bg_critical: c(0xd51928),
@@ -126,8 +210,6 @@ static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
     bg_subtle_secondary: c(0x1d1f24),
     bg_action_primary: c(0xebeef2),
     bg_action_primary_hovered: c(0xbdc3cc),
-    bg_action_primary_disabled: c(0x4a4f55),
-    bg_action_secondary_hovered: Color::srgba(0xd3c5db0a),
     bg_tertiary_hovered: c(0x1d1f24),
     bg_tertiary_selected: c(0x26282d),
     bg_critical: c(0xfd3e3c),

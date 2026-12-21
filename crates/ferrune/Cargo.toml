@@ -10,6 +10,7 @@ rust-version.workspace = true
 ferrune-core.workspace = true
 rune.workspace = true
 rune-notify.workspace = true
+rune-kit.workspace = true
 imbl.workspace = true
 eyeball-im.workspace = true
 tracing.workspace = true
@@ -18,6 +19,7 @@ tracing-appender.workspace = true
 jiff.workspace = true
 url.workspace = true
 emojis.workspace = true
+ruma.workspace = true
 
 [lints]
 workspace = true

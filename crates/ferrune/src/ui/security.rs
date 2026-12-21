@@ -2,7 +2,7 @@
 //! verification with another device or user.
 
 use ferrune_core::{Command, Zeroizing, vm::Verification};
-use rune::{Color, El, TextEdit, Tx, col, el, icon, row, text};
+use rune::{El, TextEdit, Tx, col, el, icon, row, text};
 
 use crate::{
     app::{Dialog, Session, State},
@@ -17,23 +17,6 @@ fn set_dialog(s: &mut State, dialog: Option<Dialog>) {
     }
 }
 
-/// A centred modal card over a scrim.
-pub fn modal(t: &Theme, key: &str, dismissable: bool, content: El) -> El {
-    let card = col()
-        .key(key)
-        .role("dialog")
-        .w(480.0)
-        .max_w_full()
-        .padding(32.0)
-        .gap(20.0)
-        .radius(16.0)
-        .fill(t.bg_canvas_level1)
-        .shadow(8.0, 48.0, Color::BLACK.alpha(0.3))
-        .child(content);
-    let card = if dismissable { card.modal(true, |s: &mut State| set_dialog(s, None)) } else { card.modal(false, |_: &mut State| {}) };
-    el().absolute(0.0, 0.0).w_full().h_full().center().fill(t.scrim).child(card)
-}
-
 fn heading(t: &Theme, glyph: &'static rune::Icon, title: &str, body: &str) -> El {
     col()
         .gap(12.0)
@@ -43,8 +26,8 @@ fn heading(t: &Theme, glyph: &'static rune::Icon, title: &str, body: &str) -> El
         .child(text(body).font(font::BODY_MD).color(t.text_secondary).align(rune::Align::Center).wrap())
 }
 
-pub fn dialog(t: &Theme, session: &Session, dialog: &Dialog) -> El {
-    match dialog {
+pub fn dialog(t: &Theme, session: &Session, dialog: &Dialog, layer: &mut Vec<El>) {
+    let (key, dismissable, content) = match dialog {
         Dialog::ConfirmIdentity => {
             let mut actions = col().gap(12.0);
             if session.security.has_other_devices {
@@ -63,8 +46,7 @@ pub fn dialog(t: &Theme, session: &Session, dialog: &Dialog) -> El {
                     }),
                 )
                 .child(button(t, "verify-later", "Skip for now", Kind::Tertiary, true).w_full().on_press(|s: &mut State| set_dialog(s, None)));
-            modal(
-                t,
+            (
                 "confirm-identity",
                 false,
                 col().gap(24.0).child(heading(
@@ -83,8 +65,7 @@ pub fn dialog(t: &Theme, session: &Session, dialog: &Dialog) -> El {
             } else {
                 button_disabled(t, "recovery-submit", if *busy { "Verifying…" } else { "Continue" }, true)
             };
-            modal(
-                t,
+            (
                 "enter-recovery-key",
                 true,
                 col()
@@ -104,8 +85,7 @@ pub fn dialog(t: &Theme, session: &Session, dialog: &Dialog) -> El {
         }
         Dialog::SaveRecoveryKey(key) => {
             let copy = key.clone();
-            modal(
-                t,
+            (
                 "save-recovery-key",
                 false,
                 col()
@@ -136,8 +116,7 @@ pub fn dialog(t: &Theme, session: &Session, dialog: &Dialog) -> El {
                     .child(button(t, "recovery-done", "I've saved it", Kind::Primary, true).w_full().on_press(|s: &mut State| set_dialog(s, None))),
             )
         }
-        Dialog::ConfirmLogout => modal(
-            t,
+        Dialog::ConfirmLogout => (
             "confirm-logout",
             true,
             col()
@@ -158,7 +137,15 @@ pub fn dialog(t: &Theme, session: &Session, dialog: &Dialog) -> El {
                 }))
                 .child(button(t, "logout-cancel", "Cancel", Kind::Tertiary, true).w_full().on_press(|s: &mut State| set_dialog(s, None))),
         ),
-    }
+    };
+    frame(t, key, dismissable, content, layer);
+}
+
+/// A headerless modal card; a dismissable one closes on Escape or a click outside.
+fn frame(t: &Theme, key: &str, dismissable: bool, content: El, layer: &mut Vec<El>) {
+    let dialog = rune_kit::Dialog::new(key, "").header(false).close_button(false).body_padded(true).width(480.0).fit().open(true).child(content);
+    let dialog = if dismissable { dialog.on_close(|s: &mut State| set_dialog(s, None)) } else { dialog };
+    dialog.build(&t.kit(), layer);
 }
 
 fn submit_recovery(s: &mut State, _: &mut Tx) {
@@ -172,7 +159,7 @@ fn submit_recovery(s: &mut State, _: &mut Tx) {
     s.send(Command::Recover(secret));
 }
 
-pub fn verification(t: &Theme, verification: &Verification) -> El {
+pub fn verification(t: &Theme, verification: &Verification, layer: &mut Vec<El>) {
     let close = |s: &mut State| {
         if let Some(session) = s.session_mut() {
             session.verification = None;
@@ -227,5 +214,5 @@ pub fn verification(t: &Theme, verification: &Verification) -> El {
             .child(heading(t, &icons::ERROR, "Verification cancelled", reason))
             .child(button(t, "verification-close", "Close", Kind::Primary, true).w_full().on_press(close)),
     };
-    modal(t, "verification", false, body)
+    frame(t, "verification", false, body, layer);
 }

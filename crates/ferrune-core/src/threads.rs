@@ -19,7 +19,7 @@ use tracing::warn;
 
 use crate::{
     Command, Event,
-    convert::{convert_content, profile_avatar, profile_name},
+    convert::{convert_content, one_line, profile_avatar, profile_name},
     engine::{Ctx, Task},
     timeline::{PAGE, TimelineEvent, message_command, watch_items},
     vm::{MediaRef, Pagination},
@@ -205,7 +205,7 @@ fn summary(item: &ThreadListItem) -> Arc<ThreadSummary> {
 
 fn event_text(event: &ThreadListItemEvent) -> Arc<str> {
     match &event.content {
-        Some(content) => convert_content(content, &event.sender, &event.sender_profile).summary(),
+        Some(content) => one_line(&convert_content(content, &event.sender, &event.sender_profile).summary()),
         None => Arc::from("Unsupported message"),
     }
 }

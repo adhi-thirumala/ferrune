@@ -81,10 +81,5 @@ impl Paths {
 pub(crate) fn random_hex() -> String {
     let mut bytes = Zeroizing::new([0u8; 32]);
     getrandom::fill(&mut *bytes).expect("the OS random source is available");
-    let mut out = String::with_capacity(64);
-    for b in bytes.iter() {
-        out.push(char::from_digit(u32::from(b >> 4), 16).unwrap_or('0'));
-        out.push(char::from_digit(u32::from(b & 0xf), 16).unwrap_or('0'));
-    }
-    out
+    hex::encode(bytes.as_slice())
 }

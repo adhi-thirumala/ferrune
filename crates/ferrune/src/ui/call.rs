@@ -535,32 +535,21 @@ pub fn rings(s: &State, session: &Session, t: &Theme) -> Option<El> {
 }
 
 /// The screen or device picker over the window.
-pub fn picker(t: &Theme, calls: &Calls) -> Option<El> {
-    let (key, title, body) = match calls.picker.as_ref()? {
+pub fn picker(t: &Theme, calls: &Calls, layer: &mut Vec<El>) {
+    let Some(picker) = &calls.picker else { return };
+    let (key, title, body) = match picker {
         Picker::Screens(sources) => ("call-screens", "Share your screen", screens(t, sources.as_deref())),
         Picker::Devices(devices) => ("call-devices", "Audio and video", device_lists(t, devices.as_ref())),
     };
-    let card = col()
-        .key(key)
-        .role("dialog")
-        .label(title)
-        .w(480.0)
-        .max_w_full()
-        .max_h(640.0)
-        .padding(24.0)
-        .gap(16.0)
-        .radius(16.0)
-        .fill(t.bg_canvas_level1)
-        .shadow(8.0, 48.0, Color::BLACK.alpha(0.3))
-        .modal(true, |s: &mut State| s.calls.picker = None)
-        .child(
-            row()
-                .center_y()
-                .child(text(title).font(font::HEADING_SM).color(t.text_primary).grow(1.0))
-                .child(icon_button(t, "call-picker-close", &icons::CLOSE, "Close", 32.0).on_press(|s: &mut State| s.calls.picker = None)),
-        )
-        .child(col().min_h(0.0).shrink().scroll(rune::ScrollSpec::default()).gap(16.0).child(body));
-    Some(el().absolute(0.0, 0.0).w_full().h_full().center().fill(t.scrim).child(card))
+    rune_kit::Dialog::new(key, title)
+        .open(true)
+        .width(480.0)
+        .fit()
+        .body_padded(true)
+        .body_scrollable(true)
+        .on_close(|s: &mut State| s.calls.picker = None)
+        .child(col().gap(16.0).child(body))
+        .build(&t.kit(), layer);
 }
 
 fn section(t: &Theme, title: &str) -> El {

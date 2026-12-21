@@ -4,16 +4,16 @@
 use std::sync::Arc;
 
 use ferrune_core::{Command, Event, Moderation, NewRoom, PublicRoom, vm::Member};
-use rune::{Align, Color, Cursor, El, ScrollSpec, Side, TextEdit, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, ScrollSpec, TextEdit, Tx, col, icon, row, text};
+use rune_kit::Dialog;
 
 use crate::{
     app::{Session, State},
     icons,
     theme::{Theme, font},
     ui::{
-        menu::{MenuItem, menu},
         settings::toggle,
-        widgets::{Kind, avatar, button, button_disabled, field, icon_button},
+        widgets::{Kind, avatar, button, button_disabled, field},
     },
 };
 
@@ -186,51 +186,35 @@ pub fn open_moderate(s: &mut State, user: Arc<str>, name: Arc<str>, action: Mode
     set(s, Some(RoomDialog::Moderate { user, name, action, reason: TextEdit::default() }));
 }
 
-/// The "+" menu above the room list.
-pub fn compose_menu(t: &Theme, session: &Session) -> El {
-    let mut items = vec![
-        MenuItem::new("Start chat", &icons::CHAT_NEW, open_start_chat),
-        MenuItem::new("New room", &icons::ROOM, |s| open_create(s, s.session().and_then(|s| s.space.clone()))),
-    ];
-    if session.space.is_none() {
-        items.push(MenuItem::new("New space", &icons::SPACE, |s| open_create_kind(s, None, true)));
+fn close_compose_menu(s: &mut State) {
+    if let Some(session) = s.session_mut() {
+        session.compose_menu = false;
     }
-    items.push(MenuItem::new("Explore public rooms", &icons::EXPLORE, open_explore));
-    menu(t, "compose", Side::Bottom, Align::End, None, items, |s| {
-        if let Some(session) = s.session_mut() {
-            session.compose_menu = false;
-        }
-    })
 }
 
-/// A centred dialog card over a scrim; Escape or a click outside closes it.
-fn card(t: &Theme, key: &str, title: &str, content: El) -> El {
-    let card = col()
-        .key(key)
-        .role("dialog")
-        .label(title)
-        .w(520.0)
-        .max_w_full()
-        .max_h(640.0)
-        .padding(24.0)
-        .gap(16.0)
-        .radius(16.0)
-        .fill(t.bg_canvas_level1)
-        .shadow(8.0, 48.0, Color::BLACK.alpha(0.3))
-        .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(text(title).role("heading").font(font::HEADING_MD).color(t.text_primary).grow(1.0).shrink().wrap())
-                .child(icon_button(t, &format!("{key}-close"), &icons::CLOSE, "Close", 32.0).on_press(|s: &mut State| set(s, None))),
-        )
-        .child(content)
-        .modal(true, |s: &mut State| set(s, None));
-    el().absolute(0.0, 0.0).w_full().h_full().center().fill(t.scrim).child(card)
+/// The "+" menu above the room list.
+pub fn compose_menu(t: &Theme, session: &Session, layer: &mut Vec<El>) {
+    let item = |label: &'static str, glyph: &'static rune::Icon| {
+        rune_kit::MenuItem::new(label).icon(glyph).on_select(close_compose_menu)
+    };
+    let mut menu = rune_kit::Menu::new("compose")
+        .placement(rune_kit::Placement::BottomEnd)
+        .gutter(4.0)
+        .min_width(200.0)
+        .open(true)
+        .on_close(close_compose_menu)
+        .item(item("Start chat", &icons::CHAT_NEW).on_select(open_start_chat))
+        .item(item("New room", &icons::ROOM).on_select(|s: &mut State| open_create(s, s.session().and_then(|s| s.space.clone()))));
+    if session.space.is_none() {
+        menu = menu.item(item("New space", &icons::SPACE).on_select(|s: &mut State| open_create_kind(s, None, true)));
+    }
+    menu.item(item("Explore public rooms", &icons::EXPLORE).on_select(open_explore))
+        .build_overlay(&t.kit(), layer);
 }
 
-pub fn dialog(s: &State, t: &Theme, dialog: &RoomDialog) -> El {
-    match dialog {
+/// The open room dialog; Escape, its close button or a click outside closes it.
+pub fn dialog(s: &State, t: &Theme, dialog: &RoomDialog, layer: &mut Vec<El>) {
+    let dialog = match dialog {
         RoomDialog::Create(form) => create(t, form),
         RoomDialog::StartChat(search) => people(s, t, "start-chat", "Start chat", search, None),
         RoomDialog::Invite { room, search } => {
@@ -239,10 +223,11 @@ pub fn dialog(s: &State, t: &Theme, dialog: &RoomDialog) -> El {
         }
         RoomDialog::Explore(explore) => explore_view(s, t, explore),
         RoomDialog::Moderate { user, name, action, reason } => moderate(t, user, name, *action, reason),
-    }
+    };
+    dialog.open(true).body_padded(true).width(520.0).fit().on_close(|s: &mut State| set(s, None)).build(&t.kit(), layer);
 }
 
-fn create(t: &Theme, form: &CreateForm) -> El {
+fn create(t: &Theme, form: &CreateForm) -> Dialog {
     let kind = if form.space { "space" } else { "room" };
     let ready = !form.busy && !form.name.text.trim().is_empty();
     let submit = if ready {
@@ -310,10 +295,10 @@ fn create(t: &Theme, form: &CreateForm) -> El {
         body = body.child(row().gap(8.0).center_y().child(icon(&icons::SPACE, 16.0).color(t.icon_secondary)).child(text("It will be added to the current space.").font(font::BODY_SM).color(t.text_secondary)));
     }
     let title = if form.space { "Create a space" } else { "Create a room" };
-    card(t, "create-room", title, body.child(row().justify_end().pt(8.0).child(submit)))
+    Dialog::new("create-room", title).child(body.child(row().justify_end().pt(8.0).child(submit)))
 }
 
-fn people(s: &State, t: &Theme, key: &str, title: &str, search: &UserSearch, room: Option<&Arc<str>>) -> El {
+fn people(s: &State, t: &Theme, key: &str, title: &str, search: &UserSearch, room: Option<&Arc<str>>) -> Dialog {
     let input = field(t, "user-search", &search.query, "Name or user ID (@user:server)", font::BODY_MD)
         .autofocus()
         .on_edit_opt(|s: &mut State| search_mut(s).map(|search| &mut search.query))
@@ -368,10 +353,10 @@ fn people(s: &State, t: &Theme, key: &str, title: &str, search: &UserSearch, roo
                 }
             })
     }));
-    card(t, key, title, col().gap(12.0).h(420.0).child(input).child(list))
+    Dialog::new(key, title).child(col().gap(12.0).h(420.0).child(input).child(list))
 }
 
-fn explore_view(s: &State, t: &Theme, explore: &Explore) -> El {
+fn explore_view(s: &State, t: &Theme, explore: &Explore) -> Dialog {
     let search = |s: &mut State, since: Option<String>| {
         let Some(explore) = explore_mut(s) else { return };
         explore.loading = true;
@@ -464,7 +449,7 @@ fn explore_view(s: &State, t: &Theme, explore: &Explore) -> El {
             button(t, "explore-more", "Show more", Kind::Tertiary, false).self_start().on_press(move |s: &mut State| search(s, Some(next.clone()))),
         );
     }
-    card(t, "explore", "Explore public rooms", col().gap(12.0).h(480.0).child(inputs).child(list))
+    Dialog::new("explore", "Explore public rooms").child(col().gap(12.0).h(480.0).child(inputs).child(list))
 }
 
 fn join_button(t: &Theme, key: &str, busy: bool, address: String) -> El {
@@ -479,7 +464,7 @@ fn join_button(t: &Theme, key: &str, busy: bool, address: String) -> El {
     })
 }
 
-fn moderate(t: &Theme, user: &Arc<str>, name: &str, action: Moderation, reason: &TextEdit) -> El {
+fn moderate(t: &Theme, user: &Arc<str>, name: &str, action: Moderation, reason: &TextEdit) -> Dialog {
     let (title, body, label) = match action {
         Moderation::Kick => (format!("Remove {name}?"), "They can rejoin if the room is public or they're invited again.", "Remove"),
         _ => (format!("Ban {name}?"), "They won't be able to rejoin until they are unbanned.", "Ban"),
@@ -506,5 +491,5 @@ fn moderate(t: &Theme, user: &Arc<str>, name: &str, action: Moderation, reason: 
                 .child(button(t, "moderate-cancel", "Cancel", Kind::Secondary, true).on_press(|s: &mut State| set(s, None)))
                 .child(submit),
         );
-    card(t, "moderate", &title, content)
+    Dialog::new("moderate", title).child(content)
 }

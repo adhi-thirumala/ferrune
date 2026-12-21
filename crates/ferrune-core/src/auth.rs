@@ -182,7 +182,7 @@ pub(crate) async fn restore(ctx: Arc<Ctx>) {
         Ok(None) => ctx.emit(Event::LoggedOut { reason: None }),
         Err(err) => {
             warn!("couldn't restore the session: {err}");
-            ctx.emit(Event::LoggedOut { reason: Some(format!("Couldn't restore your session: {err}")) });
+            ctx.emit(Event::RestoreFailed(err.0));
         }
     }
 }
@@ -193,7 +193,19 @@ async fn try_restore(ctx: &Ctx) -> Result<Option<Client>> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(AuthError::new(err)),
     };
-    let Some(stored) = read_secret(ctx, &index.user_id).await? else {
+    // A keyring daemon that just crashed is back within moments (systemd restarts it).
+    let mut attempt = 1;
+    let stored = loop {
+        match read_secret(ctx, &index.user_id).await {
+            Err(err) if attempt < 3 => {
+                warn!("reading the keyring failed (attempt {attempt}): {err}");
+                attempt += 1;
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+            result => break result?,
+        }
+    };
+    let Some(stored) = stored else {
         info!("no saved credentials for {}", index.user_id);
         return Ok(None);
     };

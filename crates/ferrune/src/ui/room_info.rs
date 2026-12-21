@@ -246,7 +246,11 @@ fn info(s: &State, t: &Theme, details: &RoomDetails) -> El {
         )
         .child(entry(t, "room-info-settings", &icons::SETTINGS, "Settings", None, false).on_press(|s: &mut State| show(s, Panel::Settings)))
         .child(entry(t, "room-info-copy-link", &icons::LINK, "Copy link", None, false).on_press({
-            let link = format!("https://matrix.to/#/{address}");
+            let link = match &details.alias {
+                Some(alias) => <&ruma::RoomAliasId>::try_from(&**alias).map(|a| a.matrix_to_uri().to_string()),
+                None => <&ruma::RoomId>::try_from(&*details.id).map(|id| id.matrix_to_uri().to_string()),
+            }
+            .unwrap_or_default();
             move |s: &mut State, tx: &mut Tx| {
                 tx.copy(link.clone());
                 s.toast("Link copied", false);
