@@ -126,7 +126,6 @@ pub struct Session {
 }
 
 /// Modal flows layered over the session.
-#[expect(clippy::large_enum_variant, reason = "at most one dialog exists at a time")]
 pub enum Dialog {
     /// "Confirm your identity": verify with another device or the recovery key.
     ConfirmIdentity,

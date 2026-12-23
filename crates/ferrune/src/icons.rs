@@ -72,4 +72,3 @@ pub static SHARE_SCREEN_SOLID: Icon = Icon::svg("share-screen-solid", include_st
 pub static END_CALL: Icon = Icon::svg("end-call", include_str!("../../../assets/icons/end-call.svg"));
 pub static SHIELD: Icon = Icon::svg("shield", include_str!("../../../assets/icons/shield.svg"));
 pub static QR_CODE: Icon = Icon::svg("qr-code", include_str!("../../../assets/icons/qr-code.svg"));
-pub static TAKE_PHOTO: Icon = Icon::svg("take-photo", include_str!("../../../assets/icons/take-photo.svg"));

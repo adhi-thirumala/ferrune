@@ -31,6 +31,17 @@ pub struct SecurityState {
     identities: Option<(Arc<str>, Arc<[IdentityChange]>)>,
 }
 
+impl SecurityState {
+    pub fn set_identities(&mut self, room: Arc<str>, changes: Arc<[IdentityChange]>) {
+        self.identities = Some((room, changes));
+    }
+
+    /// What shows the camera while scanning.
+    pub fn camera_surface(&self) -> Option<&NativeSurface> {
+        self.camera.as_ref().map(|(_, surface)| surface)
+    }
+}
+
 /// A QR code with its quiet zone, one texel per module.
 struct CodeImage {
     code: QrCode,
@@ -64,6 +75,7 @@ impl CodeImage {
 }
 
 /// The dialog for replacing the identity.
+#[expect(clippy::large_enum_variant, reason = "at most one dialog exists at a time")]
 pub enum ResetStep {
     /// Explains what is lost; nothing happened yet.
     Confirm,
@@ -77,7 +89,7 @@ pub enum ResetStep {
 pub fn apply(s: &mut State, update: CryptoUpdate, tx: &mut Tx) {
     let Some(session) = s.session_mut() else { return };
     match update {
-        CryptoUpdate::Identities { room, changes } => session.features.security.identities = Some((room, changes)),
+        CryptoUpdate::Identities { room, changes } => session.features.security.set_identities(room, changes),
         CryptoUpdate::Reset(reset) => {
             // The security settings show which keys we have; those just changed.
             let reload = reset.is_none() && session.settings.is_some();
@@ -464,7 +476,7 @@ pub fn verification(s: &State, t: &Theme, session: &Session, verification: &Veri
                 (Some(_), false) => {
                     body.child(titled(t, &format!("Verify {name} by scanning"), &format!("Ask {name} to scan this code, or choose another way to verify.")))
                 }
-                (None, _) => body.child(heading(t, devices, "Choose how to verify", "Both sides are ready.")),
+                (None, _) => body.child(heading(t, &icons::QR_CODE, "Choose how to verify", "Both sides are ready.")),
             };
             if let Some(image) = image {
                 choice = choice.child(row().w_full().justify_center().child(image.view(s.scale.get())));
@@ -482,8 +494,8 @@ pub fn verification(s: &State, t: &Theme, session: &Session, verification: &Veri
         }
         Stage::Scanning { camera, hint } => {
             let view = el().key("verification-camera").w_full().h(324.0).radius(12.0).clip_rounded(12.0);
-            let view = match (camera, &images.camera) {
-                (ScanCamera::Live(_), Some((_, surface))) => {
+            let view = match (camera, images.camera_surface()) {
+                (ScanCamera::Live(_), Some(surface)) => {
                     view.role("img").label("Your camera").fill(rune::Color::BLACK).native_surface(surface, SurfaceFit::Fill)
                 }
                 (ScanCamera::Failed(problem), _) => view.fill(t.bg_subtle_secondary).center().child(

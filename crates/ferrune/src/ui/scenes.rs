@@ -3,12 +3,13 @@
 use std::sync::Arc;
 
 use ferrune_core::{
-    AccountInfo, CrossSigning, Device, Moderation, PublicRoom, PushSettings, Role, RoomMember, ServerInfo, SpaceChild,
+    AccountInfo, CrossSigning, Device, IdentityChange, Moderation, PublicRoom, PushSettings, Role, RoomMember, ServerInfo, SpaceChild,
     SpaceHome, SpaceSummary, SyncStatus, ThreadReply, ThreadSummary, UserInfo,
     vm::{
         Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, Member, NotifyMode, Pagination, Reaction,
         ReplyPreview, RichText,
-        ReadReceipt, RoomDetails, RoomFilter, RoomSummary, Security, SendState, Shield, TextKind, TimelineRow, Typing, Verification,
+        ReadReceipt, RoomDetails, RoomFilter, RoomSummary, Security, SendState, Shield, TextKind, TimelineRow, Typing, Verification, VerificationPeer,
+        VerificationStage, QrCode, ScanCamera,
         DeviceTrust, Permissions, Recovery, ThreadInfo,
     },
 };
@@ -30,6 +31,7 @@ use crate::{
         lightbox::Lightbox,
         create_room::{CreateForm, Explore, RoomDialog, UserSearch},
         room_info::{Panel, RightPanel},
+        security::ResetStep,
         settings::{Form, SettingsData, SettingsView, Tab},
         switcher::Switcher,
     },
@@ -48,15 +50,56 @@ pub const SCENES: &[Scene] = &[
         home(s);
         session(s).dialog = Some(Dialog::ConfirmIdentity);
     }),
-    ("emoji", |s| {
+    ("verify-lost", |s| {
         home(s);
-        session(s).verification = Some(Verification::Emoji(
-            [("🐶", "Dog"), ("🔑", "Key"), ("🎅", "Santa"), ("🚀", "Rocket"), ("🌍", "Globe"), ("⚓", "Anchor"), ("🎸", "Guitar")]
-                .into_iter()
-                .map(|(a, b)| (Arc::from(a), Arc::from(b)))
-                .collect(),
-        ));
+        session(s).security = Security { trust: DeviceTrust::Unverified, recovery: Recovery::Disabled, ..Security::default() };
+        session(s).dialog = Some(Dialog::ConfirmIdentity);
     }),
+    ("recovery-key", |s| {
+        home(s);
+        session(s).dialog = Some(Dialog::EnterRecoveryKey { key: TextEdit::default().secure(), busy: false });
+    }),
+    ("emoji", |s| {
+        let emoji = [("🐶", "Dog"), ("🔑", "Key"), ("🎅", "Santa"), ("🚀", "Rocket"), ("🌍", "Globe"), ("⚓", "Anchor"), ("🎸", "Guitar")];
+        verification(s, true, VerificationStage::Emoji(emoji.into_iter().map(|(a, b)| (Arc::from(a), Arc::from(b))).collect()));
+    }),
+    ("verify-incoming", |s| {
+        verification(s, true, VerificationStage::Incoming { device: "PHONEXYZ".into(), device_name: Some("Element X (Android)".into()) })
+    }),
+    ("verify-incoming-user", |s| verification(s, false, VerificationStage::Incoming { device: "BOBPHONE".into(), device_name: None })),
+    ("verify-qr", |s| {
+        // As long as a real code, so it has as many modules.
+        verification(s, true, VerificationStage::Choose { code: Some(QrCode::preview(&[0x5a; 122])), scan: true, emoji: true })
+    }),
+    ("verify-qr-user", |s| {
+        verification(s, false, VerificationStage::Choose { code: Some(QrCode::preview(&[0x5a; 122])), scan: false, emoji: true })
+    }),
+    ("verify-choose", |s| verification(s, true, VerificationStage::Choose { code: None, scan: true, emoji: true })),
+    ("verify-scan", |s| {
+        let hint = Some("That code is from another verification. Scan the code shown now.".into());
+        verification(s, true, VerificationStage::Scanning { camera: ScanCamera::Live(VideoFeed::new()), hint });
+        let surface = session(s).features.security.camera_surface().expect("a live camera");
+        surface.push_bytes(rune::native_surface::synthetic(1280, 720, 40), 1).expect("valid picture");
+    }),
+    ("verify-scan-failed", |s| {
+        verification(s, true, VerificationStage::Scanning { camera: ScanCamera::Failed("No camera was found.".into()), hint: None })
+    }),
+    ("verify-scanned", |s| verification(s, false, VerificationStage::Scanned)),
+    ("verify-reciprocated", |s| verification(s, true, VerificationStage::Reciprocated)),
+    ("verify-done", |s| verification(s, false, VerificationStage::Done)),
+    ("verify-cancelled", |s| {
+        verification(s, true, VerificationStage::Cancelled("The verification timed out. Start it again when both sides are ready.".into()))
+    }),
+    ("reset-identity", |s| reset(s, ResetStep::Confirm)),
+    ("reset-password", |s| {
+        let error = Some("That password isn't right. Try again.".into());
+        reset(s, ResetStep::Password { password: TextEdit::default().secure(), error })
+    }),
+    ("reset-approve", |s| reset(s, ResetStep::Approve("https://account.example.org/reset".into()))),
+    ("reset-working", |s| reset(s, ResetStep::Working)),
+    ("reset-failed", |s| reset(s, ResetStep::Failed("Your identity couldn't be reset: the server didn't answer in time".into()))),
+    ("identity-changed", |s| identity_changed(s, true)),
+    ("identity-reset", |s| identity_changed(s, false)),
     ("receipts", |s| {
         home(s);
         let room = session(s).room.as_mut().expect("home opens a room");
@@ -345,6 +388,26 @@ fn call(s: &mut State, presenting: bool) {
         let surface = s.calls.surface(feed).expect("a surface per feed");
         surface.push_bytes(rune::native_surface::synthetic(1280, 720, n as u64 * 40), 1).expect("valid picture");
     }
+}
+
+/// A verification with another device of ours (`own`) or with Bob.
+fn verification(s: &mut State, own: bool, stage: VerificationStage) {
+    home(s);
+    let (user, name) = if own { ("@alice:example.org", "Alice") } else { ("@bob:example.org", "Bob") };
+    let peer = VerificationPeer { user: user.into(), name: name.into(), own };
+    crate::ui::security::show_verification(s, Some(Verification { peer, stage }));
+}
+
+fn reset(s: &mut State, step: ResetStep) {
+    home(s);
+    session(s).dialog = Some(Dialog::ResetIdentity(step));
+}
+
+/// Bob's identity isn't the one we knew, or had verified.
+fn identity_changed(s: &mut State, was_verified: bool) {
+    home(s);
+    let change = IdentityChange { user: "@bob:example.org".into(), name: "Bob".into(), was_verified };
+    session(s).features.security.set_identities("!design:example.org".into(), Arc::new([change]));
 }
 
 fn session(s: &mut State) -> &mut Session {
