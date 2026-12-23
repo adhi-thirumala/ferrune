@@ -65,7 +65,7 @@ pub use search::{SearchRequest, SearchUpdate};
 pub use secrets::SecretStore;
 pub use settings::{AccountInfo, AccountPage, CrossSigning, SettingsOp, SettingsRequest, SettingsUpdate};
 pub use spaces::{SpaceChild, SpaceHome, SpaceRequest, SpaceSummary};
-pub use stickers::{StickerRequest, StickerUpdate};
+pub use stickers::{Sticker, StickerPack, StickerRequest, StickerUpdate, StickerUsage};
 pub use threads::{ThreadReply, ThreadSummary};
 use tokio::sync::mpsc;
 pub use url_previews::{PreviewRequest, PreviewUpdate};

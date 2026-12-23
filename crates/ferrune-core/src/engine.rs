@@ -28,6 +28,7 @@ use crate::{
     url_previews::UrlPreviews,
     spaces::{SpaceRooms, Spaces},
     call::Calls,
+    stickers::Stickers,
 };
 
 /// How long ending a session waits for its tasks, a call's hang-up included.
@@ -148,6 +149,7 @@ struct Features {
     url_previews: UrlPreviews,
     room_settings: RoomSettings,
     knocks: Knocks,
+    stickers: Stickers,
 }
 
 impl Features {
@@ -158,6 +160,7 @@ impl Features {
             url_previews: UrlPreviews::start(ctx.clone(), client.clone()),
             room_settings: RoomSettings::start(ctx.clone(), client.clone()),
             knocks: Knocks::start(ctx.clone(), client.clone()),
+            stickers: Stickers::start(ctx.clone(), client.clone()),
         }
     }
 }
@@ -291,16 +294,20 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         Command::VisibleRooms(ids) => session.rooms.set_visible(&session.sync, ids),
         Command::OpenRoom(id) => {
             session.open = None;
+            session.features.stickers.set_room(None);
             match session.client.get_room(&room_id(&id)) {
                 Some(room) => {
                     session.rooms.set_open(&session.sync, Some(id));
-                    session.open = Some(OpenRoom::open(ctx.clone(), room).await);
+                    let room = room.clone();
+                    session.open = Some(OpenRoom::open(ctx.clone(), room.clone()).await);
+                    session.features.stickers.set_room(Some(room));
                 }
                 None => ctx.error("Couldn't open room", "unknown room"),
             }
         }
         Command::CloseRoom => {
             session.open = None;
+            session.features.stickers.set_room(None);
             session.rooms.set_open(&session.sync, None);
             ctx.emit(Event::Room(None));
         }
@@ -323,6 +330,7 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
             let room = session.client.get_room(&room_id(&id)).expect("checked above");
             if session.open.as_ref().is_some_and(|open| open.id() == &*id) {
                 session.open = None;
+                session.features.stickers.set_room(None);
                 ctx.emit(Event::Room(None));
             }
             let ctx = ctx.clone();
@@ -370,6 +378,9 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         Command::UrlPreview(request) => session.features.url_previews.handle(request),
         Command::RoomSettings(request) => session.features.room_settings.handle(request),
         Command::Knock(request) => session.features.knocks.handle(request),
+        Command::Sticker(request) if !matches!(&request, crate::StickerRequest::Send { .. }) => {
+            session.features.stickers.handle(request);
+        }
         Command::OpenLink(link) => session.settings.open_link(link),
         Command::SelectSpace(space) => session.spaces.select(space.as_deref().map(room_id)).await,
         Command::PaginateSpace => session.spaces.paginate(),

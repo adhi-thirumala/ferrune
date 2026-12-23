@@ -14,7 +14,7 @@ use crate::{
         autocomplete,
         message::{row_key, timeline_row},
         room_info::{Panel, panel_header, show},
-        time,
+        stickers, time,
         widgets::{avatar, icon_button},
     },
 };
@@ -300,6 +300,7 @@ fn composer(t: &Theme, thread: &RoomView) -> El {
             .fill(t.bg_canvas)
             .border(1.0, t.border_interactive_secondary)
             .child(input)
+            .children(stickers::button(t, thread).into_iter().map(|button| button.mb(6.0)))
             .child(send_button.mb(6.0)),
     )
 }
