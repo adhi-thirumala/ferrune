@@ -791,8 +791,7 @@ mod tests {
         assert_eq!(dialog(&rt), Some(std::mem::discriminant(&ComposerDialog::Help)));
 
         // Wrong arguments leave the text to be fixed.
-        rt.state.session_mut().expect("session").features.composer.dialog = None;
-        rt.frame(0.0);
+        rt.update(|s: &mut State, _| s.session_mut().expect("session").features.composer.dialog = None);
         focus(&mut rt);
         type_text(&mut rt, "/ban bob");
         press(&mut rt, Key::Enter, Mods::default());
