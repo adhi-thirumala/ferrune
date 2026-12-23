@@ -21,6 +21,7 @@ use crate::{
     Event,
     convert::{convert_content, event_row, profile_avatar, profile_name},
     engine::Ctx,
+    timeline::can_redact_others,
     vm::{EventRow, ItemKey, SendState, Shield, TimelineRow},
 };
 
@@ -201,7 +202,8 @@ async fn find(timeline: &Timeline, event: &str) -> Option<Arc<TimelineRow>> {
     let id = EventId::parse(event).ok()?;
     let own = timeline.room().own_user_id();
     if let Some(item) = timeline.item_by_event_id(&id).await {
-        return Some(Arc::new(TimelineRow::Event(Box::new(event_row(event, &item, own)))));
+        let can_redact = can_redact_others(timeline.room(), &own.to_owned()).await;
+        return Some(Arc::new(TimelineRow::Event(Box::new(event_row(event, &item, own, can_redact)))));
     }
     let event = match timeline.room().load_or_fetch_event(&id, None).await {
         Ok(event) => event,

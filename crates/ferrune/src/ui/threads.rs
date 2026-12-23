@@ -189,7 +189,7 @@ pub fn thread_panel(s: &State, session: &Session, room: &RoomView, thread: &Room
                 }
             },
         )
-        .virtual_rows_version((thread.version, thread.hover.clone(), t.dark));
+        .virtual_rows_version((thread.version, thread.hover.clone(), t.dark, s.desktop.revision));
     let mut header = col().w_full();
     if thread.pagination == Pagination::Loading {
         header = header.child(row().h(40.0).center().child(text("Loading…").font(font::BODY_SM).color(t.text_secondary)));

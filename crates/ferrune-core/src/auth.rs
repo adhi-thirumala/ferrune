@@ -3,8 +3,21 @@
 //! Each account gets its own store folder (random name) whose SQLite stores are encrypted with
 //! a random passphrase. The passphrase and the session tokens live only in the OS credential
 //! store; the data folder holds just the user ID and the store folder name.
+//!
+//! Everything here before a session exists runs as an [`Attempt`]. The engine drops what an
+//! attempt reports once it was cancelled or replaced, so the login screen never hears from work
+//! it gave up on.
 
-use std::{path::PathBuf, sync::Arc};
+mod lookup;
+mod register;
+
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 use matrix_sdk::{
     Client, SessionChange, ThreadingSupport,
@@ -13,29 +26,110 @@ use matrix_sdk::{
         registration::{ApplicationType, ClientMetadata, Localized, OAuthGrantType},
     },
     encryption::{BackupDownloadStrategy, EncryptionSettings},
-    ruma::{api::client::session::get_login_types::v3::LoginType, serde::Raw},
+    ruma::{
+        OwnedClientSecret, OwnedSessionId,
+        api::{
+            client::{discovery::get_authorization_server_metadata::v1::Prompt, uiaa::AuthData},
+            error::{Error as ApiError, ErrorBody, ErrorKind, StandardErrorBody},
+        },
+        serde::Raw,
+    },
     utils::local_server::{LocalServerBuilder, LocalServerResponse},
 };
 use tracing::{info, warn};
 use url::Url;
 
 use crate::{
-    Event, ServerInfo,
+    Event, Zeroizing,
     engine::{Ctx, Internal, Task},
     secrets::{AccountIndex, StoredAuth, StoredSession, random_hex},
 };
 
-/// What the login screen asks for besides signing in.
+pub(crate) use lookup::Lookups;
+pub use lookup::{Brand, EmailNeed, IdentityProvider, PROVIDER_ICON, ResetTicket, UsernameCheck};
+pub(crate) use register::register;
+pub use register::{BrowserTask, NewAccount, Policy, RegisterField, RegisterFailure, Stage, StageReply};
+
+/// What the login screen asks for besides signing in with a password or OAuth. `server` is
+/// always [`ServerInfo::server`](crate::ServerInfo::server).
 #[derive(Debug)]
-pub enum AuthRequest {}
+pub enum AuthRequest {
+    /// Sign in through the browser with the server's single sign-on, at one of its
+    /// [`ServerInfo::sso`](crate::ServerInfo::sso) providers if it names any.
+    Sso { server: Arc<str>, provider: Option<Arc<str>> },
+    /// Create an account in the browser, on a server with OAuth.
+    RegisterOAuth { server: Arc<str> },
+    /// Ask whether new accounts are allowed; answered with [`AuthUpdate::Registration`].
+    LoadRegistration { server: Arc<str> },
+    /// Ask whether a username is free, once no newer check follows for a moment; answered with
+    /// [`AuthUpdate::Username`].
+    CheckUsername { server: Arc<str>, username: String },
+    /// Create an account and sign in to it. Each step the server asks for arrives as
+    /// [`AuthUpdate::Stage`]; ends with [`Event::LoggedIn`] or [`AuthUpdate::RegisterFailed`].
+    Register(NewAccount),
+    /// Answer the registration's current [`Stage`].
+    Stage(StageReply),
+    /// Email a password reset link; answered with [`AuthUpdate::ResetEmail`]. `resend` is the
+    /// ticket of the email that didn't arrive.
+    RequestPasswordReset { server: Arc<str>, email: String, resend: Option<ResetTicket> },
+    /// Set a new password after the emailed link was opened; answered with
+    /// [`AuthUpdate::PasswordReset`].
+    ResetPassword { ticket: ResetTicket, password: Zeroizing<String>, sign_out_devices: bool },
+    /// Find the page where an OAuth server's users recover their account; answered with
+    /// [`AuthUpdate::RecoveryPage`].
+    RecoveryPage { server: Arc<str> },
+}
 
 /// What the engine answers.
-#[derive(Debug)]
-pub enum AuthUpdate {}
+#[derive(Clone, Debug)]
+pub enum AuthUpdate {
+    /// [`Command::CancelLogin`](crate::Command::CancelLogin) took effect: nothing requested
+    /// before it is reported after this.
+    Cancelled,
+    /// Whether the server allows new accounts and wants their email address, or why not.
+    Registration(Result<EmailNeed, String>),
+    Username { username: String, check: UsernameCheck },
+    /// The registration waits for this stage's [`StageReply`]. `error` says why the previous
+    /// reply to it wasn't enough.
+    Stage { stage: Stage, error: Option<String> },
+    /// The registration ended without an account; it can be started again.
+    RegisterFailed(RegisterFailure),
+    ResetEmail(Result<ResetTicket, String>),
+    PasswordReset(Result<(), String>),
+    RecoveryPage(Result<String, String>),
+}
 
-/// Runs a login screen request; dropped when the user cancels.
-pub(crate) async fn handle(_ctx: Arc<Ctx>, request: AuthRequest) {
-    match request {}
+/// One piece of work for the login screen.
+pub(crate) struct Attempt {
+    ctx: Arc<Ctx>,
+    pub id: u64,
+}
+
+impl Attempt {
+    pub fn new(ctx: &Arc<Ctx>) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self { ctx: ctx.clone(), id: NEXT.fetch_add(1, Ordering::Relaxed) }
+    }
+
+    /// Reports `event`, unless the attempt was cancelled or replaced meanwhile.
+    fn emit(&self, event: Event) {
+        self.ctx.internal(Internal::Auth { attempt: self.id, event });
+    }
+
+    /// Ends a login: hands the session to the engine, or reports why there is none.
+    fn finish(&self, result: Result<(Client, NewStore)>) {
+        match result {
+            Ok((client, store)) => self.ready(client, Some(store)),
+            Err(err) => {
+                warn!("login failed: {err}");
+                self.emit(Event::LoginFailed(err.0));
+            }
+        }
+    }
+
+    fn ready(&self, client: Client, store: Option<NewStore>) {
+        self.ctx.internal(Internal::SessionReady { attempt: self.id, client, store });
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -50,28 +144,49 @@ impl AuthError {
 
 type Result<T, E = AuthError> = std::result::Result<T, E>;
 
-pub(crate) async fn resolve_server(server: &str) -> Result<ServerInfo, String> {
-    let client = Client::builder()
-        .server_name_or_homeserver_url(server.trim())
-        .build()
-        .await
-        .map_err(|err| format!("Couldn't reach {server}: {err}"))?;
-    let (matrix_auth, oauth) = (client.matrix_auth(), client.oauth());
-    let (login_types, oauth) = tokio::join!(matrix_auth.get_login_types(), oauth.server_metadata());
-    let password = login_types
-        .map(|response| response.flows.iter().any(|flow| matches!(flow, LoginType::Password(_))))
-        .unwrap_or(false);
-    let oauth = oauth.is_ok();
-    if !password && !oauth {
-        return Err(format!("{server} doesn't offer a login this app supports"));
+/// Why a request failed: in the server's words when it gave any (`api`), else `err`.
+fn reason(err: &impl std::fmt::Display, api: Option<&ApiError>) -> String {
+    match api.map(|api| &api.body) {
+        Some(ErrorBody::Standard(body)) if matches!(body.kind, ErrorKind::LimitExceeded(_)) => {
+            "The server is getting too many requests. Wait a moment, then try again.".into()
+        }
+        Some(ErrorBody::Standard(body)) => server_message(body),
+        _ => err.to_string(),
     }
-    Ok(ServerInfo { server: Arc::from(client.homeserver().as_str()), password, oauth })
+}
+
+/// The server's error message, without the error code some servers repeat in front of it.
+fn server_message(body: &StandardErrorBody) -> String {
+    let message = body.message.trim();
+    message
+        .strip_prefix(body.kind.errcode().as_str())
+        .and_then(|rest| rest.strip_prefix(':'))
+        .map_or(message, str::trim_start)
+        .to_owned()
+}
+
+/// An email address the server verifies by sending it a link.
+#[derive(Clone)]
+struct EmailProof {
+    secret: OwnedClientSecret,
+    sid: OwnedSessionId,
+    /// How often the email was sent.
+    sent: u32,
+}
+
+impl EmailProof {
+    /// Interactive auth proving the link was opened.
+    fn auth_data(&self, session: Option<String>) -> AuthData {
+        let creds = serde_json::json!({ "sid": self.sid, "client_secret": self.secret });
+        let data = [("threepid_creds".to_owned(), creds)].into_iter().collect();
+        AuthData::new("m.login.email.identity", session, data).expect("complete email credentials")
+    }
 }
 
 /// A store folder created for a login, removed again unless the login completes.
-struct NewStore {
+pub(crate) struct NewStore {
     name: String,
-    passphrase: zeroize::Zeroizing<String>,
+    passphrase: Zeroizing<String>,
     dirs: Option<(PathBuf, PathBuf)>,
 }
 
@@ -79,12 +194,14 @@ impl NewStore {
     fn create(ctx: &Ctx) -> Self {
         let name = random_hex()[..24].to_owned();
         let dirs = ctx.paths.store(&name);
-        Self { name, passphrase: zeroize::Zeroizing::new(random_hex()), dirs: Some(dirs) }
+        Self { name, passphrase: Zeroizing::new(random_hex()), dirs: Some(dirs) }
     }
 
-    fn keep(mut self) -> (String, zeroize::Zeroizing<String>) {
+    /// Saves the session of `client`, which uses this store, for the next start.
+    async fn keep(&mut self, ctx: &Ctx, client: &Client) -> Result<()> {
+        persist(ctx, client, self.name.clone(), &self.passphrase).await?;
         self.dirs = None;
-        (std::mem::take(&mut self.name), std::mem::take(&mut self.passphrase))
+        Ok(())
     }
 }
 
@@ -117,52 +234,80 @@ async fn build_client(ctx: &Ctx, server: &str, store: &str, passphrase: &str) ->
 }
 
 pub(crate) async fn login_password(
-    ctx: Arc<Ctx>,
+    attempt: Attempt,
     server: String,
     user: String,
-    password: zeroize::Zeroizing<String>,
+    password: Zeroizing<String>,
 ) {
+    let ctx = &attempt.ctx;
     let result = async {
-        let store = NewStore::create(&ctx);
-        let client = build_client(&ctx, &server, &store.name, &store.passphrase).await?;
+        let store = NewStore::create(ctx);
+        let client = build_client(ctx, &server, &store.name, &store.passphrase).await?;
         client
             .matrix_auth()
             .login_username(user.trim(), &password)
             .initial_device_display_name(&ctx.config.device_name)
             .await
             .map_err(AuthError::new)?;
-        let (name, passphrase) = store.keep();
-        persist(&ctx, &client, name, &passphrase).await?;
-        Ok(client)
+        Ok((client, store))
     }
     .await;
-    finish_login(&ctx, result);
+    attempt.finish(result);
 }
 
-pub(crate) async fn login_oauth(ctx: Arc<Ctx>, server: String) {
+/// Where the browser lands after an OAuth or SSO login.
+fn redirect_server() -> LocalServerBuilder {
+    LocalServerBuilder::new().response(LocalServerResponse::Html(include_str!("oauth_done.html").to_owned()))
+}
+
+/// Signs in through the browser with OAuth; `create` opens the page for a new account.
+pub(crate) async fn login_oauth(attempt: Attempt, server: String, create: bool) {
+    let ctx = &attempt.ctx;
     let result = async {
-        let store = NewStore::create(&ctx);
-        let client = build_client(&ctx, &server, &store.name, &store.passphrase).await?;
-        let (redirect_uri, redirect) = LocalServerBuilder::new()
-            .response(LocalServerResponse::Html(include_str!("oauth_done.html").to_owned()))
-            .spawn()
-            .await
-            .map_err(AuthError::new)?;
+        let store = NewStore::create(ctx);
+        let client = build_client(ctx, &server, &store.name, &store.passphrase).await?;
         let oauth = client.oauth();
-        let auth = oauth
-            .login(redirect_uri.clone(), None, Some(registration(&ctx, redirect_uri)?), None)
-            .build()
-            .await
-            .map_err(AuthError::new)?;
-        ctx.emit(Event::OpenUrl(auth.url.to_string()));
+        if create && !oauth.server_metadata().await.map_err(AuthError::new)?.prompt_values_supported.contains(&Prompt::Create) {
+            return Err(AuthError::new("This server doesn't let apps create accounts. Create one on its website, then sign in here."));
+        }
+        let (redirect_uri, redirect) = redirect_server().spawn().await.map_err(AuthError::new)?;
+        let mut login = oauth.login(redirect_uri.clone(), None, Some(registration(ctx, redirect_uri)?), None);
+        if create {
+            login = login.prompt(vec![Prompt::Create]);
+        }
+        let auth = login.build().await.map_err(AuthError::new)?;
+        attempt.emit(Event::OpenUrl(auth.url.to_string()));
         let query = redirect.await.ok_or_else(|| AuthError::new("the browser login didn't finish"))?;
         oauth.finish_login(query.into()).await.map_err(AuthError::new)?;
-        let (name, passphrase) = store.keep();
-        persist(&ctx, &client, name, &passphrase).await?;
-        Ok(client)
+        Ok((client, store))
     }
     .await;
-    finish_login(&ctx, result);
+    attempt.finish(result);
+}
+
+/// Signs in through the browser with the homeserver's own single sign-on.
+pub(crate) async fn login_sso(attempt: Attempt, server: Arc<str>, provider: Option<Arc<str>>) {
+    let ctx = &attempt.ctx;
+    let result = async {
+        let store = NewStore::create(ctx);
+        let client = build_client(ctx, &server, &store.name, &store.passphrase).await?;
+        let open = |url| {
+            attempt.emit(Event::OpenUrl(url));
+            std::future::ready(Ok(()))
+        };
+        let mut login = client
+            .matrix_auth()
+            .login_sso(open)
+            .server_builder(redirect_server())
+            .initial_device_display_name(&ctx.config.device_name);
+        if let Some(provider) = &provider {
+            login = login.identity_provider_id(provider);
+        }
+        login.send().await.map_err(|err| AuthError(reason(&err, err.as_client_api_error())))?;
+        Ok((client, store))
+    }
+    .await;
+    attempt.finish(result);
 }
 
 fn registration(ctx: &Ctx, redirect_uri: Url) -> Result<ClientRegistrationData> {
@@ -178,23 +323,41 @@ fn registration(ctx: &Ctx, redirect_uri: Url) -> Result<ClientRegistrationData> 
     Ok(ClientRegistrationData::new(Raw::new(&metadata).map_err(AuthError::new)?))
 }
 
-fn finish_login(ctx: &Ctx, result: Result<Client>) {
-    match result {
-        Ok(client) => ctx.internal(Internal::SessionReady(client)),
+/// Saves the session a login made (`store`) so it can be started. Reports a failure and returns
+/// `None`.
+pub(crate) async fn accept(ctx: &Arc<Ctx>, client: Client, store: Option<NewStore>) -> Option<Client> {
+    let Some(mut store) = store else { return Some(client) };
+    match store.keep(ctx, &client).await {
+        Ok(()) => Some(client),
         Err(err) => {
-            warn!("login failed: {err}");
+            warn!("couldn't save the session: {err}");
             ctx.emit(Event::LoginFailed(err.0));
+            discard(ctx, client, Some(store));
+            None
         }
     }
 }
 
-pub(crate) async fn restore(ctx: Arc<Ctx>) {
-    match try_restore(&ctx).await {
-        Ok(Some(client)) => ctx.internal(Internal::SessionReady(client)),
-        Ok(None) => ctx.emit(Event::LoggedOut { reason: None }),
+/// Drops a login nobody waits for any more, signing it out if it made a new session (`store`).
+pub(crate) fn discard(ctx: &Arc<Ctx>, client: Client, store: Option<NewStore>) {
+    let Some(store) = store else { return };
+    ctx.tasks().spawn(async move {
+        if let Err(err) = client.logout().await {
+            warn!("couldn't sign out of an abandoned login: {err}");
+        }
+        // The client uses the store's files.
+        drop(client);
+        drop(store);
+    });
+}
+
+pub(crate) async fn restore(attempt: Attempt) {
+    match try_restore(&attempt.ctx).await {
+        Ok(Some(client)) => attempt.ready(client, None),
+        Ok(None) => attempt.emit(Event::LoggedOut { reason: None }),
         Err(err) => {
             warn!("couldn't restore the session: {err}");
-            ctx.emit(Event::RestoreFailed(err.0));
+            attempt.emit(Event::RestoreFailed(err.0));
         }
     }
 }
@@ -237,7 +400,7 @@ async fn read_secret(ctx: &Ctx, account: &str) -> Result<Option<StoredSession>> 
 }
 
 async fn write_secret(ctx: &Ctx, account: String, stored: &StoredSession) -> Result<()> {
-    let bytes = zeroize::Zeroizing::new(serde_json::to_vec(stored).map_err(AuthError::new)?);
+    let bytes = Zeroizing::new(serde_json::to_vec(stored).map_err(AuthError::new)?);
     let secrets = ctx.config.secrets.clone();
     tokio::task::spawn_blocking(move || secrets.write(&account, &bytes))
         .await
@@ -249,7 +412,7 @@ async fn persist(ctx: &Ctx, client: &Client, store: String, passphrase: &str) ->
     let user_id = client.user_id().ok_or_else(|| AuthError::new("logged in without a user ID"))?.to_string();
     let auth = client.session().and_then(StoredAuth::from_session).ok_or_else(|| AuthError::new("no session"))?;
     let stored =
-        StoredSession { homeserver: client.homeserver(), auth, passphrase: zeroize::Zeroizing::new(passphrase.to_owned()) };
+        StoredSession { homeserver: client.homeserver(), auth, passphrase: Zeroizing::new(passphrase.to_owned()) };
     write_secret(ctx, user_id.clone(), &stored).await?;
     let index = serde_json::to_vec(&AccountIndex { user_id, store }).map_err(AuthError::new)?;
     tokio::fs::create_dir_all(&ctx.paths.data).await.map_err(AuthError::new)?;

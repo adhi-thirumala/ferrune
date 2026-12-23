@@ -58,22 +58,25 @@ pub struct Features {
     pub polls: polls::PollState,
     pub room_settings: room_settings::RoomSettingsState,
     pub search: search::SearchState,
+    pub spaces: spaces::SpacesState,
     pub stickers: stickers::StickerState,
     pub url_previews: url_preview::PreviewState,
     pub voice: voice::VoiceState,
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let dark = s.desktop.prefs.theme.dark(cx.system_dark());
+    let prefs = &s.desktop.prefs;
+    let dark = prefs.theme.dark(cx.system_dark());
     s.dark.set(dark);
-    cx.zoom(f32::from(s.desktop.prefs.font_size) / f32::from(crate::desktop::DEFAULT_FONT_SIZE));
+    time::set_24_hour(prefs.time_format.uses_24_hour(cx.uses_24_hour_time()));
+    cx.zoom(f32::from(prefs.font_size) / f32::from(crate::desktop::DEFAULT_FONT_SIZE));
     let t = Theme::get(dark);
     // Overlays (menus, dialogs, viewers) stack above the window in this order.
     let mut layer = Vec::new();
     let body = match &s.phase {
         Phase::Starting => splash(t),
         Phase::RestoreFailed(err) => login::restore_failed(err, t),
-        Phase::Login(login) => login::view(login, t),
+        Phase::Login(login) => login::view(s, login, t),
         Phase::Session(session) => shell(s, session, t, &mut layer),
     };
     if !s.toasts.is_empty() {
@@ -100,11 +103,21 @@ fn splash(t: &Theme) -> El {
 }
 
 fn shell(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) -> El {
-    let main = match (call::view(s, session), &session.room, &session.space_home) {
-        (Some(call), _, _) => call,
-        (None, Some(view), _) => room::view(s, session, view, t),
-        (None, None, Some(home)) => spaces::home(s, home, t),
-        (None, None, None) => empty_room(t, session),
+    let main = if let Some(call) = call::view(s, session) {
+        call
+    } else if let Some(view) = &session.room {
+        match &session.space_home {
+            // The space is open as the engine's room only so its members panel can serve it; the
+            // space home stays on screen behind the panel.
+            Some(home) if home.id == view.id => spaces::home(s, session, home, t),
+            _ => room::view(s, session, view, t),
+        }
+    } else if let Some(preview) = knocks::preview(s, session, t) {
+        preview
+    } else if let Some(home) = &session.space_home {
+        spaces::home(s, session, home, t)
+    } else {
+        empty_room(t, session)
     };
     let mut shell = row()
         .key("shell")
@@ -135,6 +148,7 @@ fn shell(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) -> El {
         polls::layer,
         room_settings::layer,
         search::layer,
+        spaces::layer,
         stickers::layer,
     ] {
         feature(s, session, t, layer);

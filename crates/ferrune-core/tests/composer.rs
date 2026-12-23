@@ -14,7 +14,7 @@ mod support;
 use std::{sync::Arc, time::Duration};
 
 use ferrune_core::{
-    AttachmentRequest, BodyText, Command, Draft, DraftMode, DraftRequest, MessageBody, NewRoom, RestoredMode, Role, RoomAction, RoomEdit,
+    AttachmentRequest, BodyText, Command, Draft, DraftMode, DraftRequest, MessageBody, JoinRule, NewRoom, RestoredMode, Role, RoomAction, RoomEdit,
     Upload, UploadSource,
     vm::{Content, EventRow, SendState, TextKind, TimelineRow},
 };
@@ -26,7 +26,7 @@ fn open_new_room(device: &mut Device, name: &str) -> Arc<str> {
     device.send(Command::CreateRoom(NewRoom {
         name: name.into(),
         topic: String::new(),
-        public: false,
+        join_rule: JoinRule::Invite,
         encrypted: true,
         space: false,
         parent: None,

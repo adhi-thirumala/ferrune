@@ -34,7 +34,16 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
             tray,
             |s, on, tx| s.desktop.update(|p| p.close_to_tray = on, tx),
         ));
-    col().child(startup).child(composer_section(s, t)).child(spelling(s, t))
+    let timeline = section(t, "Timeline").child(toggle(
+        t,
+        "settings-url-previews",
+        "Enable inline URL previews by default",
+        Some("Show a preview under messages with links in rooms that aren't encrypted. Encrypted rooms are off by default because your homeserver learns every link it previews."),
+        desktop.prefs.url_previews,
+        true,
+        |s, on, tx| s.desktop.update(|p| p.url_previews = on, tx),
+    ));
+    col().child(startup).child(composer_section(s, t)).child(spelling(s, t)).child(timeline)
 }
 
 fn composer_section(s: &State, t: &Theme) -> El {

@@ -240,12 +240,17 @@ fn preview(s: &State, t: &Theme, staged: &Staged) -> El {
     frame.child(icon(glyph, 48.0).color(t.icon_tertiary))
 }
 
+/// Whether [`progress`] tells how sending `event` is going.
+pub fn is_upload(event: &EventRow) -> bool {
+    matches!(event.content, Content::Image(_) | Content::Video(_) | Content::Audio(_) | Content::File(_))
+}
+
 /// How sending a file is going, below it in the timeline.
 pub fn progress(t: &Theme, view: &RoomView, event: &EventRow) -> Option<El> {
-    if !matches!(event.content, Content::Image(_) | Content::Video(_) | Content::Audio(_) | Content::File(_)) {
+    if !is_upload(event) {
         return None;
     }
-    let line = row().key(format!("{}-upload", event.id)).max_w(420.0).gap(8.0).center_y();
+    let line = row().key(format!("{}-upload", event.id)).min_w(240.0).max_w(420.0).gap(8.0).center_y();
     let (item, id) = (event.item.clone(), view.id.clone());
     let cancel = move |s: &mut State| s.send_in(&id, Command::CancelSend(item.clone()));
     let sent = match event.send {
