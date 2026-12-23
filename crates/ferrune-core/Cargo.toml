@@ -38,6 +38,7 @@ hex.workspace = true
 [dev-dependencies]
 rune-audio.workspace = true
 tempfile.workspace = true
+wiremock.workspace = true
 tracing-subscriber.workspace = true
 
 [lints]

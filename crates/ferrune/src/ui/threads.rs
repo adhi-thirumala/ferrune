@@ -13,8 +13,9 @@ use crate::{
     ui::{
         autocomplete,
         message::{row_key, timeline_row},
+        polls,
         room_info::{Panel, panel_header, show},
-        time, voice,
+        stickers, time, voice,
         widgets::{avatar, icon_button},
     },
 };
@@ -186,7 +187,7 @@ pub fn thread_panel(s: &State, room: &RoomView, thread: &RoomView, t: &Theme) ->
                 }
             },
         )
-        .virtual_rows_version((thread.version, thread.hover.clone(), t.dark));
+        .virtual_rows_version((thread.version, thread.hover.clone(), t.dark, s.desktop.revision));
     let mut header = col().w_full();
     if thread.pagination == Pagination::Loading {
         header = header.child(row().h(40.0).center().child(text("Loading…").font(font::BODY_SM).color(t.text_secondary)));
@@ -303,6 +304,8 @@ fn composer(s: &State, t: &Theme, thread: &RoomView) -> El {
             .fill(t.bg_canvas)
             .border(1.0, t.border_interactive_secondary)
             .child(input)
+            .children(polls::button(t, thread).map(|b| b.mb(6.0)))
+            .children(stickers::button(t, thread).into_iter().map(|button| button.mb(6.0)))
             .children(voice::button(t, thread).map(|b| b.mb(6.0)))
             .child(send_button.mb(6.0)),
     )
