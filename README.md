@@ -11,10 +11,6 @@ video calls with screen sharing on every platform (Element on macOS cannot share
 
 ## Status
 
-The first milestone is complete: password and OAuth/OIDC login, session restore, the room list,
-encrypted timelines, the composer, and device verification. Calls, spaces, threads, and the
-remaining Element surface are in progress.
-
 Implemented today:
 
 - Password login with server discovery, and OAuth 2.0 / OIDC login through Matrix Authentication
@@ -22,31 +18,50 @@ Implemented today:
 - Session restore and logout. Session tokens and the store passphrase live in the OS keyring; the
   SDK's SQLite stores are encrypted with a random per-account passphrase.
 - Room list with filters (all, unread, favourites, invites), search, live previews, unread and
-  mention badges, favourites, and mark-as-unread.
+  mention badges, favourites, mark-as-unread, notification modes, low priority, and a quick
+  switcher across all rooms.
 - Room view with paginated timelines, encrypted rooms, rich text and pills, replies, reactions,
-  edits, redactions, retry/cancel for local echoes, file uploads, and media.
-- Typing indicators, read receipts, join and leave.
-- End-to-end encryption: emoji device verification, recovery-key setup and restore, and key
-  backup status.
+  edits, redactions, pinned messages, threads, retry/cancel for local echoes, file uploads
+  (including pasted images), media lightbox, typing indicators, read receipts, join and leave.
+- Composer with mention and shortcode autocomplete and an emoji picker.
+- Spaces: space bar, space home, subspaces, and filtering the room list by space.
+- Room management: create rooms and direct messages, invites, room info and member list, user
+  profiles, kick/ban/unban, room details edits, user directory and public room search, and
+  joining by room ID, alias, or `matrix:` / matrix.to link.
+- End-to-end encryption: emoji device verification, recovery-key setup and restore, key backup
+  status, key export and import, and verification of other sessions.
+- Settings: profile, password, devices and sessions, push rules and keywords, ignored users,
+  account deactivation, and OAuth account pages.
+- Calls: voice and video calls over MatrixRTC with a LiveKit SFU, end-to-end encrypted media,
+  microphone, camera, and screen sharing on Linux, macOS, and Windows, incoming call ringing,
+  and device pickers.
 - Native desktop integration: Compound light/dark themes, native file dialogs, in-window menus
-  and toasts, keyboard shortcuts, single-instance launch, and `matrix:` URL scheme registration
-  in the bundle metadata.
+  and toasts, keyboard shortcuts, desktop notifications, tray icon, taskbar/dock badge, launch at
+  login, single-instance launch, and `matrix:` URL scheme registration in the bundle metadata.
+
+Full Element parity remains the goal.
 
 ## Architecture
 
-The workspace has two crates with a strict boundary:
+The workspace has three crates with a strict boundary:
 
-- **`crates/ferrune-core`** — the engine. It depends on matrix-rust-sdk and Tokio, never on Rune.
-  It owns the `Client` on a private multi-thread Tokio runtime, so network, crypto, and disk work
-  never touches the UI thread. Modules: `lib.rs` (public `Command`/`Event`, `Engine`, `Config`),
-  `engine.rs` (actor loop, `Ctx`, abort-on-drop tasks), `auth.rs`, `rooms.rs`, `timeline.rs`,
-  `crypto.rs`, `media.rs`, `convert.rs` (SDK → view models), `html.rs` (HTML → rich text),
-  `vm.rs` (plain `Arc`-shared view models), and `secrets.rs`.
+- **`crates/ferrune-core`** — the engine. It depends on matrix-rust-sdk, Tokio, and
+  `ferrune-call`, never on Rune. It owns the `Client` on a private multi-thread Tokio runtime, so
+  network, crypto, and disk work never touches the UI thread. Modules: `lib.rs` (public
+  `Command`/`Event`, `Engine`, `Config`), `engine.rs` (actor loop, `Ctx`, abort-on-drop tasks),
+  `auth.rs`, `rooms.rs`, `timeline.rs`, `crypto.rs`, `media.rs`, `convert.rs` (SDK → view
+  models), `html.rs` (HTML → rich text), `vm.rs` (plain `Arc`-shared view models), `secrets.rs`,
+  `call.rs` (MatrixRTC signalling and media keys), `threads.rs`, `spaces.rs`, `members.rs`,
+  `room_admin.rs`, `directory.rs`, `settings.rs`, `devices.rs`, and `notifications.rs`.
+- **`crates/ferrune-call`** — call media: a LiveKit room with per-participant end-to-end
+  encryption, platform audio devices, camera capture, and screen capture on Linux, macOS, and
+  Windows. It depends on neither Rune nor matrix-rust-sdk; `ferrune-core` owns who is in a call
+  and the media keys.
 - **`crates/ferrune`** — the Rune application. `app.rs` holds the UI state and applies engine
   events; `theme.rs` carries the Compound tokens and type scale; `icons.rs` the Compound icons;
-  `ui/` the shell, room list, room view, message rows, dialogs, login, menus, and widgets. The
-  engine's sink forwards events through `AppHandle::update`, keeping state mutation on the UI
-  thread.
+  `ui/` the shell, room list, room view, message rows, call view, thread and room-info panels,
+  settings, dialogs, login, and widgets. The engine's sink forwards events through
+  `AppHandle::update`, keeping state mutation on the UI thread.
 
 The UI talks to the engine only through `ferrune_core::Command` and receives only
 `ferrune_core::Event` carrying plain view models from `ferrune_core::vm`. `ferrune-core` must not
@@ -133,10 +148,13 @@ Logging goes to the platform's log directory (see below); set `RUST_LOG` to filt
 
 ## Testing
 
-Unit tests cover the pure conversion code (HTML → rich text, SDK → view models):
+Unit tests cover pure conversion and helper code. Integration tests under
+`crates/ferrune-core/tests/` exercise the engine against a real homeserver and are ignored by
+default:
 
 ```sh
 cargo test --workspace
+cargo test -p ferrune-core --test live -- --ignored
 ```
 
 ### Headless UI scenes
