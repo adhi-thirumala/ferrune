@@ -102,6 +102,23 @@ pub const SCENES: &[Scene] = &[
             zoom: ImageZoom::new(),
         });
     }),
+    ("room-files-media", |s| files(s, ferrune_core::FileTab::Media, ferrune_core::FilesState::Loading)),
+    ("room-files", |s| files(s, ferrune_core::FileTab::Files, ferrune_core::FilesState::End)),
+    ("room-files-paused", |s| {
+        files(s, ferrune_core::FileTab::Files, ferrune_core::FilesState::Paused);
+        let found = session(s).features.history.files.clone().expect("the scene's files");
+        let found = ferrune_core::RoomFiles { files: Vector::new(), ..found };
+        crate::ui::history::preview(session(s), found, ferrune_core::FileTab::Files);
+    }),
+    ("export", |s| {
+        home(s);
+        crate::ui::history::open_export(s);
+    }),
+    ("export-progress", |s| export(s, ferrune_core::ExportState::Writing { done: 812, total: 1954 })),
+    ("export-done", |s| {
+        let path = "/home/alice/Documents/Design - Chat export 2026-03-14.html".into();
+        export(s, ferrune_core::ExportState::Done { path, messages: 1902, attachments: 0, skipped: 0 });
+    }),
     ("settings-account", |s| settings(s, Tab::Account)),
     ("settings-sessions", |s| settings(s, Tab::Sessions)),
     ("settings-notifications", |s| settings(s, Tab::Notifications)),
@@ -354,6 +371,59 @@ fn session(s: &mut State) -> &mut Session {
 fn right(s: &mut State, panel: Panel) {
     home(s);
     session(s).room.as_mut().expect("home opens a room").right.open = panel;
+}
+
+/// The files panel on `tab`, with pictures over three months and a few documents.
+fn files(s: &mut State, tab: ferrune_core::FileTab, state: ferrune_core::FilesState) {
+    use ferrune_core::{FileKind, SharedFile};
+    right(s, Panel::Files);
+    let day = 86_400_000;
+    let file = |id: String, kind: FileKind, name: &str, sender: &str, days_ago: i64, size: u64| {
+        Arc::new(SharedFile {
+            event: id.as_str().into(),
+            sender: format!("@{}:example.org", sender.to_lowercase()).into(),
+            sender_name: sender.into(),
+            ts: now() - days_ago * day,
+            kind,
+            media: Media {
+                name: name.into(),
+                source: MediaRef::preview(&format!("mxc://example.org/{id}")),
+                thumbnail: None,
+                mime: None,
+                size: Some(size),
+                width: None,
+                height: None,
+                duration_ms: (kind == FileKind::Video).then_some(83_000),
+                caption: None,
+            },
+        })
+    };
+    let media = (0..19).map(|i| {
+        let kind = if i % 5 == 3 { FileKind::Video } else { FileKind::Image };
+        file(format!("m{i}"), kind, "room-list.png", if i % 2 == 0 { "Bob" } else { "Carol" }, i * 4, 482_133)
+    });
+    let files = [
+        ("Release checklist.pdf", FileKind::File, "Dave", 1, 1_482_133),
+        ("standup-recording.ogg", FileKind::Audio, "Carol", 3, 5_120_000),
+        ("A very long file name that does not fit into the panel.tar.gz", FileKind::File, "Bob", 30, 73_400_320),
+        ("tokens.json", FileKind::File, "Alice", 64, 912),
+    ];
+    let files = files.into_iter().enumerate().map(|(i, (name, kind, sender, ago, size))| file(format!("f{i}"), kind, name, sender, ago, size));
+    let found = ferrune_core::RoomFiles {
+        room: "!design:example.org".into(),
+        media: media.collect(),
+        files: files.collect(),
+        state,
+        searched_to: Some(now() - 80 * day),
+    };
+    crate::ui::history::preview(session(s), found, tab);
+}
+
+/// The export dialog in `state`.
+fn export(s: &mut State, state: ferrune_core::ExportState) {
+    home(s);
+    crate::ui::history::open_export(s);
+    session(s).features.history.export.as_mut().expect("just opened").state = Some(state);
 }
 
 fn members() -> Arc<[RoomMember]> {

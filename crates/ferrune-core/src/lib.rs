@@ -53,7 +53,10 @@ pub use devices::Device;
 pub use directory::{NewRoom, PublicRoom};
 pub use drafts::{DraftRequest, DraftUpdate};
 pub use eyeball_im::VectorDiff;
-pub use history::{HistoryRequest, HistoryUpdate};
+pub use history::{
+    ExportFormat, ExportOptions, ExportRange, ExportState, FileKind, FileTab, FilesState, HistoryRequest, HistoryUpdate,
+    RoomFiles, SharedFile, export_name, file_size,
+};
 pub use knocks::{KnockRequest, KnockUpdate};
 pub use location::{LocationRequest, LocationUpdate};
 pub use message_actions::{ActionRequest, ActionUpdate};

@@ -48,3 +48,13 @@ pub fn divider(ms: i64) -> String {
         _ => at.strftime("%A, %-d %B %Y").to_string(),
     }
 }
+
+/// A day in full: "3 March 2025".
+pub fn day(ms: i64) -> String {
+    zoned(ms).map(|at| at.strftime("%-d %B %Y").to_string()).unwrap_or_default()
+}
+
+/// Month headings: "March 2025".
+pub fn month(ms: i64) -> String {
+    zoned(ms).map(|at| at.strftime("%B %Y").to_string()).unwrap_or_default()
+}

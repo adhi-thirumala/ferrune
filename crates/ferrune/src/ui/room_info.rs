@@ -99,6 +99,7 @@ pub fn show(s: &mut State, panel: Panel) {
             right.pinned_requested = true;
             commands.push(Command::LoadPinned);
         }
+        Panel::Files => commands.push(Command::History(ferrune_core::HistoryRequest::OpenFiles(room.id.clone()))),
         Panel::User(user) => {
             right.user = None;
             commands.push(Command::LoadUser(user.clone()));
@@ -248,6 +249,8 @@ fn info(s: &State, t: &Theme, details: &RoomDetails) -> El {
             entry(t, "room-info-pinned", &icons::PIN, "Pinned messages", Some(details.pinned.len().to_string()), false)
                 .on_press(|s: &mut State| show(s, Panel::Pinned)),
         )
+        .child(entry(t, "room-info-files", &icons::FILES, "Files", None, false).on_press(|s: &mut State| show(s, Panel::Files)))
+        .child(entry(t, "room-info-export", &icons::EXPORT_ARCHIVE, "Export chat", None, false).on_press(super::history::open_export))
         .child(entry(t, "room-info-settings", &icons::SETTINGS, "Settings", None, false).on_press(|s: &mut State| show(s, Panel::Settings)))
         .child(entry(t, "room-info-copy-link", &icons::LINK, "Copy link", None, false).on_press({
             let link = match &details.alias {

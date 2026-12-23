@@ -196,6 +196,9 @@ pub struct Model {
     pub calls_ended: usize,
     pub rings: Vec<ferrune_core::IncomingCall>,
     pub screen_sources: Option<Vec<ferrune_core::ScreenSource>>,
+    // Room files and chat export
+    pub files: Option<ferrune_core::RoomFiles>,
+    pub exports: Vec<ferrune_core::ExportState>,
 }
 
 impl Model {
@@ -271,6 +274,8 @@ impl Model {
                 ferrune_core::SettingsUpdate::Done { op, result } => self.settings_done.push((op, result)),
                 _ => {}
             },
+            Event::History(ferrune_core::HistoryUpdate::Files(files)) => self.files = Some(files),
+            Event::History(ferrune_core::HistoryUpdate::Export(state)) => self.exports.push(state),
             #[allow(unreachable_patterns)]
             _ => {}
         }
