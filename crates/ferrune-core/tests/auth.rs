@@ -177,7 +177,7 @@ impl Homeserver {
     /// `flows` are the login types it offers.
     fn start(flows: Value) -> Self {
         let server = Self(RUNTIME.block_on(MockServer::start()));
-        server.reply("GET", "/_matrix/client/versions", 200, json!({ "versions": ["v1.1", "v1.11"] }));
+        server.reply("GET", "/_matrix/client/versions", 200, json!({ "versions": ["v1.1", "v1.11", "v1.15"] }));
         server.reply("GET", "/_matrix/client/v3/login", 200, json!({ "flows": flows }));
         server
     }
