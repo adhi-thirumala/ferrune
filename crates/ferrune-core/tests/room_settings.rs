@@ -114,7 +114,8 @@ fn access_history_and_addresses_of_a_room_that_is_not_open() {
     assert_eq!(loaded.access, Access::Invite);
     assert_eq!(loaded.listed, Some(false));
     assert!(loaded.supports_knock && loaded.supports_spaces && loaded.supports_knock_spaces);
-    assert!(loaded.spaces.iter().any(|s| s.id == space && s.parent), "the room's own space is offered: {:?}", loaded.spaces);
+    // The space may hear of its new room after the room itself is there.
+    config(&mut a, &room, "the room's own space among those offered", |c| c.spaces.iter().any(|s| s.id == space && s.parent));
 
     // Bob, a member of the space, gets in without an invite once its members may.
     let restricted = Access::Spaces { spaces: Box::new([space.clone()]), knock: false };

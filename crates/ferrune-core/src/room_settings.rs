@@ -12,6 +12,7 @@ mod upgrade;
 
 use std::{sync::Arc, time::Duration};
 
+use eyeball::Subscriber;
 use matrix_sdk::{
     Client, HttpError, Room, RoomState,
     ruma::{
@@ -19,8 +20,9 @@ use matrix_sdk::{
         api::{client::state::get_state_event_for_key, error::ErrorKind},
         events::StateEventType,
     },
-    sync::{RoomUpdate, State},
+    sync::{JoinedRoomUpdate, State},
 };
+use matrix_sdk_base::RoomInfo;
 use serde_json::{Map, Value};
 use tokio::sync::{Notify, broadcast::error::RecvError, mpsc};
 use tracing::warn;
@@ -45,6 +47,9 @@ use crate::{
 /// How long after a change to wait for others before reporting the settings again: one sync
 /// response touches a room several times.
 const SETTLE: Duration = Duration::from_millis(50);
+
+/// How long the sync may lag behind the server refusing someone it removed.
+const REMOVED: Duration = Duration::from_secs(2);
 
 /// What the UI asks for.
 #[derive(Debug)]
@@ -254,7 +259,10 @@ async fn watch(ctx: Arc<Ctx>, room: Room, refresh: Arc<Notify>) {
     // A room just created or joined has no settings to show before its state arrives.
     room.client().await_room_remote_echo(room.room_id()).await;
     let mut info = room.subscribe_info();
-    let mut updates = room.subscribe_to_updates();
+    let client = room.client();
+    // Every room's: the settings also offer the user's spaces.
+    let mut updates = client.subscribe_to_all_room_updates();
+    let is_space = |id: &OwnedRoomId| client.get_room(id).is_some_and(|room| room.is_space());
     let mut facts = ServerFacts::default();
     let mut last: Option<RoomConfig> = None;
     // Shows what this device knows first, then what only the server can tell.
@@ -265,7 +273,14 @@ async fn watch(ctx: Arc<Ctx>, room: Room, refresh: Arc<Notify>) {
             return emit(&ctx, RoomSettingsUpdate::Gone(id));
         }
         if stale {
-            facts.fetch(&ctx, &room).await;
+            let failed = facts.fetch(&room).await;
+            // The server refuses someone just removed from the room before the sync says so.
+            if !failed.is_empty() && left_within(&room, &mut info, REMOVED).await {
+                continue;
+            }
+            for (context, err) in failed {
+                ctx.error(context, err);
+            }
         }
         let config = RoomConfig::load(&room, &facts).await;
         if last.as_ref() != Some(&config) {
@@ -276,31 +291,48 @@ async fn watch(ctx: Arc<Ctx>, room: Room, refresh: Arc<Notify>) {
             stale = true;
             continue;
         }
-        stale = tokio::select! {
-            change = info.next() => match change {
-                Some(_) => false,
-                None => return,
-            },
-            update = updates.recv() => match update {
-                Ok(update) => changes_unsynced_state(&update),
-                Err(RecvError::Lagged(_)) => true,
-                Err(RecvError::Closed) => return,
-            },
-            () = refresh.notified() => true,
+        stale = loop {
+            tokio::select! {
+                change = info.next() => match change {
+                    Some(_) => break false,
+                    None => return,
+                },
+                update = updates.recv() => match update {
+                    Ok(updates) => match updates.joined.get(room.room_id()) {
+                        Some(update) => break changes_unsynced_state(update),
+                        None if updates.iter_all_room_ids().any(is_space) => break false,
+                        None => {}
+                    },
+                    Err(RecvError::Lagged(_)) => break true,
+                    Err(RecvError::Closed) => return,
+                },
+                () = refresh.notified() => break true,
+            }
         };
         tokio::time::sleep(SETTLE).await;
     }
 }
 
+/// Whether the user turns out to be out of `room` before `limit` passes.
+async fn left_within(room: &Room, info: &mut Subscriber<RoomInfo>, limit: Duration) -> bool {
+    let left = async {
+        while room.state() == RoomState::Joined {
+            if info.next().await.is_none() {
+                return;
+            }
+        }
+    };
+    tokio::time::timeout(limit, left).await.is_ok()
+}
+
 /// Whether `update` touches settings the server doesn't include in the synced room state, or
 /// that change with an event it does include.
-fn changes_unsynced_state(update: &RoomUpdate) -> bool {
-    let RoomUpdate::Joined { updates, .. } = update else { return false };
-    let (State::Before(state) | State::After(state)) = &updates.state;
+fn changes_unsynced_state(update: &JoinedRoomUpdate) -> bool {
+    let (State::Before(state) | State::After(state)) = &update.state;
     let kinds = state
         .iter()
         .map(|raw| raw.get_field::<StateEventType>("type"))
-        .chain(updates.timeline.events.iter().map(|event| event.raw().get_field::<StateEventType>("type")));
+        .chain(update.timeline.events.iter().map(|event| event.raw().get_field::<StateEventType>("type")));
     kinds
         .filter_map(|kind| kind.ok().flatten())
         .any(|kind| matches!(kind, StateEventType::RoomGuestAccess | StateEventType::RoomCanonicalAlias))

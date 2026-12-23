@@ -28,7 +28,6 @@ use tracing::warn;
 use super::{predecessor, server_state};
 use crate::{
     convert::notify_mode,
-    engine::Ctx,
     vm::{MediaRef, NotifyMode, RoomLink},
 };
 
@@ -407,8 +406,10 @@ pub(super) struct ServerFacts {
 }
 
 impl ServerFacts {
-    /// Asks the server again. What it doesn't answer keeps its last value.
-    pub async fn fetch(&mut self, ctx: &Ctx, room: &Room) {
+    /// Asks the server again. What it doesn't answer keeps its last value; returns what failed
+    /// and why.
+    pub async fn fetch(&mut self, room: &Room) -> Vec<(&'static str, String)> {
+        let mut failed = Vec::new();
         let client = room.client();
         let capabilities = client.homeserver_capabilities();
         let privacy = room.privacy_settings();
@@ -426,18 +427,18 @@ impl ServerFacts {
                 addresses.sort_unstable();
                 self.addresses = Some(addresses);
             }
-            Err(err) => ctx.error("Couldn't load the room's addresses", err),
+            Err(err) => failed.push(("Couldn't load the room's addresses", err.to_string())),
         }
         match listed {
             Ok(visibility) => self.listed = Some(visibility == Visibility::Public),
-            Err(err) => ctx.error("Couldn't load whether the room is in the directory", err),
+            Err(err) => failed.push(("Couldn't load whether the room is in the directory", err.to_string())),
         }
         match guests {
             Ok(content) => {
                 let allowed = content.and_then(|c| c.get("guest_access").and_then(Value::as_str).map(|v| v == "can_join"));
                 self.guests = Some(allowed.unwrap_or(false));
             }
-            Err(err) => ctx.error("Couldn't load guest access", err),
+            Err(err) => failed.push(("Couldn't load guest access", err)),
         }
         match versions {
             Ok(versions) => {
@@ -462,8 +463,9 @@ impl ServerFacts {
             Err(err) => warn!("couldn't load the server's room versions: {err}"),
         }
         if let Err(err) = members {
-            ctx.error("Couldn't load the room's members", err);
+            failed.push(("Couldn't load the room's members", err.to_string()));
         }
+        failed
     }
 }
 
