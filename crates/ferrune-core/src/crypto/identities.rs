@@ -16,6 +16,7 @@ use super::CryptoUpdate;
 use crate::{
     Event,
     engine::{Ctx, Task},
+    room_admin,
 };
 
 /// A room member whose identity isn't the one we knew.
@@ -28,7 +29,7 @@ pub struct IdentityChange {
 }
 
 /// Reports the unacknowledged identity changes of an encrypted room's members, now and whenever
-/// they change.
+/// they change, along with the changed member's info: it says whether we verified them.
 pub(crate) fn watch(ctx: Arc<Ctx>, room: Room) -> Task {
     ctx.tasks().task(async move {
         // Identities mean nothing in an unencrypted room, but it may become encrypted.
@@ -46,6 +47,7 @@ pub(crate) fn watch(ctx: Arc<Ctx>, room: Room) -> Task {
         let mut changed: BTreeMap<OwnedUserId, IdentityChange> = BTreeMap::new();
         while let Some(updates) = changes.next().await {
             for update in updates {
+                room_admin::user_info(&ctx, &room, update.user_id.clone()).await;
                 let was_verified = match update.changed_to {
                     IdentityState::Verified | IdentityState::Pinned => {
                         changed.remove(&update.user_id);

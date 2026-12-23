@@ -6,6 +6,7 @@
 //! on either side, moves the [`State`] on and drops what the others were doing.
 
 use std::{
+    collections::BTreeMap,
     path::PathBuf,
     sync::{Arc, Mutex},
 };
@@ -22,12 +23,16 @@ use matrix_sdk::{
         Verification as Method, VerificationRequest, VerificationRequestState,
     },
     ruma::{
-        DeviceId, UserId,
+        DeviceId, TransactionId, UserId,
+        api::client::to_device::send_event_to_device,
         events::{
+            AnyToDeviceEventContent,
+            dummy::ToDeviceDummyEventContent,
             key::verification::{VerificationMethod, cancel::CancelCode, request::ToDeviceKeyVerificationRequestEvent},
             room::message::{MessageType, OriginalSyncRoomMessageEvent},
         },
         profile::DisplayName,
+        serde::Raw,
     },
 };
 use tokio::sync::mpsc;
@@ -144,7 +149,7 @@ impl Verifier {
                 }
             };
             match requested {
-                Ok(request) => Flow::new(ctx, peer, request).run(answers).await,
+                Ok(request) => Flow::new(ctx, client.clone(), peer, request).run(answers).await,
                 Err(err) => {
                     ctx.emit(Event::Verification(None));
                     ctx.error(failed, err);
@@ -247,7 +252,7 @@ async fn incoming(ctx: Arc<Ctx>, slot: &Slot, client: Client, sender: &UserId, f
     };
     ctx.tasks().spawn(async move {
         let peer = peer(&client, request.other_user_id(), Some(&request)).await;
-        Flow::new(ctx, peer, request).run(answers).await;
+        Flow::new(ctx, client, peer, request).run(answers).await;
     });
 }
 
@@ -300,6 +305,7 @@ type Step = Result<Option<End>, Error>;
 
 struct Flow {
     ctx: Arc<Ctx>,
+    client: Client,
     peer: VerificationPeer,
     request: VerificationRequest,
     state: State,
@@ -310,9 +316,30 @@ struct Flow {
 }
 
 impl Flow {
-    fn new(ctx: Arc<Ctx>, peer: VerificationPeer, request: VerificationRequest) -> Self {
+    fn new(ctx: Arc<Ctx>, client: Client, peer: VerificationPeer, request: VerificationRequest) -> Self {
         let progress = stream::pending().boxed();
-        Self { ctx, peer, request, state: State::Requested, progress, scans: mpsc::unbounded_channel() }
+        Self { ctx, client, peer, request, state: State::Requested, progress, scans: mpsc::unbounded_channel() }
+    }
+
+    /// Gets the SDK to send its replies to what the other side just did. It queues them while it
+    /// handles a sync response and sends them around encryption syncs. Verifications with other
+    /// users arrive in a room, over the room list's connection, while the encryption sync may
+    /// wait for another half a minute; an empty message to ourselves ends that wait.
+    fn flush(&self) {
+        if self.request.room_id().is_none() {
+            return;
+        }
+        let client = self.client.clone();
+        self.ctx.tasks().spawn(async move {
+            let (Some(user), Some(device)) = (client.user_id(), client.device_id()) else { return };
+            let content = AnyToDeviceEventContent::Dummy(ToDeviceDummyEventContent::new());
+            let content = Raw::new(&content).expect("an empty event serializes").cast_unchecked();
+            let to = BTreeMap::from([(user.to_owned(), BTreeMap::from([(device.to_owned().into(), content)]))]);
+            let request = send_event_to_device::v3::Request::new_raw("m.dummy".into(), TransactionId::new(), to);
+            if let Err(err) = client.send(request).await {
+                warn!("the verification may take a while: {err}");
+            }
+        });
     }
 
     fn show(&self, stage: Stage) {
@@ -335,7 +362,10 @@ impl Flow {
             }
             step = tokio::select! {
                 Some(state) = changes.next() => self.requested(state).await,
-                Some(progress) = self.progress.next() => self.progressed(progress).await,
+                Some(progress) = self.progress.next() => {
+                    self.flush();
+                    self.progressed(progress).await
+                }
                 Some(scan) = self.scans.1.recv() => self.scanned(scan).await,
                 answer = answers.recv() => self.answered(answer.unwrap_or(Answer::Cancel)).await,
             };
