@@ -210,8 +210,9 @@ impl ItemKey {
 #[derive(Clone, Debug)]
 pub enum TimelineRow {
     DateDivider { ts: i64 },
-    /// Before the first message by someone else that isn't marked as fully read. It moves as
-    /// soon as messages are marked, so it says where unread messages began only until then.
+    /// The SDK's own read marker, not to be drawn: it moves as soon as messages are marked, and
+    /// lands too late where messages were missing and get filled in. The unread messages begin
+    /// after the event [`Event::ReadMarker`](crate::Event::ReadMarker) names.
     ReadMarker,
     Start,
     Event(Box<EventRow>),

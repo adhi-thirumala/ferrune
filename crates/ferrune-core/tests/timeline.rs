@@ -14,7 +14,7 @@ mod support;
 use std::{sync::Arc, time::Duration};
 
 use ferrune_core::{
-    Command, Jump, Landing, NewRoom,
+    Command, Jump, Landing, NewRoom, SyncStatus,
     vm::{EventRow, Pagination, TimelineRow},
 };
 use matrix_sdk::ruma::RoomId;
@@ -74,10 +74,22 @@ fn contiguous(model: &Model, room: &str) -> (usize, usize) {
 /// Shows history around `event` and waits for it.
 fn jump(device: &mut Device, room: &Arc<str>, event: &Arc<str>) {
     device.send(Command::JumpTo { room: room.clone(), event: event.clone() });
+    let jumps = device.model.jumps.len();
     device.wait("history around the event", |m| {
+        assert_eq!(m.jumps.get(jumps), None, "the event isn't in the live timeline");
         let landed = matches!(&m.shown.landing, Some(Landing::Event { event: at, highlight: true }) if at == event);
         (!m.shown.live && landed && m.by_event_id(room, event).is_some()).then_some(())
     });
+}
+
+/// Runs `f` while `device` is offline. Back online it learns of the newest messages only, and
+/// has to load what it missed before them.
+fn offline<T>(device: &mut Device, f: impl FnOnce() -> T) -> T {
+    device.restart();
+    let out = f();
+    device.send(Command::Restore);
+    device.wait("sync after being offline", |m| (m.sync == Some(SyncStatus::Running)).then_some(()));
+    out
 }
 
 fn back_to_live(device: &mut Device) {
@@ -85,20 +97,17 @@ fn back_to_live(device: &mut Device) {
     device.wait("live timeline", |m| m.shown.live.then_some(()));
 }
 
-/// The message right after the read marker's row.
-fn after_marker(model: &Model, room: &str) -> Option<EventRow> {
-    let mut rows = model.rows(room).skip_while(|row| !matches!(row, TimelineRow::ReadMarker)).skip(1);
-    match rows.next()? {
-        TimelineRow::Event(event) => Some((**event).clone()),
-        row => panic!("the read marker is followed by {row:?}"),
-    }
+/// The first unread message: the one by someone else after the event marked as fully read.
+fn first_unread(model: &Model, room: &str) -> Option<EventRow> {
+    let marker = model.shown.read_marker.as_ref()?;
+    model.events(room).skip_while(|e| e.event_id.as_ref() != Some(marker)).skip(1).find(|e| !e.own).cloned()
 }
 
 #[test]
 #[ignore = "needs local homeserver"]
 fn jump_into_history_and_back() {
     let (mut a, mut b, alice, room) = room_of_two(true);
-    let ids = say_all(&mut a, &room, "message", 0..120);
+    let ids = offline(&mut b, || say_all(&mut a, &room, "message", 0..120));
     b.wait("the last message in the list", |m| {
         m.summary(&room).filter(|r| r.latest.as_ref().is_some_and(|l| &*l.text == "message 119")).map(drop)
     });
@@ -164,8 +173,7 @@ fn jump_into_history_and_back() {
     b.wait("failure", |m| matches!(m.jumps.last(), Some(Jump::Failed(_))).then_some(()));
     assert_eq!(b.model.shown.generation, shown);
 
-    // An edit leads to its message, here one the live timeline has. Bob's other rooms or none
-    // open make no difference: the jump opens the room.
+    // An edit leads to its message. With no room open, the jump opens it.
     let edit = alice.with_client(async |client| {
         client.sync_once(Default::default()).await.expect("helper sync");
         let content = serde_json::json!({
@@ -180,9 +188,12 @@ fn jump_into_history_and_back() {
     b.wait("closed", |m| m.room.is_none().then_some(()));
     let jumps = b.model.jumps.len();
     b.send(Command::JumpTo { room: room.clone(), event: edit.as_str().into() });
-    let landed = b.wait("the edited message", |m| m.jumps.get(jumps).cloned());
-    assert_eq!(landed, Jump::Here(Landing::Event { event: ids[119].clone(), highlight: true }));
-    assert!(b.model.shown.live && b.model.by_event_id(&room, &ids[119]).is_some());
+    // Whether the live timeline still has it depends on how the edit synced.
+    let message = Landing::Event { event: ids[119].clone(), highlight: true };
+    b.wait("the edited message", |m| {
+        let landed = m.jumps.get(jumps) == Some(&Jump::Here(message.clone())) || m.shown.landing.as_ref() == Some(&message);
+        (landed && m.by_event_id(&room, &ids[119]).is_some()).then_some(())
+    });
 }
 
 #[test]
@@ -194,40 +205,42 @@ fn read_marker_shows_where_unread_messages_begin() {
     b.wait("message 2", |m| m.by_event_id(&room, &ids[2]).map(drop));
     b.send(Command::MarkFullyRead);
     b.wait("read marker", |m| (m.shown.read_marker.as_ref() == Some(&ids[2])).then_some(()));
-    assert!(after_marker(&b.model, &room).is_none(), "nothing is unread");
+    assert!(first_unread(&b.model, &room).is_none(), "nothing is unread");
     b.send(Command::CloseRoom);
 
     // Three messages arrive while the room is closed: it opens with the marker before them.
-    let unread = say_all(&mut a, &room, "message", 3..6);
-    b.wait("unread messages", |m| m.summary(&room).filter(|r| r.unread_messages == 3).map(drop));
+    let unread = offline(&mut b, || say_all(&mut a, &room, "message", 3..6));
+    b.wait("unread messages", |m| m.summary(&room).filter(|r| r.latest.as_ref().is_some_and(|l| &*l.text == "message 5")).map(drop));
     b.send(Command::OpenRoom(room.clone()));
     b.wait("unread messages in the room", |m| m.by_event_id(&room, &unread[2]).map(drop));
-    let first = b.wait("the read marker's row", |m| after_marker(m, &room));
-    assert_eq!(first.event_id.as_ref(), Some(&unread[0]));
+    // The sync brought only the newest of them; the UI too loads more of so few rows.
+    b.send(Command::Paginate);
+    b.wait("the last read message", |m| m.by_event_id(&room, &ids[2]).map(drop));
+    b.wait("the first unread message", |m| first_unread(m, &room).filter(|e| e.event_id.as_ref() == Some(&unread[0])).map(drop));
     b.wait("unread count of the open room", |m| m.room.as_ref().filter(|d| d.unread_messages == 3).map(drop));
 
     // A read receipt clears the count but leaves the marker; marking as fully read moves it.
     b.send(Command::MarkRead);
     b.wait("nothing unread", |m| m.room.as_ref().filter(|d| d.unread_messages == 0).map(drop));
     b.settle(Duration::from_millis(500));
-    assert_eq!(after_marker(&b.model, &room).and_then(|e| e.event_id), Some(unread[0].clone()));
+    assert_eq!(first_unread(&b.model, &room).and_then(|e| e.event_id), Some(unread[0].clone()));
     b.send(Command::MarkFullyRead);
-    b.wait("moved marker", |m| (m.shown.read_marker.as_ref() == Some(&unread[2]) && after_marker(m, &room).is_none()).then_some(()));
+    b.wait("moved marker", |m| (m.shown.read_marker.as_ref() == Some(&unread[2]) && first_unread(m, &room).is_none()).then_some(()));
     a.wait("Bob's receipt", |m| m.by_event_id(&room, &unread[2]).filter(|e| !e.receipts.is_empty()).map(drop));
     b.send(Command::CloseRoom);
 
     // So many that the marker isn't loaded: the way to it leads through history.
-    let many = say_all(&mut a, &room, "message", 6..100);
+    let many = offline(&mut b, || say_all(&mut a, &room, "message", 6..100));
     b.wait("many unread messages", |m| {
         m.summary(&room).filter(|r| r.latest.as_ref().is_some_and(|l| &*l.text == "message 99")).map(drop)
     });
     b.send(Command::OpenRoom(room.clone()));
     b.wait("newest message", |m| m.by_event_id(&room, &many[93]).map(drop));
-    assert!(after_marker(&b.model, &room).is_none());
+    assert!(first_unread(&b.model, &room).is_none());
     assert_eq!(b.model.shown.read_marker.as_ref(), Some(&unread[2]));
     b.send(Command::JumpToUnread);
     b.wait("history", |m| (!m.shown.live && m.shown.landing == Some(Landing::FirstUnread)).then_some(()));
-    assert_eq!(after_marker(&b.model, &room).and_then(|e| e.event_id), Some(many[0].clone()));
+    assert_eq!(first_unread(&b.model, &room).and_then(|e| e.event_id), Some(many[0].clone()));
 }
 
 #[test]

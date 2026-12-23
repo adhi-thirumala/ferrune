@@ -157,6 +157,7 @@ impl SecretStore for MemorySecrets {
 
 /// The timeline in the open room's message list.
 #[derive(Default)]
+#[allow(dead_code)] // Only tests/timeline.rs looks at all of it.
 pub struct Shown {
     pub generation: u64,
     pub live: bool,

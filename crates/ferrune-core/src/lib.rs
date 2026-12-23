@@ -303,7 +303,8 @@ pub enum Event {
         rows: Vector<Arc<TimelineRow>>,
     },
     Timeline { room: Arc<str>, generation: u64, diffs: Vec<VectorDiff<Arc<TimelineRow>>> },
-    /// The last event marked as fully read, or the row it belongs to once that is loaded.
+    /// The last event marked as fully read, or the nearest one with a row at or before it once
+    /// that is loaded. The unread messages are those by other people after it.
     ReadMarker { room: Arc<str>, generation: u64, event: Option<Arc<str>> },
     Pagination { room: Arc<str>, generation: u64, state: Pagination },
     /// Newer messages in history; [`Pagination::ReachedStart`] once it is at the newest.

@@ -234,10 +234,13 @@ fn changed(s: &mut State, tx: &mut Tx) {
 fn locate_unread(view: &mut RoomView, focused: bool) {
     let following = focused && follows(view);
     let nav = &mut view.nav;
-    let marker = view.items.iter().rposition(|row| matches!(**row, TimelineRow::ReadMarker));
-    let first = marker.and_then(|at| view.items.iter().skip(at).find_map(|row| event(row)?.event_id.clone()));
-    // The marker row only moves once the server confirms: until then it still announces
-    // messages already marked.
+    let marker = nav.read_marker.as_ref().and_then(|marker| index_of(&view.items, marker));
+    let first = marker.and_then(|at| {
+        let unread = view.items.iter().skip(at + 1).filter_map(|row| event(row)).find(|event| !event.own);
+        unread.and_then(|event| event.event_id.clone())
+    });
+    // The marker only moves once the server confirms: until then messages already marked still
+    // follow it.
     let unmarked = |first: &str| {
         let marked = nav.marked.as_ref().and_then(|(event, _)| index_of(&view.items, event));
         marked.is_none_or(|marked| index_of(&view.items, first).is_some_and(|first| first > marked))
@@ -245,9 +248,8 @@ fn locate_unread(view: &mut RoomView, focused: bool) {
     let begin = match (&nav.unread, first) {
         (Unread::Unknown, Some(first)) => Some(first),
         (Unread::Unknown, None) => {
-            let read = nav.read_marker.as_ref().is_some_and(|marker| index_of(&view.items, marker).is_some());
-            // Or the marker is on a message this account can't see any more.
-            if read || (view.pagination == Pagination::ReachedStart && !view.items.is_empty()) {
+            // With the whole room loaded, the marker is on a message this account can't see.
+            if marker.is_some() || (view.pagination == Pagination::ReachedStart && !view.items.is_empty()) {
                 nav.unread = Unread::None;
             }
             None
@@ -552,9 +554,8 @@ pub mod scenes {
 
     pub const ROOM: &str = "!design:example.org";
 
-    /// Messages `range` of a conversation, `{prefix}{n}` their event IDs without the `$`, with
-    /// the read marker's row after message `read`.
-    pub fn rows(range: Range<usize>, read: Option<usize>) -> Vector<Arc<TimelineRow>> {
+    /// Messages `range` of a conversation, message `n` with the ID `$m{n}`.
+    pub fn rows(range: Range<usize>) -> Vector<Arc<TimelineRow>> {
         const LINES: [&str; 4] = [
             "Did anyone look at the contrast of the selected chip?",
             "Yes, it passes in light mode. Dark mode is a bit low.",
@@ -562,11 +563,10 @@ pub mod scenes {
             "Thanks! That one has bothered me for a while.",
         ];
         range
-            .flat_map(|n| {
+            .map(|n| {
                 let (user, name) = [("@bob:example.org", "Bob"), ("@carol:example.org", "Carol")][n / 2 % 2];
                 let row: EventRow = message(&format!("m{n}"), user, name, 200 - n as i64, LINES[n % LINES.len()]);
-                let marker = (read == Some(n)).then_some(TimelineRow::ReadMarker);
-                [Some(TimelineRow::Event(Box::new(row))), marker].into_iter().flatten().map(Arc::new)
+                Arc::new(TimelineRow::Event(Box::new(row)))
             })
             .collect()
     }
@@ -586,7 +586,7 @@ pub mod scenes {
     pub fn unread(s: &mut State, unread: usize) {
         home(s);
         let read = 99 - unread;
-        apply(s, opened(1, true, Landing::Latest, Some(read), rows(0..100, Some(read))), &mut Tx::default());
+        apply(s, opened(1, true, Landing::Latest, Some(read), rows(0..100)), &mut Tx::default());
     }
 
     /// History around message 40, which a link led to, with new messages waiting below.
@@ -594,7 +594,7 @@ pub mod scenes {
         home(s);
         details(s, 12, 1);
         let landing = Landing::Event { event: "$m40".into(), highlight: true };
-        apply(s, opened(1, false, landing, None, rows(36..60, None)), &mut Tx::default());
+        apply(s, opened(1, false, landing, None, rows(36..60)), &mut Tx::default());
     }
 }
 
@@ -633,8 +633,8 @@ mod tests {
         settle(rt);
     }
 
-    fn arrive(rt: &mut Runtime<State>, generation: u64, range: Range<usize>, read: Option<usize>) {
-        let diffs = vec![VectorDiff::Append { values: rows(range, read) }];
+    fn arrive(rt: &mut Runtime<State>, generation: u64, range: Range<usize>) {
+        let diffs = vec![VectorDiff::Append { values: rows(range) }];
         report(rt, Event::Timeline { room: ROOM.into(), generation, diffs });
     }
 
@@ -678,32 +678,41 @@ mod tests {
         assert!(!shows(&rt, "unread-bar"), "the first unread message is on screen");
         assert_eq!(view(&rt).nav.marked, Some(("$m99".into(), true)), "all of them have been seen");
 
-        // The server confirms: the marker's row goes from behind m93, and new messages follow.
-        report(&mut rt, Event::Timeline { room: ROOM.into(), generation: 1, diffs: vec![VectorDiff::Remove { index: 94 }] });
-        arrive(&mut rt, 1, 100..102, None);
+        // The server confirms, and new messages follow.
+        report(&mut rt, Event::ReadMarker { room: ROOM.into(), generation: 1, event: Some("$m99".into()) });
+        arrive(&mut rt, 1, 100..102);
         assert_eq!(divider(&rt).as_deref(), Some("m94"));
         assert!(span(&rt, "m101").is_some(), "the list follows the newest message");
     }
 
     #[test]
-    fn messages_read_as_they_arrive_get_no_divider() {
-        let mut rt = room(|s| apply(s, opened(1, true, Landing::Latest, Some(99), rows(0..100, None)), &mut Tx::default()));
+    fn divider_goes_before_unread_messages_loaded_later() {
+        // Only the newest of the unread messages came with the sync; the rest gets loaded.
+        let mut rt = room(|s| apply(s, opened(1, true, Landing::Latest, Some(10), rows(16..17)), &mut Tx::default()));
         assert_eq!(divider(&rt), None);
-        // The marker's row comes with them, until the server has heard they are read.
-        let marker = VectorDiff::PushBack { value: Arc::new(TimelineRow::ReadMarker) };
-        let diffs = vec![marker, VectorDiff::Append { values: rows(100..101, None) }];
-        report(&mut rt, Event::Timeline { room: ROOM.into(), generation: 1, diffs });
+        let mut values = rows(0..16);
+        // The SDK's marker row ends up here when the gap before m16 is filled in.
+        values.push_back(Arc::new(TimelineRow::ReadMarker));
+        values.append(rows(16..17));
+        report(&mut rt, Event::Timeline { room: ROOM.into(), generation: 1, diffs: vec![VectorDiff::Reset { values }] });
+        assert_eq!(divider(&rt).as_deref(), Some("m11"));
+    }
+
+    #[test]
+    fn messages_read_as_they_arrive_get_no_divider() {
+        let mut rt = room(|s| apply(s, opened(1, true, Landing::Latest, Some(99), rows(0..100)), &mut Tx::default()));
+        assert_eq!(divider(&rt), None);
+        // The marker stays before them until the server has heard they are read.
+        arrive(&mut rt, 1, 100..101);
         assert_eq!(divider(&rt), None);
         assert_eq!(view(&rt).nav.marked, Some(("$m100".into(), true)));
     }
 
     #[test]
     fn messages_arriving_while_away_get_a_divider() {
-        let mut rt = room(|s| apply(s, opened(1, true, Landing::Latest, Some(99), rows(0..100, None)), &mut Tx::default()));
+        let mut rt = room(|s| apply(s, opened(1, true, Landing::Latest, Some(99), rows(0..100)), &mut Tx::default()));
         rt.update(|s, tx| crate::desktop::on_focus(s, false, tx));
-        let marker = VectorDiff::PushBack { value: Arc::new(TimelineRow::ReadMarker) };
-        let diffs = vec![marker, VectorDiff::Append { values: rows(100..102, None) }];
-        report(&mut rt, Event::Timeline { room: ROOM.into(), generation: 1, diffs });
+        arrive(&mut rt, 1, 100..102);
         assert_eq!(divider(&rt).as_deref(), Some("m100"));
         assert_eq!(view(&rt).nav.marked, Some(("$m99".into(), true)), "nobody has read them");
         rt.update(|s, tx| crate::desktop::on_focus(s, true, tx));
@@ -728,11 +737,11 @@ mod tests {
     #[test]
     fn unread_pill_reaches_messages_that_are_not_loaded() {
         // Read up to message 10, which the live timeline doesn't reach back to.
-        let mut rt = room(|s| apply(s, opened(1, true, Landing::Latest, Some(10), rows(50..100, None)), &mut Tx::default()));
+        let mut rt = room(|s| apply(s, opened(1, true, Landing::Latest, Some(10), rows(50..100)), &mut Tx::default()));
         assert_eq!(divider(&rt), None);
         press(&mut rt, "jump-to-unread");
         assert!(shows(&rt, "jump-loading"));
-        report(&mut rt, opened(2, false, Landing::FirstUnread, Some(10), rows(0..40, Some(10))));
+        report(&mut rt, opened(2, false, Landing::FirstUnread, Some(10), rows(0..40)));
         assert_eq!(divider(&rt).as_deref(), Some("m11"));
         assert!(span(&rt, "m11").is_some());
         assert!(!shows(&rt, "jump-loading"));
@@ -766,12 +775,12 @@ mod tests {
         settle(&mut rt);
         assert!(shows(&rt, "jump-loading"));
         let landing = Landing::Event { event: "$m240".into(), highlight: true };
-        report(&mut rt, opened(2, false, landing, None, rows(220..260, None)));
+        report(&mut rt, opened(2, false, landing, None, rows(220..260)));
         assert!(centred(&rt, "m240"));
         assert!(shows(&rt, "jump-to-latest"));
 
-        arrive(&mut rt, 1, 100..103, None);
-        report(&mut rt, opened(1, true, Landing::Latest, None, rows(0..5, None)));
+        arrive(&mut rt, 1, 100..103);
+        report(&mut rt, opened(1, true, Landing::Latest, None, rows(0..5)));
         let ids = view(&rt).items.iter().filter_map(|row| event(row)).map(|e| e.id.to_string());
         assert!(ids.eq((220..260).map(|n| format!("m{n}"))), "only the rows of the jump's timeline");
         assert!(centred(&rt, "m240"));
@@ -781,10 +790,10 @@ mod tests {
     fn newer_messages_load_below_without_moving_the_reader() {
         let landing = Landing::Event { event: "$m40".into(), highlight: true };
         let mut rt = room(|_| {});
-        report(&mut rt, opened(1, false, landing, None, rows(20..60, None)));
+        report(&mut rt, opened(1, false, landing, None, rows(20..60)));
         assert!(centred(&rt, "m40"));
         let before = span(&rt, "m40").expect("the event is on screen");
-        arrive(&mut rt, 1, 60..100, None);
+        arrive(&mut rt, 1, 60..100);
         let after = span(&rt, "m40").expect("the event is still on screen");
         assert!((before.0 - after.0).abs() < 1.0, "{before:?} became {after:?}");
         let marked = view(&rt).nav.marked.as_ref().map(|(event, _)| &**event);
@@ -797,11 +806,11 @@ mod tests {
         rt.update(|s, _| scenes::history(s));
         settle(&mut rt);
         assert!(shows(&rt, "jump-to-latest"));
-        report(&mut rt, opened(2, true, Landing::Latest, Some(102), rows(0..103, None)));
+        report(&mut rt, opened(2, true, Landing::Latest, Some(102), rows(0..103)));
         assert!(span(&rt, "m102").is_some());
         assert!(!shows(&rt, "jump-to-latest"));
         assert_eq!(view(&rt).nav.marked, Some(("$m102".into(), true)));
-        arrive(&mut rt, 2, 103..104, None);
+        arrive(&mut rt, 2, 103..104);
         assert!(span(&rt, "m103").is_some(), "it follows the newest message again");
     }
 
@@ -821,7 +830,7 @@ mod tests {
         rt.update(|s, tx| to_event(s, ROOM.into(), "$m210".into(), tx));
         let jump = Jump::Thread { root: "$m50".into(), event: "$m210".into() };
         report(&mut rt, Event::Jumped { room: ROOM.into(), jump });
-        let reset = VectorDiff::Reset { values: rows(200..220, None) };
+        let reset = VectorDiff::Reset { values: rows(200..220) };
         report(&mut rt, Event::ThreadTimeline { root: "$m50".into(), diffs: vec![reset] });
         let thread = view(&rt).right.thread.as_deref().expect("the thread is open");
         assert_eq!(&*thread.id, "$m50");
