@@ -252,7 +252,7 @@ pub enum Content {
     File(Media),
     Sticker(Media),
     Location { body: Arc<str> },
-    Poll { question: Arc<str>, answers: Box<[Arc<str>]> },
+    Poll(Poll),
     Redacted,
     Undecryptable { reason: &'static str },
     State(Arc<str>),
@@ -272,12 +272,41 @@ impl Content {
             Content::File(m) => caption_or(m, "File"),
             Content::Sticker(m) => caption_or(m, "Sticker"),
             Content::Location { .. } => "Shared location".into(),
-            Content::Poll { question, .. } => format!("Poll: {question}").into(),
+            Content::Poll(poll) => format!("Poll: {}", poll.question).into(),
             Content::Redacted => "Message deleted".into(),
             Content::Undecryptable { .. } => "Unable to decrypt message".into(),
             Content::State(text) | Content::Call(text) | Content::Unsupported(text) => text.clone(),
         }
     }
+}
+
+/// A poll on the timeline, as the card renders it.
+#[derive(Clone, Debug)]
+pub struct Poll {
+    pub question: Arc<str>,
+    pub answers: Box<[PollAnswer]>,
+    /// Selections cast across every answer.
+    pub total_votes: u32,
+    /// Voters see the results before the poll ends.
+    pub disclosed: bool,
+    pub max_selections: u32,
+    pub ended: bool,
+    /// This user may end the poll: it is their own, or they can redact others' events.
+    pub can_end: bool,
+    /// This user may edit the poll: it is their own, still open and nobody has voted.
+    pub can_edit: bool,
+}
+
+/// One answer of a poll, with its current standing.
+#[derive(Clone, Debug)]
+pub struct PollAnswer {
+    /// Identifies the answer in responses; stable across edits.
+    pub id: Arc<str>,
+    pub text: Arc<str>,
+    pub votes: u32,
+    pub mine: bool,
+    /// Among the most-voted answers once the poll has ended.
+    pub winner: bool,
 }
 
 fn caption_or(media: &Media, fallback: &str) -> Arc<str> {

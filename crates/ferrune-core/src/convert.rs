@@ -9,6 +9,7 @@ use matrix_sdk::{
         UInt, UserId,
         events::{
             MessageLikeEventType, StateEventType,
+            poll::start::PollKind,
             room::message::{FormattedBody, MessageFormat, MessageType},
         },
     },
@@ -135,16 +136,18 @@ pub(crate) fn profile_avatar(profile: &TimelineDetails<Profile>) -> Option<Media
     }
 }
 
-pub(crate) fn timeline_row(item: &TimelineItem, own: &UserId) -> TimelineRow {
+pub(crate) fn timeline_row(item: &TimelineItem, own: &UserId, can_redact_others: bool) -> TimelineRow {
     match item.kind() {
         TimelineItemKind::Virtual(VirtualTimelineItem::DateDivider(ts)) => TimelineRow::DateDivider { ts: ts.0.into() },
         TimelineItemKind::Virtual(VirtualTimelineItem::ReadMarker) => TimelineRow::ReadMarker,
         TimelineItemKind::Virtual(VirtualTimelineItem::TimelineStart) => TimelineRow::Start,
-        TimelineItemKind::Event(event) => TimelineRow::Event(Box::new(event_row(&item.unique_id().0, event, own))),
+        TimelineItemKind::Event(event) => {
+            TimelineRow::Event(Box::new(event_row(&item.unique_id().0, event, own, can_redact_others)))
+        }
     }
 }
 
-fn event_row(id: &str, event: &EventTimelineItem, own: &UserId) -> EventRow {
+fn event_row(id: &str, event: &EventTimelineItem, own: &UserId, can_redact_others: bool) -> EventRow {
     let sender = event.sender();
     let profile = event.sender_profile();
     let content = event.content();
@@ -177,7 +180,7 @@ fn event_row(id: &str, event: &EventTimelineItem, own: &UserId) -> EventRow {
             senders: senders.keys().map(|s| Arc::from(s.as_str())).collect(),
         })
         .collect();
-    let converted = convert_content(content, sender, profile);
+    let converted = convert_content_with(content, sender, profile, Some(own), can_redact_others, event.is_editable());
     EventRow {
         id: Arc::from(id),
         item: ItemKey(event.identifier()),
@@ -187,7 +190,7 @@ fn event_row(id: &str, event: &EventTimelineItem, own: &UserId) -> EventRow {
         sender_avatar: profile_avatar(profile),
         own: event.is_own(),
         ts: event.timestamp().0.into(),
-        edited: content.as_message().is_some_and(|m| m.is_edited()),
+        edited: content.as_message().is_some_and(|m| m.is_edited()) || content.as_poll().is_some_and(|p| p.is_edit()),
         reply,
         thread,
         reactions,
@@ -236,6 +239,19 @@ fn shield(state: TimelineEventShieldState) -> Shield {
 }
 
 pub(crate) fn convert_content(content: &TimelineItemContent, sender: &UserId, profile: &TimelineDetails<Profile>) -> Content {
+    convert_content_with(content, sender, profile, None, false, false)
+}
+
+/// Converts an item for a timeline row, where the viewer's own ID, moderation rights and edit
+/// permission shape what a poll offers them.
+fn convert_content_with(
+    content: &TimelineItemContent,
+    sender: &UserId,
+    profile: &TimelineDetails<Profile>,
+    own: Option<&UserId>,
+    can_redact_others: bool,
+    can_edit: bool,
+) -> Content {
     match content {
         TimelineItemContent::MsgLike(msglike) => match &msglike.kind {
             MsgLikeKind::Message(message) => message_content(message.msgtype()),
@@ -254,11 +270,7 @@ pub(crate) fn convert_content(content: &TimelineItemContent, sender: &UserId, pr
                 })
             }
             MsgLikeKind::Poll(poll) => {
-                let results = poll.results();
-                Content::Poll {
-                    question: results.question.into(),
-                    answers: results.answers.into_iter().map(|a| Arc::from(a.text)).collect(),
-                }
+                Content::Poll(poll_content(poll, sender, own, can_redact_others, can_edit))
             }
             MsgLikeKind::Redacted => Content::Redacted,
             MsgLikeKind::UnableToDecrypt(encrypted) => Content::Undecryptable { reason: utd_reason(encrypted) },
@@ -313,6 +325,48 @@ pub(crate) fn convert_content(content: &TimelineItemContent, sender: &UserId, pr
         TimelineItemContent::RtcNotification { .. } => {
             Content::Call(format!("{} started a call", profile_name(profile, sender)).into())
         }
+    }
+}
+
+fn poll_content(
+    poll: &matrix_sdk_ui::timeline::PollState,
+    sender: &UserId,
+    own: Option<&UserId>,
+    can_redact_others: bool,
+    can_edit: bool,
+) -> vm::Poll {
+    let results = poll.results();
+    let ended = results.end_time.is_some();
+    let votes_of = |id: &str| results.votes.get(id).map_or(0, Vec::len);
+    let max_votes = results.answers.iter().map(|answer| votes_of(&answer.id)).max().unwrap_or(0);
+    let total_votes: u32 = results.answers.iter().map(|answer| votes_of(&answer.id) as u32).sum();
+    let answers: Box<[vm::PollAnswer]> = results
+        .answers
+        .iter()
+        .map(|answer| {
+            let voters = results.votes.get(&answer.id).map_or(&[][..], Vec::as_slice);
+            let votes = voters.len() as u32;
+            vm::PollAnswer {
+                id: Arc::from(answer.id.as_str()),
+                text: Arc::from(answer.text.as_str()),
+                votes,
+                mine: own.is_some_and(|own| voters.iter().any(|voter| voter == own)),
+                winner: ended && votes > 0 && votes as usize == max_votes,
+            }
+        })
+        .collect();
+    let disclosed = matches!(results.kind, PollKind::Disclosed);
+    let max_selections = u32::try_from(results.max_selections).unwrap_or(u32::MAX);
+    let own_poll = own.is_some_and(|own| own == sender);
+    vm::Poll {
+        question: Arc::from(results.question),
+        answers,
+        total_votes,
+        disclosed,
+        max_selections,
+        ended,
+        can_end: !ended && (own_poll || can_redact_others),
+        can_edit,
     }
 }
 

@@ -435,13 +435,24 @@ fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, ev
         let edit = item.clone();
         let key = event.item.clone();
         let (body, view_id) = (event.content.summary(), view.id.clone());
-        bar = bar.child(action(t, &format!("{}-edit", event.id), &icons::EDIT, "Edit", move |s: &mut State, tx: &mut Tx| {
-            if let Some(view) = s.view_mut(&view_id) {
-                view.mode = ComposerMode::Edit { item: key.clone(), row: edit.clone() };
-                view.composer.replace_text(body.to_string());
+        if let Content::Poll(poll) = &event.content {
+            if poll.can_edit {
+                let vid = view_id.clone();
+                bar = bar.child(action(t, &format!("{}-edit", event.id), &icons::EDIT, "Edit poll", move |s: &mut State, _: &mut Tx| {
+                    if let Some(event) = crate::app::event(&edit) {
+                        polls::edit(s, &vid, event);
+                    }
+                }));
             }
-            tx.focus(composer, false);
-        }));
+        } else {
+            bar = bar.child(action(t, &format!("{}-edit", event.id), &icons::EDIT, "Edit", move |s: &mut State, tx: &mut Tx| {
+                if let Some(view) = s.view_mut(&view_id) {
+                    view.mode = ComposerMode::Edit { item: key.clone(), row: edit.clone() };
+                    view.composer.replace_text(body.to_string());
+                }
+                tx.focus(composer, false);
+            }));
+        }
     }
     if let (Some(details), Some(event_id)) = (details.filter(|d| d.perms.pin), event.event_id.clone()) {
         let pinned = details.pinned.contains(&event_id);
@@ -500,7 +511,7 @@ fn content(s: &State, t: &Theme, view: &RoomView, event: &EventRow) -> El {
         Content::Audio(media) => player::audio(s, t, view, event, media),
         Content::File(media) => file(t, media),
         Content::Location { body } => location::content(s, t, view, event, body),
-        Content::Poll { question, answers } => polls::content(s, t, view, event, question, answers),
+        Content::Poll(poll) => polls::content(s, t, view, event, poll),
         Content::Redacted => muted_line(t, &icons::DELETE, "Message deleted"),
         Content::Undecryptable { reason } => muted_line(t, &icons::LOCK_SOLID, reason),
         Content::Call(line) => muted_line(t, &icons::VIDEO_CALL_SOLID, line),

@@ -58,7 +58,7 @@ pub use knocks::{KnockRequest, KnockUpdate};
 pub use location::{LocationRequest, LocationUpdate};
 pub use message_actions::{ActionRequest, ActionUpdate};
 pub use notifications::{Notify, PushChange, PushSettings};
-pub use polls::PollRequest;
+pub use polls::{PollAnswerInput, PollRequest};
 pub use room_admin::{Moderation, Role, RoomEdit, RoomMember, UserInfo};
 pub use room_settings::{RoomSettingsRequest, RoomSettingsUpdate};
 pub use search::{SearchRequest, SearchUpdate};
