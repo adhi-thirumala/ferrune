@@ -14,8 +14,9 @@ use std::{
 };
 
 use ferrune_core::{
-    Command, Config, Engine, Event, PublicRoom, RoomMember, SecretStore, SpaceHome, SpaceSummary, SpaceUpdate, SyncStatus,
-    ThreadSummary, UserInfo, Zeroizing,
+    Command, Config, Engine, Event, JoinRequest, KnockUpdate, PublicRoom, RoomMember, RoomNetworkChoice, RoomPreview,
+    RoomTypeFilterChoice, SecretStore, SpaceHome, SpaceSummary, SpaceUpdate, SyncStatus, ThreadSummary, UserInfo,
+    Zeroizing,
     vm::{
         Account, Content, EventRow, Member, Pagination, RoomDetails, RoomSummary, Security, TimelineRow, Typing,
         Verification,
@@ -187,6 +188,12 @@ pub struct Model {
     pub user_info: Option<UserInfo>,
     pub user_directory: Option<(String, Box<[Member]>)>,
     pub public_rooms: Option<(String, Box<[PublicRoom]>)>,
+    pub public_room_type: Option<RoomTypeFilterChoice>,
+    pub public_network: Option<RoomNetworkChoice>,
+    pub directory_networks: Option<Box<[ferrune_core::DirectoryNetwork]>>,
+    pub knock_previews: Vec<RoomPreview>,
+    pub knock_requests: HashMap<Arc<str>, Box<[JoinRequest]>>,
+    pub knock_answers: Vec<(Arc<str>, bool)>,
     // Settings, notifications and desktop integration
     pub notifications: Vec<ferrune_core::Notify>,
     pub push: Option<ferrune_core::PushSettings>,
@@ -263,7 +270,20 @@ impl Model {
             }
             Event::UserInfo(info) => self.user_info = Some(info),
             Event::UserDirectory { query, users } => self.user_directory = Some((query, users)),
-            Event::PublicRooms { query, rooms, .. } => self.public_rooms = Some((query, rooms)),
+            Event::PublicRooms { query, rooms, room_type, network, .. } => {
+                self.public_rooms = Some((query, rooms));
+                self.public_room_type = Some(room_type);
+                self.public_network = Some(network);
+            }
+            Event::DirectoryNetworks { networks } => self.directory_networks = Some(networks),
+            Event::Knock(update) => match update {
+                KnockUpdate::Preview(preview) => self.knock_previews.push(preview),
+                KnockUpdate::Requests { room, requests } => {
+                    self.knock_requests.insert(room, requests);
+                }
+                KnockUpdate::Answered { room, accepted, .. } => self.knock_answers.push((room, accepted)),
+                KnockUpdate::Knocked { .. } => {}
+            },
             Event::Notify(notify) => self.notifications.push(notify),
             Event::Badge(count) => self.badge = Some(count),
             Event::Call(call) => {

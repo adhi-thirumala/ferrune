@@ -76,3 +76,4 @@ pub static FORWARD: Icon = Icon::svg("forward", include_str!("../../../assets/ic
 pub static CODE: Icon = Icon::svg("code", include_str!("../../../assets/icons/code.svg"));
 pub static STICKER: Icon = Icon::svg("sticker", include_str!("../../../assets/icons/sticker.svg"));
 pub static ARROW_UP: Icon = Icon::svg("arrow-up", include_str!("../../../assets/icons/arrow-up.svg"));
+pub static ASK_TO_JOIN: Icon = Icon::svg("ask-to-join", include_str!("../../../assets/icons/ask-to-join.svg"));

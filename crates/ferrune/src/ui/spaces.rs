@@ -7,8 +7,8 @@ use std::{
 };
 
 use ferrune_core::{
-    Command, Event, SpaceAddState, SpaceCandidate, SpaceChild, SpaceHome, SpaceLeaveRoom, SpaceParent, SpaceRequest,
-    SpaceSummary, SpaceUpdate,
+    Command, Event, JoinRule, SpaceAddState, SpaceCandidate, SpaceChild, SpaceHome, SpaceLeaveRoom, SpaceParent,
+    SpaceRequest, SpaceSummary, SpaceUpdate,
     vm::MediaRef,
 };
 use rune::{Color, Cursor, El, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
@@ -19,7 +19,7 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
-        create_room, room_info, room_settings,
+        create_room, knocks, room_info, room_settings,
         widgets::{Kind, avatar, badge, button, button_disabled, dot, field, icon_button},
     },
 };
@@ -591,9 +591,18 @@ fn child_row(s: &State, session: &Session, t: &Theme, home: &SpaceHome, index: u
         }
     } else {
         let via = child.via.clone();
-        line.child(button(t, &format!("space-join-{}", child.id), "Join", Kind::Primary, false).on_press(move |s: &mut State| {
-            s.send(Command::JoinByAddress { address: id.to_string(), via: via.clone() })
-        }))
+        if child.join_rule.is_knock() {
+            let name = child.name.clone();
+            line.child(button(t, &format!("space-ask-{}", child.id), "Ask to join", Kind::Primary, false).on_press(move |s: &mut State| {
+                knocks::ask(s, id.clone(), name.clone(), via.clone())
+            }))
+        } else if child.join_rule == JoinRule::Invite {
+            line.child(text("Invite only").font(font::BODY_XS).color(t.text_secondary))
+        } else {
+            line.child(button(t, &format!("space-join-{}", child.id), "Join", Kind::Primary, false).on_press(move |s: &mut State| {
+                s.send(Command::JoinByAddress { address: id.to_string(), via: via.clone() })
+            }))
+        }
     }
 }
 

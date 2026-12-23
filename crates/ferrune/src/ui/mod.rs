@@ -90,14 +90,21 @@ fn splash(t: &Theme) -> El {
 }
 
 fn shell(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) -> El {
-    let main = match (call::view(s, session), &session.room, &session.space_home) {
-        (Some(call), _, _) => call,
-        // The space is open as the engine's room only so its members panel can serve it; the
-        // space home stays on screen behind the panel.
-        (None, Some(view), Some(home)) if home.id == view.id => spaces::home(s, session, home, t),
-        (None, Some(view), _) => room::view(s, session, view, t),
-        (None, None, Some(home)) => spaces::home(s, session, home, t),
-        (None, None, None) => empty_room(t, session),
+    let main = if let Some(call) = call::view(s, session) {
+        call
+    } else if let Some(view) = &session.room {
+        match &session.space_home {
+            // The space is open as the engine's room only so its members panel can serve it; the
+            // space home stays on screen behind the panel.
+            Some(home) if home.id == view.id => spaces::home(s, session, home, t),
+            _ => room::view(s, session, view, t),
+        }
+    } else if let Some(preview) = knocks::preview(s, session, t) {
+        preview
+    } else if let Some(home) = &session.space_home {
+        spaces::home(s, session, home, t)
+    } else {
+        empty_room(t, session)
     };
     let mut shell = row()
         .key("shell")

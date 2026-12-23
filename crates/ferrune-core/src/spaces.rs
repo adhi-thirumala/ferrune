@@ -31,6 +31,7 @@ use tracing::warn;
 
 use crate::{
     Event,
+    directory::JoinRule,
     engine::{Ctx, Internal, Task},
     vm::MediaRef,
 };
@@ -83,6 +84,8 @@ pub struct SpaceChild {
     pub joined: bool,
     pub is_space: bool,
     pub suggested: bool,
+    /// How the room can be joined when the user isn't in it.
+    pub join_rule: JoinRule,
     /// Servers to join through.
     pub via: Box<[Arc<str>]>,
 }
@@ -739,6 +742,7 @@ fn home(space: Option<SpaceRoom>, rooms: &Vector<SpaceRoom>, state: SpaceRoomLis
                 joined: room.state == Some(RoomState::Joined),
                 is_space: room.room_type == Some(RoomType::Space),
                 suggested: room.suggested,
+                join_rule: room.join_rule.as_ref().map(JoinRule::from).unwrap_or_default(),
                 via: room.via.iter().map(|server| Arc::from(server.as_str())).collect(),
             })
             .collect(),

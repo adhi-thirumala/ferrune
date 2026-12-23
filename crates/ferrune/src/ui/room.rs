@@ -32,6 +32,9 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
         if details.is_invite {
             return column.child(invite(t, details));
         }
+        if details.knocked {
+            return column.child(knocked(t, details));
+        }
         if let Some(banner) = call::banner(s, session, t, details) {
             column = column.child(banner);
         }
@@ -127,6 +130,28 @@ fn header(s: &State, t: &Theme, view: &RoomView, details: &RoomDetails) -> El {
         .children(search::header_button(t, view))
         .child(threads::header_button(t, view))
         .child(room_info::header_button(t, view))
+}
+
+fn knocked(t: &Theme, details: &RoomDetails) -> El {
+    let id = details.id.clone();
+    col()
+        .grow(1.0)
+        .center()
+        .gap(16.0)
+        .padding(32.0)
+        .child(icon(&icons::ASK_TO_JOIN, 40.0).color(t.icon_secondary))
+        .child(text("Request to join sent").font(font::HEADING_SM).color(t.text_primary))
+        .child(
+            text(format!("An admin of {} will need to approve your request before you can join.", details.name))
+                .font(font::BODY_MD)
+                .color(t.text_secondary)
+                .wrap()
+                .align(rune::Align::Center),
+        )
+        .child(
+            button(t, "knock-cancel", "Cancel request", Kind::Secondary, true)
+                .on_press(move |s: &mut State| s.send(Command::Knock(ferrune_core::KnockRequest::Cancel { room: id.clone() }))),
+        )
 }
 
 fn invite(t: &Theme, details: &RoomDetails) -> El {

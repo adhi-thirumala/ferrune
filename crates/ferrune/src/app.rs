@@ -261,6 +261,7 @@ impl State {
 
     /// Opens room `id` and puts the caret in its composer, so the user can start typing.
     pub fn open_room(&mut self, id: Arc<str>, tx: &mut Tx) {
+        crate::ui::knocks::navigated(self);
         let Some(session) = self.session_mut() else { return };
         tx.focus("composer", false);
         if session.selected.as_deref() == Some(&*id) {
@@ -482,7 +483,9 @@ impl State {
             event @ (Event::PinnedTimeline { .. } | Event::RoomMembers { .. } | Event::UserInfo(_)) => {
                 crate::ui::room_info::apply(self, event)
             }
-            event @ (Event::UserDirectory { .. } | Event::PublicRooms { .. }) => crate::ui::create_room::apply(self, event),
+            event @ (Event::UserDirectory { .. } | Event::PublicRooms { .. } | Event::DirectoryNetworks { .. }) => {
+                crate::ui::create_room::apply(self, event)
+            }
             event @ (Event::Call(_)
             | Event::Ring(_)
             | Event::RingEnded(_)
@@ -506,6 +509,7 @@ impl State {
                     *busy = false;
                 }
                 crate::ui::create_room::failed(self);
+                crate::ui::knocks::failed(self);
                 self.toast(text, true);
             }
         }
