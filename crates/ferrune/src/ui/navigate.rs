@@ -16,11 +16,12 @@ use imbl::Vector;
 use rune::{Beat, Color, Cursor, El, Sequence, Tx, VisibleRows, el, icon, row, text};
 
 use crate::{
-    app::{RoomView, State, event},
+    app::{Phase, RoomView, State, event},
+    desktop::Preferences,
     icons,
     theme::{Theme, font},
     ui::{
-        threads,
+        message, room, threads,
         widgets::{badge, icon_button},
     },
 };
@@ -189,6 +190,21 @@ pub fn apply(s: &mut State, event: Event, tx: &mut Tx) {
             }
             continue_live(s);
         }
+        Event::PageLoaded { room, generation, newer } if current(s, &room, generation) => {
+            if let Some(view) = s.room_mut() {
+                // The live timeline's own word of it may take a moment longer.
+                let state = if newer { &mut view.nav.newer } else { &mut view.pagination };
+                if *state == Pagination::Loading {
+                    *state = Pagination::Idle;
+                }
+            }
+            // A page with nothing to show scrolls nothing, so nothing else would ask for more.
+            tx.read_scroll_offset("timeline", |s: &mut State, pos, _| {
+                if let Some(pos) = pos {
+                    room::page_near_edges(s, pos);
+                }
+            });
+        }
         Event::Jumped { room, jump } => {
             let Some(view) = s.room_mut().filter(|view| view.id == room) else { return };
             view.nav.loading = false;
@@ -219,10 +235,10 @@ pub fn apply(s: &mut State, event: Event, tx: &mut Tx) {
 
 /// The room view's rows, or what is known about them, changed.
 fn changed(s: &mut State, tx: &mut Tx) {
-    let focused = s.desktop.focused();
-    let Some(view) = s.room_mut() else { return };
+    let State { phase: Phase::Session(session), desktop, .. } = s else { return };
+    let Some(view) = &mut session.room else { return };
     view.version += 1;
-    locate_unread(view, focused);
+    locate_unread(view, desktop.focused(), &desktop.prefs);
     settle(view, false, tx);
     if view.items.len() < FILL && view.pagination == Pagination::Idle {
         s.send(Command::Paginate);
@@ -231,12 +247,13 @@ fn changed(s: &mut State, tx: &mut Tx) {
 }
 
 /// Works out where the unread messages begin, and which row that is now.
-fn locate_unread(view: &mut RoomView, focused: bool) {
+fn locate_unread(view: &mut RoomView, focused: bool, prefs: &Preferences) {
     let following = focused && follows(view);
     let nav = &mut view.nav;
     let marker = nav.read_marker.as_ref().and_then(|marker| index_of(&view.items, marker));
     let first = marker.and_then(|at| {
-        let unread = view.items.iter().skip(at + 1).filter_map(|row| event(row)).find(|event| !event.own);
+        let mut later = view.items.iter().skip(at + 1).filter_map(|row| event(row));
+        let unread = later.find(|event| !event.own && message::state_visible(prefs, event));
         unread.and_then(|event| event.event_id.clone())
     });
     // The marker only moves once the server confirms: until then messages already marked still
@@ -602,7 +619,10 @@ pub mod scenes {
 
 #[cfg(test)]
 mod tests {
-    use ferrune_core::VectorDiff;
+    use ferrune_core::{
+        VectorDiff,
+        vm::{Content, EventRow, StateKind},
+    };
     use rune::{Env, Runtime, a11y::Action};
 
     use super::{
@@ -811,6 +831,40 @@ mod tests {
         assert!((before.0 - after.0).abs() < 1.0, "{before:?} became {after:?}");
         let marked = view(&rt).nav.marked.as_ref().map(|(event, _)| &**event);
         assert_eq!(marked, Some("$e5"), "reading history doesn't mark anything read");
+    }
+
+    #[test]
+    fn a_page_with_nothing_to_show_leads_to_the_next() {
+        let mut rt = room(|_| {});
+        let landing = Landing::Event { event: "$m22".into(), highlight: true };
+        report(&mut rt, opened(1, false, landing, None, rows(20..100)));
+        assert_eq!(view(&rt).pagination, Pagination::Loading, "close to the start");
+        for _ in 0..2 {
+            report(&mut rt, Event::Pagination { room: ROOM.into(), generation: 1, state: Pagination::Idle });
+            report(&mut rt, Event::PageLoaded { room: ROOM.into(), generation: 1, newer: false });
+            assert_eq!(view(&rt).pagination, Pagination::Loading, "the next page is on its way");
+        }
+        assert_eq!(view(&rt).nav.newer, Pagination::Idle, "the end is far away");
+    }
+
+    #[test]
+    fn hidden_events_neither_get_a_divider_nor_split_it_from_a_group() {
+        let joined = |n: usize| {
+            let content = Content::State { text: "Dave joined the room".into(), kind: StateKind::Membership };
+            let row = ui::scenes::message(&format!("s{n}"), "@dave:example.org", "Dave", 1, "");
+            Arc::new(TimelineRow::Event(Box::new(EventRow { content, ..row })))
+        };
+        let open = |values: Vector<Arc<TimelineRow>>| {
+            room(|s| {
+                s.desktop.prefs.show_join_leave = false;
+                apply(s, opened(1, true, Landing::Latest, Some(93), values), &mut Tx::default());
+            })
+        };
+        let mut values = rows(0..94);
+        values.push_back(joined(1));
+        assert_eq!(divider(&open(values.clone())), None, "nothing to see there");
+        values.append(rows(94..96));
+        assert_eq!(divider(&open(values)).as_deref(), Some("m94"));
     }
 
     #[test]

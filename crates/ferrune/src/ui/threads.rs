@@ -14,8 +14,9 @@ use crate::{
         autocomplete,
         message::{row_key, timeline_row},
         navigate,
+        polls,
         room_info::{Panel, panel_header, show},
-        time,
+        stickers, time,
         widgets::{avatar, icon_button},
     },
 };
@@ -168,7 +169,7 @@ fn thread_row(s: &State, t: &Theme, thread: &ThreadSummary) -> El {
         .on_press(move |s: &mut State, tx: &mut Tx| open(s, root.clone(), tx))
 }
 
-pub fn thread_panel(room: &RoomView, thread: &RoomView, t: &Theme) -> El {
+pub fn thread_panel(s: &State, room: &RoomView, thread: &RoomView, t: &Theme) -> El {
     let rows = col()
         .key("thread-timeline-rows")
         .w_full()
@@ -189,7 +190,7 @@ pub fn thread_panel(room: &RoomView, thread: &RoomView, t: &Theme) -> El {
                 }
             },
         )
-        .virtual_rows_version((thread.version, thread.hover.clone(), t.dark))
+        .virtual_rows_version((thread.version, thread.hover.clone(), t.dark, s.desktop.revision))
         .on_visible_rows_detail(|s: &mut State, rows: VisibleRows| navigate::on_visible_thread_rows(s, &rows));
     let mut header = col().w_full();
     if thread.pagination == Pagination::Loading {
@@ -304,6 +305,8 @@ fn composer(t: &Theme, thread: &RoomView) -> El {
             .fill(t.bg_canvas)
             .border(1.0, t.border_interactive_secondary)
             .child(input)
+            .children(polls::button(t, thread).map(|b| b.mb(6.0)))
+            .children(stickers::button(t, thread).into_iter().map(|button| button.mb(6.0)))
             .child(send_button.mb(6.0)),
     )
 }

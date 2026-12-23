@@ -14,7 +14,7 @@ mod support;
 use std::{sync::Arc, time::Duration};
 
 use ferrune_core::{
-    Command, Jump, Landing, NewRoom, SyncStatus,
+    Command, JoinRule, Jump, Landing, NewRoom, SyncStatus,
     vm::{EventRow, Pagination, TimelineRow},
 };
 use matrix_sdk::ruma::RoomId;
@@ -29,7 +29,7 @@ fn room_of_two(encrypted: bool) -> (Device, Device, User, Arc<str>) {
     a.send(Command::CreateRoom(NewRoom {
         name: "History".into(),
         topic: String::new(),
-        public: false,
+        join_rule: JoinRule::Invite,
         encrypted,
         space: false,
         parent: None,
@@ -128,6 +128,7 @@ fn jump_into_history_and_back() {
     }
     b.send(Command::PaginateNewer);
     b.wait("newer messages", |m| numbers(m, &room).last().filter(|now| **now > last).map(drop));
+    b.wait("word of the page", |m| (m.shown.pages[1] == 1).then_some(()));
     contiguous(&b.model, &room);
 
     // What arrives meanwhile stays out of history and is there on return.

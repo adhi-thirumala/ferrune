@@ -182,7 +182,9 @@ impl OpenRoom {
     async fn show(&mut self, generation: u64, timeline: Arc<Timeline>, target: Option<OwnedEventId>, landing: Landing) {
         self.shown = None;
         let (ctx, id) = (self.ctx.clone(), self.id.clone());
-        let (rows, mut diffs) = rows(&timeline, self.room.own_user_id().to_owned()).await;
+        let own = self.room.own_user_id().to_owned();
+        let can_redact_others = can_redact_others(&self.room, &own).await;
+        let (rows, mut diffs) = rows(&timeline, own, can_redact_others).await;
         let mut marker = timeline.subscribe_fully_read_event_id();
         ctx.emit(Event::TimelineOpened {
             room: id.clone(),
@@ -295,7 +297,7 @@ impl OpenRoom {
             return;
         }
         let (ctx, room, generation) = (self.ctx.clone(), self.id.clone(), shown.generation);
-        let (timeline, history) = (shown.timeline.clone(), shown.target.is_some());
+        let (timeline, history, id) = (shown.timeline.clone(), shown.target.is_some(), room.clone());
         // The live timeline reports its own pagination.
         let state = move |ctx: &Ctx, state| {
             if history {
@@ -308,8 +310,10 @@ impl OpenRoom {
             let result = if newer { timeline.paginate_forwards(PAGE).await } else { timeline.paginate_backwards(PAGE).await };
             flag.store(false, Ordering::Release);
             state(&ctx, if matches!(result, Ok(true)) { Pagination::ReachedStart } else { Pagination::Idle });
-            if let Err(err) = result {
-                ctx.error(if newer { "Couldn't load newer messages" } else { "Couldn't load older messages" }, err);
+            match result {
+                Ok(true) => {}
+                Ok(false) => ctx.emit(Event::PageLoaded { room: id, generation, newer }),
+                Err(err) => ctx.error(if newer { "Couldn't load newer messages" } else { "Couldn't load older messages" }, err),
             }
         });
     }
@@ -345,9 +349,12 @@ impl OpenRoom {
                 ctx.tasks().spawn(members::profiles(ctx, self.room.clone(), self.id.clone(), users));
             }
             command @ (Command::MarkRead | Command::MarkFullyRead) => {
+                // Private receipts clear our own unread count without telling anyone we read. The
+                // read marker is account data only we can see.
+                let receipt = if ctx.privacy().read_receipts { ReceiptType::Read } else { ReceiptType::ReadPrivate };
                 let live = live.clone();
                 ctx.tasks().spawn(async move {
-                    if let Err(err) = live.mark_as_read(ReceiptType::Read).await {
+                    if let Err(err) = live.mark_as_read(receipt).await {
                         warn!("couldn't send read receipt: {err}");
                     }
                     if matches!(command, Command::MarkFullyRead)
@@ -395,7 +402,16 @@ impl OpenRoom {
         }
     }
 
+    /// The person changed whether typing notices are sent; stop one that's still showing.
+    pub fn privacy_changed(&mut self) {
+        if !self.ctx.privacy().typing_notifications {
+            self.set_typing(false);
+        }
+    }
+
     fn set_typing(&mut self, typing: bool) {
+        // With typing notices off, never start one, and still send the stop for an active one.
+        let typing = typing && self.ctx.privacy().typing_notifications;
         if self.typing == typing {
             return;
         }
@@ -508,7 +524,9 @@ async fn open_pinned(ctx: Arc<Ctx>, room: &Room, id: Arc<str>) -> Option<(Arc<Ti
         }
     };
     let event: TimelineEvent = |room, diffs| Event::PinnedTimeline { room, diffs };
-    let task = watch_items(ctx, id, &timeline, room.own_user_id().to_owned(), event).await;
+    let own = room.own_user_id().to_owned();
+    let can_redact_others = can_redact_others(room, &own).await;
+    let task = watch_items(ctx, id, &timeline, own, can_redact_others, event).await;
     Some((timeline, task))
 }
 
@@ -625,15 +643,21 @@ async fn send_file(ctx: Arc<Ctx>, timeline: Arc<Timeline>, mut source: Attachmen
     }
 }
 
+/// Whether this user may act on other people's events in `room`, as a moderator can.
+pub(crate) async fn can_redact_others(room: &Room, own: &OwnedUserId) -> bool {
+    room.power_levels().await.ok().is_some_and(|power| power.user_can_redact_event_of_other(own))
+}
+
 /// Reports `timeline`'s items as view-model diffs, named `id`, through `event`.
 pub(crate) async fn watch_items(
     ctx: Arc<Ctx>,
     id: Arc<str>,
     timeline: &Timeline,
     own: OwnedUserId,
+    can_redact_others: bool,
     event: TimelineEvent,
 ) -> Task {
-    let (values, mut diffs) = rows(timeline, own).await;
+    let (values, mut diffs) = rows(timeline, own, can_redact_others).await;
     ctx.emit(event(id.clone(), vec![VectorDiff::Reset { values }]));
     ctx.tasks().task(async move {
         while let Some(diffs) = diffs.next().await {
@@ -646,9 +670,10 @@ pub(crate) async fn watch_items(
 async fn rows(
     timeline: &Timeline,
     own: OwnedUserId,
+    can_redact_others: bool,
 ) -> (Vector<Arc<TimelineRow>>, impl Stream<Item = Vec<VectorDiff<Arc<TimelineRow>>>> + Send + Unpin + use<>) {
     let (items, stream) = timeline.subscribe().await;
-    let convert = move |item: Arc<TimelineItem>| Arc::new(timeline_row(&item, &own));
+    let convert = move |item: Arc<TimelineItem>| Arc::new(timeline_row(&item, &own, can_redact_others));
     let rows = items.into_iter().map(&convert).collect();
     (rows, stream.map(move |diffs| diffs.into_iter().map(|diff| diff.map(&convert)).collect()))
 }
