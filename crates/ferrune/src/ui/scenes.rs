@@ -393,7 +393,7 @@ fn say(s: &mut State, messages: impl IntoIterator<Item = EventRow>) {
 }
 
 /// Plays `track` from `position`, as the bytes of a quiet tone.
-fn play(s: &mut State, track: &player::Track, position: f64) {
+pub fn play(s: &mut State, track: &player::Track, position: f64) {
     const RATE: u32 = 8000;
     let samples: Vec<u8> = (0..RATE * 30).map(|i| ((f64::from(i) * 0.3).sin() * 3000.0) as i16).flat_map(i16::to_le_bytes).collect();
     let mut wav = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();

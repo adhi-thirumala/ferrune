@@ -636,3 +636,121 @@ fn bar_levels(waveform: &[f32], count: usize) -> Vec<f32> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use rune::{App, AppSpec, Env, Runtime, prefs::Prefs};
+
+    use super::*;
+    use crate::{desktop::Desktop, ui::scenes};
+
+    /// The app without a window, on a scene, with playback following the clock given to `frame`.
+    fn app(scene: &str) -> Runtime<State> {
+        let spec = AppSpec {
+            poll: Some(crate::ui::poll),
+            setup: Some(State::setup),
+            ..AppSpec::new("Ferrune", (1280.0, 820.0), || State::new(None, Desktop::new(Prefs::memory(), "logs".into())), crate::ui::view)
+        };
+        let mut app = App::new(spec).headless_runtime((1280.0, 820.0), Env::default());
+        let (_, setup) = scenes::SCENES.iter().find(|(name, _)| *name == scene).expect("a scene");
+        setup(&mut app.state);
+        app.frame(0.0);
+        app
+    }
+
+    /// The voice messages of the open room.
+    fn voices(s: &State) -> Vec<Track> {
+        let room = s.session().and_then(|s| s.room.as_ref()).expect("an open room");
+        let media = room.items.iter().filter_map(|row| event(row)).filter_map(|event| match &event.content {
+            Content::Audio(media) => Some(media),
+            _ => None,
+        });
+        media.map(|media| Track::remote(media, Kind::Voice)).collect()
+    }
+
+    fn playing(s: &State, track: &Track) -> (bool, u64) {
+        let status = s.session().expect("signed in").features.player.status(track);
+        (status.playing, status.position as u64)
+    }
+
+    #[test]
+    #[ignore = "needs GStreamer"]
+    fn one_file_plays_at_a_time_and_continues_where_it_was() {
+        let mut app = app("voice-message");
+        let [first, second] = &voices(&app.state)[..] else { panic!("two voice messages") };
+        app.frame(2.5);
+        assert_eq!(playing(&app.state, first), (true, 13));
+
+        let room = Place::View("!design:example.org".into());
+        scenes::play(&mut app.state, second, 0.0);
+        app.frame(4.6);
+        assert_eq!(playing(&app.state, first), (false, 13));
+        assert!(playing(&app.state, second).0);
+
+        toggle(&mut app.state, first, room);
+        assert_eq!(playing(&app.state, first), (true, 13), "it is loading, and will continue there");
+        assert!(!playing(&app.state, second).0);
+    }
+
+    #[test]
+    #[ignore = "needs GStreamer"]
+    fn the_next_voice_message_plays_after_one_ends() {
+        let mut app = app("voice-message");
+        let [first, second] = &voices(&app.state)[..] else { panic!("two voice messages") };
+        app.frame(18.0);
+        assert!(playing(&app.state, first).0);
+        // Started at 11 of its 30 seconds.
+        app.frame(19.5);
+        app.frame(19.6);
+        assert_eq!(playing(&app.state, first), (false, 0));
+        assert!(playing(&app.state, second).0);
+    }
+
+    #[test]
+    #[ignore = "needs GStreamer"]
+    fn playback_stops_with_its_room_or_message() {
+        let deleted = |s: &mut State| {
+            let room = s.room_mut().expect("an open room");
+            room.items.retain(|row| event(row).is_none_or(|e| *e.id != *"v1"));
+            room.version += 1;
+        };
+        let closed = |s: &mut State| s.session_mut().expect("signed in").room = None;
+        for gone in [deleted as fn(&mut State), closed] {
+            let mut app = app("voice-message");
+            app.frame(1.0);
+            assert!(app.state.session().is_some_and(|s| s.features.player.current.is_some()));
+            gone(&mut app.state);
+            app.frame(1.1);
+            assert!(app.state.session().is_some_and(|s| s.features.player.current.is_none()));
+        }
+    }
+
+    #[test]
+    #[ignore = "needs GStreamer"]
+    fn a_file_that_cannot_be_decoded_says_so() {
+        let mut app = app("voice-message");
+        let second = voices(&app.state).remove(1);
+        toggle(&mut app.state, &second, Place::View("!design:example.org".into()));
+        loaded(&mut app.state, &second.key, Ok((*b"not audio").into()));
+        app.frame(0.1);
+        app.frame(0.2);
+        let status = app.state.session().expect("signed in").features.player.status(&second);
+        assert!(status.failure.is_some() && !status.playing);
+    }
+
+    #[test]
+    fn waveforms_of_any_length_fill_the_bars() {
+        assert_eq!(bar_levels(&[], 3), [0.0; 3]);
+        assert_eq!(bar_levels(&[0.2, 0.8], 4), [0.2, 0.2, 0.8, 0.8]);
+        assert_eq!(bar_levels(&[0.0, 1.0, 0.5, 0.5, 1.0, 1.0], 3), [0.5, 0.5, 1.0]);
+        assert_eq!(bar_levels(&[0.5; 1000], 48), [0.5; 48]);
+    }
+
+    #[test]
+    fn containers_come_from_the_name_or_the_type() {
+        assert_eq!(extension("Clip.MOV", "video/mp4"), "mov");
+        assert_eq!(extension("Voice message", "audio/ogg; codecs=opus"), "ogg");
+        assert_eq!(extension("Voice message", "audio/mp4"), "m4a");
+        assert_eq!(extension("Voice message", ""), "");
+    }
+}

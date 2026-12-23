@@ -114,3 +114,36 @@ fn srgb(linear: f32) -> u8 {
     let encoded = if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
     (encoded * 255.0).round() as u8
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_keep_their_shape_within_bounds() {
+        assert_eq!(fit(1920, 1080, (800, 600)), (800, 450));
+        assert_eq!(fit(1080, 1920, (800, 600)), (338, 600));
+        assert_eq!(fit(320, 240, (800, 600)), (320, 240));
+    }
+
+    #[test]
+    #[ignore = "needs GStreamer or the platform's decoder"]
+    fn reads_a_video() {
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/preview/clip.mp4");
+        let facts = PlatformProbe.probe(&clip, true, (240, 240)).expect("reads the clip");
+        assert_eq!(facts.size, Some((480, 270)));
+        assert!(facts.duration.is_some_and(|d| (2.9..3.2).contains(&d.as_secs_f64())), "{:?}", facts.duration);
+        // A white ball on black.
+        let picture = facts.picture.expect("a picture");
+        assert_eq!((picture.width, picture.height, picture.rgb.len()), (240, 135, 240 * 135 * 3));
+        assert!(picture.rgb.iter().any(|v| *v > 240) && picture.rgb.iter().filter(|v| **v < 16).count() > picture.rgb.len() / 2);
+        let sound = PlatformProbe.probe(&clip, false, (240, 240)).expect("reads its sound");
+        assert!(sound.duration.is_some_and(|d| d.as_secs_f64() > 2.9) && sound.picture.is_none());
+    }
+
+    #[test]
+    #[ignore = "needs GStreamer or the platform's decoder"]
+    fn an_unreadable_file_is_an_error() {
+        assert!(PlatformProbe.probe(Path::new(file!()), true, (240, 240)).is_err());
+    }
+}

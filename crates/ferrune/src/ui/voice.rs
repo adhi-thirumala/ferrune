@@ -324,3 +324,71 @@ pub fn preview(state: &mut VoiceState, view: &Arc<str>, levels: impl IntoIterato
 pub fn preview_ready(state: &mut VoiceState, view: &Arc<str>, voice: VoiceMessage) {
     state.drafts.insert(view.clone(), Draft::Ready(voice));
 }
+
+#[cfg(test)]
+mod tests {
+    use rune::{App, AppSpec, Env, FakeMicrophone, MicPermission, Runtime, prefs::Prefs};
+
+    use super::*;
+    use crate::{desktop::Desktop, ui::scenes};
+
+    const ROOM: &str = "!design:example.org";
+
+    /// The app without a window in an open room; it records from the fake microphone installed.
+    fn app() -> Runtime<State> {
+        let spec = AppSpec {
+            poll: Some(crate::ui::poll),
+            setup: Some(State::setup),
+            ..AppSpec::new("Ferrune", (1280.0, 820.0), || State::new(None, Desktop::new(Prefs::memory(), "logs".into())), crate::ui::view)
+        };
+        let mut app = App::new(spec).headless_runtime((1280.0, 820.0), Env::default());
+        let (_, home) = scenes::SCENES.iter().find(|(name, _)| *name == "home").expect("a scene");
+        home(&mut app.state);
+        app.frame(0.0);
+        app
+    }
+
+    fn draft(s: &State) -> Option<&Draft> {
+        s.session().and_then(|s| s.features.voice.drafts.get(ROOM))
+    }
+
+    #[test]
+    fn leaving_the_room_ends_a_recording_but_keeps_it() {
+        FakeMicrophone::sine(440.0, 0.5).install();
+        let mut app = app();
+        start(&mut app.state, ROOM.into());
+        for tick in 1..=20 {
+            app.frame(f64::from(tick) * 0.1);
+        }
+        let Some(Draft::Recording(recording)) = draft(&app.state) else { panic!("recording") };
+        assert!(recording.levels.len() > 10 && recording.levels.back().is_some_and(|l| *l > 0.5));
+
+        app.state.session_mut().expect("signed in").room = None;
+        app.frame(2.1);
+        assert!(matches!(draft(&app.state), Some(Draft::Encoding)));
+        let voice = VoiceMessage { ogg: Arc::new([]), duration: Duration::from_secs(2), waveform: Arc::new([1.0]) };
+        encoded(&mut app.state, ROOM, Ok(voice));
+        assert!(matches!(draft(&app.state), Some(Draft::Ready(_))), "waits for the user to come back");
+    }
+
+    #[test]
+    fn a_denied_microphone_is_reported() {
+        FakeMicrophone::sine(440.0, 0.5).permission(MicPermission::Denied).install();
+        let mut app = app();
+        start(&mut app.state, ROOM.into());
+        app.frame(0.1);
+        assert!(draft(&app.state).is_none());
+        assert!(app.state.toasts.iter().any(|toast| toast.error && toast.text.starts_with("Couldn't record")));
+    }
+
+    #[test]
+    fn a_cancelled_recording_is_gone() {
+        FakeMicrophone::sine(440.0, 0.5).install();
+        let mut app = app();
+        start(&mut app.state, ROOM.into());
+        app.frame(1.0);
+        discard(&mut app.state, ROOM);
+        app.frame(1.1);
+        assert!(draft(&app.state).is_none() && app.state.toasts.is_empty());
+    }
+}
