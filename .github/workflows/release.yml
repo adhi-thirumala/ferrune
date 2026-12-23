@@ -282,10 +282,57 @@ jobs:
             dist/*-setup.exe
           if-no-files-found: error
 
+  flatpak:
+    name: Build Flatpak
+    runs-on: ubuntu-24.04
+    needs: version
+    if: needs.version.outputs.should_release == 'true' || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Cache Flatpak runtime and SDK
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/flatpak
+          key: flatpak-freedesktop-26.08-llvm22-rust-v1
+
+      - name: Install Flatpak
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub \
+            https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub \
+            org.freedesktop.Platform//26.08 \
+            org.freedesktop.Sdk//26.08 \
+            org.freedesktop.Sdk.Extension.rust-stable//26.08 \
+            org.freedesktop.Sdk.Extension.llvm22//26.08
+
+      - name: Build Flatpak
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          flatpak-builder --user --disable-rofiles-fuse --force-clean \
+            --default-branch=stable --repo=flatpak-repo build-dir \
+            packaging/flatpak/im.ferrune.Ferrune.yaml
+          mkdir -p dist
+          flatpak build-bundle flatpak-repo \
+            "dist/ferrune-${VERSION}-x86_64.flatpak" im.ferrune.Ferrune stable
+
+      - name: Upload Flatpak
+        uses: actions/upload-artifact@v7
+        with:
+          name: installers-flatpak
+          path: dist/*.flatpak
+          if-no-files-found: error
+
   release:
     name: Publish release
     runs-on: ubuntu-24.04
-    needs: [version, build]
+    needs: [version, build, flatpak]
     if: needs.version.outputs.should_release == 'true'
     permissions:
       contents: write
