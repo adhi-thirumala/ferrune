@@ -196,6 +196,9 @@ pub struct Model {
     pub calls_ended: usize,
     pub rings: Vec<ferrune_core::IncomingCall>,
     pub screen_sources: Option<Vec<ferrune_core::ScreenSource>>,
+    // Link previews
+    pub previews: HashMap<Arc<str>, Option<ferrune_core::LinkPreview>>,
+    pub preview_rooms: HashMap<Arc<str>, Option<bool>>,
 }
 
 impl Model {
@@ -270,6 +273,16 @@ impl Model {
                 ferrune_core::SettingsUpdate::Devices(devices) => self.devices = Some(devices),
                 ferrune_core::SettingsUpdate::Done { op, result } => self.settings_done.push((op, result)),
                 _ => {}
+            },
+            Event::UrlPreview(update) => match update {
+                ferrune_core::PreviewUpdate::Previews(answers) => {
+                    for (link, preview) in answers.into_vec() {
+                        self.previews.insert(link, preview);
+                    }
+                }
+                ferrune_core::PreviewUpdate::Room { room, enabled } => {
+                    self.preview_rooms.insert(room, enabled);
+                }
             },
             #[allow(unreachable_patterns)]
             _ => {}

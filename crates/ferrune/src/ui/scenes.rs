@@ -3,10 +3,11 @@
 use std::sync::Arc;
 
 use ferrune_core::{
-    AccountInfo, CrossSigning, Device, Moderation, PublicRoom, PushSettings, Role, RoomMember, ServerInfo, SpaceChild,
-    SpaceHome, SpaceSummary, SyncStatus, ThreadReply, ThreadSummary, UserInfo,
+    AccountInfo, CrossSigning, Device, LinkPreview, Moderation, PublicRoom, PushSettings, Role, RoomMember, ServerInfo,
+    SpaceChild, SpaceHome, SpaceSummary, SyncStatus, ThreadReply, ThreadSummary, UserInfo,
     vm::{
-        Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, Member, NotifyMode, Pagination, Reaction,
+        Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, MediaSize, Member, NotifyMode, Pagination,
+        Reaction,
         ReplyPreview, RichText,
         ReadReceipt, RoomDetails, RoomFilter, RoomSummary, Security, SendState, Shield, TextKind, TimelineRow, Typing, Verification,
         DeviceTrust, Permissions, Recovery, ThreadInfo,
@@ -135,6 +136,8 @@ pub const SCENES: &[Scene] = &[
             ])),
         ));
     }),
+    ("url-previews", url_previews),
+    ("url-previews-two", url_previews_two),
     // Threads, spaces and room management
     ("spaces", spaces),
     ("room-info", |s| right(s, Panel::Info)),
@@ -304,6 +307,90 @@ pub const SCENES: &[Scene] = &[
         s.toast("Couldn't open the file chooser: no portal available", true);
     }),
 ];
+
+/// Link previews under messages: one with a thumbnail, then one without.
+fn url_previews(s: &mut State) {
+    home(s);
+    let image = MediaRef::preview("mxc://example.org/preview");
+    s.images.loaded(
+        image.key().clone(),
+        MediaSize::Thumbnail(320),
+        Ok(Arc::from(&include_bytes!("../../../../assets/app-icon/ferrune-256.png")[..])),
+    );
+    let session = session(s);
+    session.features.url_previews.seed([
+        LinkPreview {
+            url: "https://example.org/article".into(),
+            site_name: Some("Example".into()),
+            title: Some("A simple site".into()),
+            description: Some("And with a brief description of what sits behind the link.".into()),
+            image: Some(image),
+            image_size: Some((256, 256)),
+            image_bytes: Some(28_288),
+        },
+        LinkPreview {
+            url: "https://rust-lang.org/".into(),
+            site_name: Some("rust-lang.org".into()),
+            title: Some("Rust Programming Language".into()),
+            description: Some(
+                "A language empowering everyone to build reliable and efficient software, with a description long enough that it wraps onto a second line and stops there."
+                    .into(),
+            ),
+            image: None,
+            image_size: None,
+            image_bytes: None,
+        },
+    ]);
+    preview_room(session, &[
+        ("p1", "A page worth reading: https://example.org/article"),
+        ("p2", "The Rust site has everything: https://rust-lang.org/"),
+    ]);
+}
+
+/// Two previews under one message, and a message with more links than cards.
+fn url_previews_two(s: &mut State) {
+    home(s);
+    let session = session(s);
+    session.features.url_previews.seed([
+        LinkPreview {
+            url: "https://rust-lang.org/".into(),
+            site_name: Some("rust-lang.org".into()),
+            title: Some("Rust Programming Language".into()),
+            description: Some("A language empowering everyone to build reliable and efficient software.".into()),
+            image: None,
+            image_size: None,
+            image_bytes: None,
+        },
+        LinkPreview {
+            url: "https://matrix.org/".into(),
+            site_name: Some("Matrix".into()),
+            title: Some("Matrix: an open network for secure, decentralized communication".into()),
+            description: None,
+            image: None,
+            image_size: None,
+            image_bytes: None,
+        },
+    ]);
+    preview_room(session, &[
+        ("p3", "Compare https://rust-lang.org/ with https://matrix.org/"),
+        ("p4", "Three links: https://rust-lang.org/ https://matrix.org/ https://example.org/article"),
+    ]);
+}
+
+/// Replaces the scene room's timeline with preview messages in an unencrypted room.
+fn preview_room(session: &mut Session, messages: &[(&str, &str)]) {
+    let room = session.room.as_mut().expect("home opens a room");
+    if let Some(details) = room.details.as_mut() {
+        details.encrypted = false;
+    }
+    room.items.clear();
+    room.items.push_back(Arc::new(TimelineRow::Start));
+    room.items.push_back(Arc::new(TimelineRow::DateDivider { ts: now() - 10 * 60_000 }));
+    for (id, body) in messages {
+        room.items.push_back(Arc::new(TimelineRow::Event(Box::new(message(id, "@bob:example.org", "Bob", 5, body)))));
+    }
+    room.version += 1;
+}
 
 /// Alice in the Design room's call with three others, one with the camera on; `presenting`
 /// adds Bob's screen share. Video is a synthetic test picture.

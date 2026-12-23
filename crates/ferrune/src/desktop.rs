@@ -34,6 +34,7 @@ const FONT_SIZE: &str = "appearance.font_size";
 const NOTIFY: &str = "notifications.desktop";
 const SOUND: &str = "notifications.sound";
 const PREVIEWS: &str = "notifications.previews";
+const URL_PREVIEWS: &str = "timeline.url_previews";
 const CLOSE_TO_TRAY: &str = "window.close_to_tray";
 const PLACEMENT: &str = "window.placement";
 
@@ -86,6 +87,8 @@ pub struct Preferences {
     pub sound: bool,
     /// Show what a message says in its notification.
     pub previews: bool,
+    /// Show link previews under messages by default, outside encrypted rooms.
+    pub url_previews: bool,
     /// Closing the window keeps Ferrune running in the tray.
     pub close_to_tray: bool,
 }
@@ -98,6 +101,7 @@ impl Default for Preferences {
             notifications: true,
             sound: true,
             previews: true,
+            url_previews: true,
             close_to_tray: false,
         }
     }
@@ -132,6 +136,7 @@ impl Desktop {
             notifications: store.get(NOTIFY).unwrap_or(defaults.notifications),
             sound: store.get(SOUND).unwrap_or(defaults.sound),
             previews: store.get(PREVIEWS).unwrap_or(defaults.previews),
+            url_previews: store.get(URL_PREVIEWS).unwrap_or(defaults.url_previews),
             close_to_tray: store.get(CLOSE_TO_TRAY).unwrap_or(defaults.close_to_tray),
         };
         let placement = store.get::<SavedPlacement>(PLACEMENT).map(|p| WindowPlacement {
@@ -185,6 +190,7 @@ impl Desktop {
             (NOTIFY, old.notifications, new.notifications),
             (SOUND, old.sound, new.sound),
             (PREVIEWS, old.previews, new.previews),
+            (URL_PREVIEWS, old.url_previews, new.url_previews),
             (CLOSE_TO_TRAY, old.close_to_tray, new.close_to_tray),
         ] {
             if old != new {

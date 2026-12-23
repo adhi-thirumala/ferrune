@@ -68,7 +68,7 @@ pub use spaces::{SpaceChild, SpaceHome, SpaceRequest, SpaceSummary};
 pub use stickers::{StickerRequest, StickerUpdate};
 pub use threads::{ThreadReply, ThreadSummary};
 use tokio::sync::mpsc;
-pub use url_previews::{PreviewRequest, PreviewUpdate};
+pub use url_previews::{LinkPreview, PreviewRequest, PreviewUpdate, preview_links};
 use vm::*;
 pub use voice::VoiceRequest;
 pub use zeroize::Zeroizing;
