@@ -184,31 +184,29 @@ fn pages_through_results_and_keeps_them_across_restarts() {
         say(&mut a, room, &format!("otter number {MESSAGES}"));
     }
 
+    // Pages through fresh searches until one has every message, which are indexed as they come.
     let check = |a: &mut Device, room: Option<&Arc<str>>, count: usize| {
-        let query = query(room, "otter");
-        // Sync skips some of a burst of messages. Those join the results as they get indexed.
-        search(a, query.clone(), |results| results.more.then_some(()));
-        a.send(Command::Search(SearchRequest::More));
-        a.send(Command::Search(SearchRequest::More));
-        a.wait("every message", |m| m.search.as_ref().filter(|search| search.hits.len() >= count).map(drop));
-
-        // Now that all are indexed, pages follow each other in order.
-        let first = search(a, query.clone(), |results| results.more.then_some(results.hits.len()));
-        assert!(first < count, "{first} results on the first page");
-        let mut pages = 1;
-        while a.model.search.as_ref().unwrap().more {
-            let had = a.model.search.as_ref().unwrap().hits.len();
-            a.send(Command::Search(SearchRequest::More));
-            a.wait("next page", |m| m.search.as_ref().filter(|s| s.hits.len() > had || !s.more).map(drop));
-            pages += 1;
-            assert!(pages < 10, "results never end");
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let first = search(a, query(room, "otter"), |results| results.more.then_some(results.hits.len()));
+            assert!(first < count, "{first} results on the first page");
+            while a.model.search.as_ref().unwrap().more {
+                let had = a.model.search.as_ref().unwrap().hits.len();
+                a.send(Command::Search(SearchRequest::More));
+                a.wait("next page", |m| m.search.as_ref().filter(|s| s.hits.len() > had || !s.more).map(drop));
+            }
+            let hits = &a.model.search.as_ref().unwrap().hits;
+            let mut events: Vec<_> = hits.iter().map(|hit| &hit.event).collect();
+            events.sort_unstable();
+            events.dedup();
+            assert_eq!(hits.len(), events.len(), "a message was found twice");
+            if hits.len() == count {
+                assert!(hits.is_sorted_by_key(|hit| std::cmp::Reverse(hit.ts / 1000)), "newest first");
+                return;
+            }
+            assert!(Instant::now() < deadline, "only {} of {count} messages are ever found", hits.len());
+            a.settle(Duration::from_millis(500));
         }
-        let hits = &a.model.search.as_ref().unwrap().hits;
-        let mut events: Vec<_> = hits.iter().map(|hit| &hit.event).collect();
-        events.sort_unstable();
-        events.dedup();
-        assert_eq!((hits.len(), events.len()), (count, count), "every message once");
-        assert!(hits.is_sorted_by_key(|hit| std::cmp::Reverse(hit.ts / 1000)), "newest first");
     };
     check(&mut a, Some(&rooms[0]), MESSAGES);
     check(&mut a, Some(&rooms[1]), MESSAGES);
@@ -267,5 +265,8 @@ fn indexes_history_never_opened_here() {
     }
     say(&mut b, &room, "end of more filler");
     restore(&mut a2);
+    // A search made meanwhile gets what is indexed after it.
+    search(&mut a2, query(Some(&room), "badger"), |results| (!results.hits.is_empty()).then_some(()));
+    a2.wait("result from the gap", |m| m.search.as_ref()?.hits.iter().find(|hit| hit.event == missed).map(drop));
     expect(&mut a2, query(None, "badger"), &[&missed, &old]);
 }

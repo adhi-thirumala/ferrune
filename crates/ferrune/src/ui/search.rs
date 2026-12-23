@@ -384,7 +384,7 @@ fn results(s: &State, search: &SearchState, room: Option<&str>, t: &Theme) -> El
             .child(text(detail).font(font::BODY_MD).color(t.text_secondary).wrap().align(rune::Align::Center))
     };
     if let Status::Failed(error) = &search.status {
-        return message(format!("Couldn't search messages: {error}"), "Your messages are safe. You can try the search again.")
+        return message(format!("Couldn't search messages: {error}"), "Trying again may help.")
             .child(button(t, "search-retry", "Try again", Kind::Secondary, false).mt(8.0).on_press(start));
     }
     let Some(query) = &search.query else {
@@ -506,7 +506,7 @@ fn highlighted(t: &Theme, message: &Highlighted) -> El {
     let spans = message
         .matches
         .iter()
-        .map(|range| Span::new(range.start as usize, range.end as usize).color(t.text_on_solid).bg(t.bg_accent, 3.0))
+        .map(|range| Span::new(range.start as usize, range.end as usize).color(t.text_on_solid).bg(t.bg_accent, 2.0))
         .collect::<Vec<_>>();
     rich(message.text.as_ref(), spans).font(font::BODY_MD).color(t.text_primary).wrap().max_lines(4)
 }
