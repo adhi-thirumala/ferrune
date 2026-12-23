@@ -18,7 +18,7 @@ use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tracing::{error, warn};
 
 use crate::{
-    Command, Config, Event, Sink, SyncStatus, auth, crypto::Crypto, media, rooms::RoomList, secrets::Paths,
+    AuthRequest, AuthUpdate, Command, Config, Event, Sink, SyncStatus, auth, crypto::Crypto, media, rooms::RoomList, secrets::Paths,
     settings::Settings, timeline::OpenRoom, vm::Account,
     directory, room_admin,
     history::History,
@@ -75,8 +75,11 @@ impl Ctx {
 
 /// Results of spawned work that change what the actor owns.
 pub(crate) enum Internal {
-    /// A login or restore produced a ready client whose session is persisted.
-    SessionReady(Client),
+    /// A login or restore produced a ready client; a login's session is yet to be saved, along
+    /// with its new store.
+    SessionReady { attempt: u64, client: Client, store: Option<auth::NewStore> },
+    /// Something to tell the login screen, unless it gave up on this attempt.
+    Auth { attempt: u64, event: Event },
     /// The server revoked the session.
     SessionRevoked(String),
     /// The selected space's rooms changed; `None` lifts the room list's space narrowing.
@@ -177,9 +180,31 @@ impl Session {
 
 enum Phase {
     LoggedOut,
-    /// A login or restore task is running.
-    Pending { _login: Task },
+    /// A login, registration or restore task is running.
+    Pending {
+        attempt: u64,
+        /// Passes the user's answers to a registration.
+        stages: Option<mpsc::UnboundedSender<auth::StageReply>>,
+        _login: Task,
+    },
     Active(Box<Session>),
+}
+
+impl Phase {
+    fn is_pending(&self, id: u64) -> bool {
+        matches!(self, Self::Pending { attempt, .. } if *attempt == id)
+    }
+
+    /// Runs a login, replacing one still pending; does nothing during a session.
+    fn log_in<F>(&mut self, ctx: &Arc<Ctx>, login: impl FnOnce(auth::Attempt) -> F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        if !matches!(self, Self::Active(_)) {
+            let attempt = auth::Attempt::new(ctx);
+            *self = Self::Pending { attempt: attempt.id, stages: None, _login: ctx.tasks().task(login(attempt)) };
+        }
+    }
 }
 
 pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedReceiver<Command>) {
@@ -187,14 +212,29 @@ pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedRe
     let paths = Arc::new(Paths { data: config.data_dir.clone(), cache: config.cache_dir.clone() });
     let ctx = Arc::new(Ctx { sink, config: Arc::new(config), paths, internal, tasks: Tasks::default() });
     let mut phase = Phase::LoggedOut;
+    let mut lookups = auth::Lookups::default();
     loop {
         tokio::select! {
             command = inbox.recv() => match command {
-                Some(command) => handle(&ctx, &mut phase, command).await,
+                Some(command) => handle(&ctx, &mut phase, &mut lookups, command).await,
                 None => break,
             },
             Some(message) = internal_rx.recv() => match message {
-                Internal::SessionReady(client) => {
+                Internal::Auth { attempt, event } => {
+                    if phase.is_pending(attempt) || lookups.is_pending(attempt) {
+                        ctx.emit(event);
+                    }
+                }
+                Internal::SessionReady { attempt, client, store } => {
+                    if !phase.is_pending(attempt) {
+                        auth::discard(&ctx, client, store);
+                        continue;
+                    }
+                    let Some(client) = auth::accept(&ctx, client, store).await else {
+                        phase = Phase::LoggedOut;
+                        continue;
+                    };
+                    lookups.cancel();
                     phase = match start_session(&ctx, client).await {
                         Ok(session) => Phase::Active(Box::new(session)),
                         Err(err) => {
@@ -223,40 +263,46 @@ pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedRe
     }
 }
 
-async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, command: Command) {
+async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, lookups: &mut auth::Lookups, command: Command) {
     match command {
         Command::Restore => {
             if !matches!(phase, Phase::Active(_)) {
                 ctx.emit(Event::Restoring);
-                *phase = Phase::Pending { _login: ctx.tasks().task(auth::restore(ctx.clone())) };
+                phase.log_in(ctx, auth::restore);
             }
         }
-        Command::ResolveServer(server) => {
-            let ctx = ctx.clone();
-            ctx.tasks().spawn(async move {
-                let result = auth::resolve_server(&server).await;
-                ctx.emit(Event::Server(result));
-            });
-        }
+        Command::ResolveServer(server) => lookups.resolve_server(ctx, server),
         Command::LoginPassword { server, user, password } => {
-            if !matches!(phase, Phase::Active(_)) {
-                *phase = Phase::Pending { _login: ctx.tasks().task(auth::login_password(ctx.clone(), server, user, password)) };
-            }
+            phase.log_in(ctx, |attempt| auth::login_password(attempt, server, user, password));
         }
-        Command::LoginOAuth { server } => {
-            if !matches!(phase, Phase::Active(_)) {
-                *phase = Phase::Pending { _login: ctx.tasks().task(auth::login_oauth(ctx.clone(), server)) };
+        Command::LoginOAuth { server } => phase.log_in(ctx, |attempt| auth::login_oauth(attempt, server, false)),
+        Command::Auth(request) => match request {
+            AuthRequest::Sso { server, provider } => {
+                phase.log_in(ctx, |attempt| auth::login_sso(attempt, server, provider));
             }
-        }
-        Command::Auth(request) => {
-            if !matches!(phase, Phase::Active(_)) {
-                *phase = Phase::Pending { _login: ctx.tasks().task(auth::handle(ctx.clone(), request)) };
+            AuthRequest::RegisterOAuth { server } => {
+                phase.log_in(ctx, |attempt| auth::login_oauth(attempt, server.to_string(), true));
             }
-        }
+            AuthRequest::Register(account) => {
+                let (replies, inbox) = mpsc::unbounded_channel();
+                phase.log_in(ctx, |attempt| auth::register(attempt, account, inbox));
+                if let Phase::Pending { stages, .. } = phase {
+                    *stages = Some(replies);
+                }
+            }
+            AuthRequest::Stage(reply) => {
+                if let Phase::Pending { stages: Some(stages), .. } = phase {
+                    stages.send(reply).ok();
+                }
+            }
+            request => lookups.handle(ctx, request),
+        },
         Command::CancelLogin => {
             if matches!(phase, Phase::Pending { .. }) {
                 *phase = Phase::LoggedOut;
             }
+            lookups.cancel();
+            ctx.emit(Event::Auth(AuthUpdate::Cancelled));
         }
         Command::Logout => {
             if let Phase::Active(session) = std::mem::replace(phase, Phase::LoggedOut) {

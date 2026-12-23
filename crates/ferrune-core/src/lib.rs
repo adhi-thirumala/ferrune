@@ -42,7 +42,10 @@ mod voice;
 use std::{path::PathBuf, sync::Arc};
 
 pub use attachments::{AttachmentRequest, AttachmentUpdate};
-pub use auth::{AuthRequest, AuthUpdate};
+pub use auth::{
+    AuthRequest, AuthUpdate, Brand, BrowserTask, EmailNeed, IdentityProvider, NewAccount, PROVIDER_ICON, Policy,
+    RegisterFailure, RegisterField, ResetTicket, Stage, StageReply, UsernameCheck,
+};
 pub use call::{
     CallDevice, CallDeviceList, CallDevices, CallParticipant, CallPhase, CallState, DeviceKind, IncomingCall,
     ScreenSource, ScreenSourceKind, VideoFeed, VideoFrame, VideoSink,
@@ -102,6 +105,8 @@ pub enum Command {
     LoginPassword { server: String, user: String, password: Zeroizing<String> },
     /// Start OAuth 2.0 / OIDC (Matrix Authentication Service) login in the browser.
     LoginOAuth { server: String },
+    /// Give up on everything the login screen asked for, a login or registration included;
+    /// answered with [`AuthUpdate::Cancelled`].
     CancelLogin,
     Logout,
 
@@ -243,6 +248,9 @@ pub struct ServerInfo {
     pub server: Arc<str>,
     pub password: bool,
     pub oauth: bool,
+    /// The server's own single sign-on, used where there is no OAuth, with the identity
+    /// providers to choose from (none: the server picks). `None` if it has no single sign-on.
+    pub sso: Option<Arc<[IdentityProvider]>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

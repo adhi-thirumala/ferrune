@@ -69,7 +69,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let body = match &s.phase {
         Phase::Starting => splash(t),
         Phase::RestoreFailed(err) => login::restore_failed(err, t),
-        Phase::Login(login) => login::view(login, t),
+        Phase::Login(login) => login::view(s, login, t),
         Phase::Session(session) => shell(s, session, t, &mut layer),
     };
     if !s.toasts.is_empty() {
