@@ -363,7 +363,7 @@ fn caption(caption: Option<&str>, formatted: Option<&FormattedBody>) -> Option<R
     caption.map(|c| rich(c, formatted))
 }
 
-fn message_content(msgtype: &MessageType) -> Content {
+pub(crate) fn message_content(msgtype: &MessageType) -> Content {
     let size = |s: Option<UInt>| s.map(u64::from);
     let px = |s: Option<UInt>| s.map(|v| u64::from(v).min(u64::from(u32::MAX)) as u32);
     match msgtype {

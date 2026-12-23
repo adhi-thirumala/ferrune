@@ -242,12 +242,15 @@ fn toasts(s: &State, t: &Theme) -> El {
     region.build(&kit)
 }
 
-/// Window-wide shortcuts, as in Element: ⌘/Ctrl+K opens the quick switcher, Escape backs out
-/// of replies, edits and menus.
+/// Window-wide shortcuts, as in Element: ⌘/Ctrl+K opens the quick switcher, ⌘/Ctrl+F searches
+/// the open room, Escape backs out of replies, edits and menus.
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     if key.is_command('k') {
         switcher::toggle(s);
         return true;
+    }
+    if key.is_command('f') && !key.mods.shift {
+        return search::shortcut(s, tx);
     }
     match &key.key {
         Key::Escape => {

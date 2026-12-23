@@ -61,7 +61,7 @@ pub use notifications::{Notify, PushChange, PushSettings};
 pub use polls::PollRequest;
 pub use room_admin::{Moderation, Role, RoomEdit, RoomMember, UserInfo};
 pub use room_settings::{RoomSettingsRequest, RoomSettingsUpdate};
-pub use search::{SearchRequest, SearchUpdate};
+pub use search::{Highlighted, Indexing, SearchHit, SearchQuery, SearchRequest, SearchUpdate};
 pub use secrets::SecretStore;
 pub use settings::{AccountInfo, AccountPage, CrossSigning, SettingsOp, SettingsRequest, SettingsUpdate};
 pub use spaces::{SpaceChild, SpaceHome, SpaceRequest, SpaceSummary};
