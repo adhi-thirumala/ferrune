@@ -9,7 +9,9 @@ use ferrune_core::{
     Command,
     vm::{Content, EventRow, Media, MediaRef},
 };
-use rune::{Cursor, El, MediaStream, Player, Tx, col, el, icon, row, text};
+#[cfg(not(target_os = "linux"))]
+use rune::MediaStream;
+use rune::{Cursor, El, MediaSource, Player, Tx, col, el, icon, row, text};
 use rune_kit::{Spinner, headless};
 
 use crate::{
@@ -73,6 +75,44 @@ pub enum Place {
     Lightbox,
 }
 
+/// A file's contents, held in memory for the platform's decoder to read.
+#[derive(Clone)]
+pub struct Clip {
+    #[cfg(not(target_os = "linux"))]
+    bytes: Arc<[u8]>,
+    /// Rune's in-memory streams answer GStreamer's reads with other lengths than asked for, which
+    /// its MP4 demuxer rejects. An anonymous memory file is read like any other, off the disk.
+    #[cfg(target_os = "linux")]
+    file: Arc<std::fs::File>,
+}
+
+impl Clip {
+    /// Copies the bytes on Linux, so large files are best prepared off the UI thread.
+    pub fn new(bytes: Arc<[u8]>) -> Result<Self, String> {
+        #[cfg(not(target_os = "linux"))]
+        return Ok(Self { bytes });
+        #[cfg(target_os = "linux")]
+        {
+            use std::io::Write;
+            let fd = rustix::fs::memfd_create("ferrune-media", rustix::fs::MemfdFlags::CLOEXEC).map_err(|err| err.to_string())?;
+            let mut file = std::fs::File::from(fd);
+            file.write_all(&bytes).map_err(|err| err.to_string())?;
+            Ok(Self { file: Arc::new(file) })
+        }
+    }
+
+    /// Valid while `self` lives.
+    fn source(&self, _track: &Track) -> MediaSource {
+        #[cfg(not(target_os = "linux"))]
+        return MediaStream::from_bytes(self.bytes.clone(), _track.mime.as_ref(), _track.extension.as_ref()).into();
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::fd::AsRawFd;
+            MediaSource::File(format!("/proc/self/fd/{}", self.file.as_raw_fd()).into())
+        }
+    }
+}
+
 /// Something playable.
 #[derive(Clone)]
 pub struct Track {
@@ -80,6 +120,8 @@ pub struct Track {
     pub kind: Kind,
     source: Source,
     mime: Arc<str>,
+    /// Some platforms' decoders go by it.
+    #[cfg_attr(target_os = "linux", expect(dead_code, reason = "GStreamer looks at the contents"))]
     extension: Arc<str>,
     /// As its event claims, until it is loaded.
     duration: Option<f64>,
@@ -141,6 +183,8 @@ struct Playback {
     place: Place,
     /// `None` while the file downloads.
     player: Option<Player>,
+    /// What the player reads, which may open it again after a pause.
+    clip: Option<Clip>,
     /// Whether it plays, or will once loaded.
     playing: bool,
     /// Where a drag of the seek bar is, which shows instead of the position.
@@ -255,6 +299,7 @@ fn start(s: &mut State, track: &Track, place: Place) {
         track: track.clone(),
         place,
         player: None,
+        clip: None,
         playing: true,
         scrub: None,
         shown: None,
@@ -262,7 +307,7 @@ fn start(s: &mut State, track: &Track, place: Place) {
     });
     match &track.source {
         Source::Remote(media) => s.send(Command::LoadPlayback(Some(media.clone()))),
-        Source::Bytes(bytes) => loaded(s, &track.key, Ok(bytes.clone())),
+        Source::Bytes(bytes) => loaded(s, &track.key, Clip::new(bytes.clone())),
     }
     refresh(s);
 }
@@ -327,15 +372,15 @@ fn next_speed(s: &mut State) {
 }
 
 /// The file asked for with [`Command::LoadPlayback`] arrived.
-pub fn loaded(s: &mut State, key: &str, bytes: Result<Arc<[u8]>, String>) {
+pub fn loaded(s: &mut State, key: &str, clip: Result<Clip, String>) {
     let waker = s.waker.clone();
     let Some(state) = state(s) else { return };
     let Some(current) = state.current.as_mut().filter(|c| *c.track.key == *key && c.player.is_none()) else { return };
-    match bytes {
-        Ok(bytes) => {
+    match clip {
+        Ok(clip) => {
             let track = &current.track;
-            let stream = MediaStream::from_bytes(bytes, track.mime.as_ref(), track.extension.as_ref());
-            let player = if track.kind == Kind::Video { Player::stream(stream) } else { Player::audio_stream(stream) };
+            let source = clip.source(track);
+            let player = if track.kind == Kind::Video { Player::new(source) } else { Player::audio(source) };
             match track.kind {
                 Kind::Voice => player.set_rate(state.speed),
                 Kind::Video => {
@@ -354,6 +399,7 @@ pub fn loaded(s: &mut State, key: &str, bytes: Result<Arc<[u8]>, String>) {
                 player.set_waker(waker);
             }
             current.player = Some(player);
+            current.clip = Some(clip);
         }
         Err(err) => state.fail("Couldn't download this file", err),
     }
@@ -731,7 +777,7 @@ mod tests {
         let mut app = app("voice-message");
         let second = voices(&app.state).remove(1);
         toggle(&mut app.state, &second, Place::View("!design:example.org".into()));
-        loaded(&mut app.state, &second.key, Ok((*b"not audio").into()));
+        loaded(&mut app.state, &second.key, Clip::new((*b"not audio").into()));
         app.frame(0.1);
         app.frame(0.2);
         let status = app.state.session().expect("signed in").features.player.status(&second);
@@ -752,5 +798,21 @@ mod tests {
         assert_eq!(extension("Voice message", "audio/ogg; codecs=opus"), "ogg");
         assert_eq!(extension("Voice message", "audio/mp4"), "m4a");
         assert_eq!(extension("Voice message", ""), "");
+    }
+
+    #[test]
+    #[ignore = "needs GStreamer"]
+    fn a_video_plays_in_the_viewer_until_it_closes() {
+        let mut app = app("lightbox-video");
+        app.frame(1.0);
+        let state = &app.state.session().expect("signed in").features.player;
+        let player = state.current.as_ref().and_then(|c| c.player.as_ref()).expect("a player");
+        assert_eq!(player.state(), rune::PlayerState::Playing);
+        assert_eq!(player.natural_size(), Some((480, 270)));
+        assert_eq!(player.has_sound(), Some(true));
+
+        app.state.session_mut().expect("signed in").lightbox = None;
+        app.frame(1.1);
+        assert!(app.state.session().is_some_and(|s| s.features.player.current.is_none()));
     }
 }

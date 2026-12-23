@@ -404,7 +404,7 @@ pub fn play(s: &mut State, track: &player::Track, position: f64) {
     wav.extend(samples);
     player::seek(s, track, position, true);
     player::toggle(s, track, player::Place::View("!design:example.org".into()));
-    player::loaded(s, &track.key, Ok(wav.into()));
+    player::loaded(s, &track.key, player::Clip::new(wav.into()));
 }
 
 /// Two voice messages, the first one playing.
@@ -441,7 +441,7 @@ fn video(s: &mut State) {
     let media = Media { width: Some(480), height: Some(270), ..attachment("Demo.mp4", "video/mp4", 3000) };
     say(s, [EventRow { content: Content::Video(media.clone()), ..message("video", "@bob:example.org", "Bob", 1, "") }]);
     crate::ui::lightbox::open(s, "video");
-    player::loaded(s, media.source.key(), Ok(CLIP.into()));
+    player::loaded(s, media.source.key(), player::Clip::new(CLIP.into()));
 }
 
 /// A three-second test clip with sound, made with GStreamer's test sources.

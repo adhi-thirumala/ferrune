@@ -21,6 +21,13 @@ url.workspace = true
 emojis.workspace = true
 ruma.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+
+# AVFoundation reads neither Ogg nor WebM, which voice messages come in.
+[target.'cfg(target_os = "macos")'.dependencies]
+rune = { workspace = true, features = ["ogg-audio"] }
+
 [lints]
 workspace = true
 

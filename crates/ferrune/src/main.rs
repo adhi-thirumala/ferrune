@@ -17,10 +17,14 @@ mod ui;
 
 use std::sync::Arc;
 
-use ferrune_core::{Command, Config, Engine};
+use ferrune_core::{Command, Config, Engine, Event};
 use rune::{App, AppSpec, Tx, WindowHandle, dirs::AppDirs, prefs::Prefs};
 
-use crate::{app::State, desktop::Desktop};
+use crate::{
+    app::State,
+    desktop::Desktop,
+    ui::player::{self, Clip},
+};
 
 const APP_ID: &str = "im.ferrune.Ferrune";
 
@@ -71,7 +75,14 @@ fn main() {
     });
     let sink = {
         let handle = handle.clone();
-        Arc::new(move |event| handle.update(move |s: &mut State, tx| s.apply(event, tx)))
+        Arc::new(move |event| match event {
+            // May copy a large file, so not on the UI thread.
+            Event::Playback { key, bytes } => {
+                let clip = bytes.and_then(Clip::new);
+                handle.update(move |s: &mut State, _: &mut Tx| player::loaded(s, &key, clip));
+            }
+            event => handle.update(move |s: &mut State, tx| s.apply(event, tx)),
+        })
     };
     let config = Config {
         data_dir: dirs.data().to_owned(),
