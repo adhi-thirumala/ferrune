@@ -691,6 +691,8 @@ fn bar_levels(waveform: &[f32], count: usize) -> Vec<f32> {
 mod tests {
     use rune::{App, AppSpec, Env, Key, Runtime, prefs::Prefs};
 
+    // The video tests may, rarely, hang: Rune's decoder for windowless runs pauses GStreamer after
+    // each picture, which can deadlock. The one for windows drops pictures instead.
     use ferrune_core::vm::TimelineRow;
 
     use super::*;

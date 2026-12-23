@@ -24,24 +24,47 @@ impl MediaProbe for PlatformProbe {
     }
 }
 
-/// Rune's thumbnailer and prober have no GStreamer backend, but its player, which does, opens a
-/// file and decodes a picture synchronously when pulled on a virtual clock, as headless runs do.
 #[cfg(target_os = "linux")]
 impl MediaProbe for PlatformProbe {
     fn probe(&self, path: &Path, video: bool, bounds: (u32, u32)) -> Result<MediaFacts, String> {
-        use rune::{Player, PlayerState, live::Wake, native_surface::Clock};
-
-        let player = if video { Player::video_only(path) } else { Player::audio(path) };
-        let surface = player.surface();
-        let source = surface.video_source().ok_or("the player has no source")?;
-        source.pull(surface, Clock::Virtual(0.0), &Wake::new(std::sync::Arc::new(|| {})), None);
-        if let PlayerState::Failed(err) = player.state() {
-            return Err(err);
+        // Pausing the decoder after its picture can deadlock within GStreamer (the sink's full
+        // queue against its preroll lock), so it runs on threads that can be left behind.
+        for _ in 0..2 {
+            let (answer, facts) = std::sync::mpsc::sync_channel(1);
+            let path = path.to_owned();
+            std::thread::Builder::new()
+                .name("ferrune-probe".into())
+                .spawn(move || answer.send(open(&path, video, bounds)))
+                .map_err(|err| err.to_string())?;
+            match facts.recv_timeout(PATIENCE) {
+                Ok(facts) => return facts,
+                Err(err) => tracing::warn!("a media file's details didn't arrive: {err}"),
+            }
         }
-        let frame = surface.latest_video_frame();
-        let picture = frame.as_ref().and_then(|frame| picture(frame.as_bytes()?, bounds));
-        Ok(MediaFacts { duration: duration(player.duration()), size: player.natural_size(), picture })
+        Err("reading the file took too long".into())
     }
+}
+
+/// How long one attempt at reading a file may take.
+#[cfg(target_os = "linux")]
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// Rune's thumbnailer and prober have no GStreamer backend, but its player, which does, opens a
+/// file and decodes a picture synchronously when pulled on a virtual clock, as headless runs do.
+#[cfg(target_os = "linux")]
+fn open(path: &Path, video: bool, bounds: (u32, u32)) -> Result<MediaFacts, String> {
+    use rune::{Player, PlayerState, live::Wake, native_surface::Clock};
+
+    let player = if video { Player::video_only(path) } else { Player::audio(path) };
+    let surface = player.surface();
+    let source = surface.video_source().ok_or("the player has no source")?;
+    source.pull(surface, Clock::Virtual(0.0), &Wake::new(std::sync::Arc::new(|| {})), None);
+    if let PlayerState::Failed(err) = player.state() {
+        return Err(err);
+    }
+    let frame = surface.latest_video_frame();
+    let picture = frame.as_ref().and_then(|frame| picture(frame.as_bytes()?, bounds));
+    Ok(MediaFacts { duration: duration(player.duration()), size: player.natural_size(), picture })
 }
 
 fn duration(seconds: Option<f64>) -> Option<std::time::Duration> {
