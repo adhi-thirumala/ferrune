@@ -10,6 +10,7 @@ mod app;
 mod desktop;
 mod icons;
 mod media;
+mod probe;
 mod secrets;
 mod theme;
 mod ui;
@@ -38,6 +39,7 @@ fn main() {
     let spec = AppSpec::<State> {
         min_size: Some((720.0, 480.0)),
         on_key: Some(ui::on_key),
+        poll: Some(ui::poll),
         setup: Some(State::setup),
         scenes: ui::scenes::SCENES,
         ..AppSpec::new("Ferrune", (1280.0, 820.0), || State::new(None, Desktop::new(Prefs::memory(), "logs".into())), ui::view)
@@ -78,6 +80,7 @@ fn main() {
         client_name: "Ferrune".into(),
         client_uri: "https://github.com/adhi-thirumala/ferrune".into(),
         secrets: Arc::new(secrets::OsSecrets::new(APP_ID)),
+        probe: Arc::new(probe::PlatformProbe),
     };
     let engine = match Engine::spawn(config, sink) {
         Ok(engine) => engine,

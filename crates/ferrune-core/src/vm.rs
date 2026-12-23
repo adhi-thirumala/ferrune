@@ -268,7 +268,7 @@ impl Content {
             Content::Text { body, .. } => body.plain().into(),
             Content::Image(m) => caption_or(m, "Image"),
             Content::Video(m) => caption_or(m, "Video"),
-            Content::Audio(m) => caption_or(m, "Audio"),
+            Content::Audio(m) => caption_or(m, if m.voice.is_some() { "Voice message" } else { "Audio" }),
             Content::File(m) => caption_or(m, "File"),
             Content::Sticker(m) => caption_or(m, "Sticker"),
             Content::Location { .. } => "Shared location".into(),
@@ -301,6 +301,8 @@ pub struct Media {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
+    /// Set for voice messages: their loudness over time, from 0 to 1; empty if not sent.
+    pub voice: Option<Arc<[f32]>>,
     pub caption: Option<RichText>,
 }
 

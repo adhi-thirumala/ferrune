@@ -14,7 +14,7 @@ use crate::{
         autocomplete,
         message::{row_key, timeline_row},
         room_info::{Panel, panel_header, show},
-        time,
+        time, voice,
         widgets::{avatar, icon_button},
     },
 };
@@ -165,7 +165,7 @@ fn thread_row(s: &State, t: &Theme, thread: &ThreadSummary) -> El {
         .on_press(move |s: &mut State, tx: &mut Tx| open(s, root.clone(), tx))
 }
 
-pub fn thread_panel(room: &RoomView, thread: &RoomView, t: &Theme) -> El {
+pub fn thread_panel(s: &State, room: &RoomView, thread: &RoomView, t: &Theme) -> El {
     let rows = col()
         .key("thread-timeline-rows")
         .w_full()
@@ -219,7 +219,7 @@ pub fn thread_panel(room: &RoomView, thread: &RoomView, t: &Theme) -> El {
     let mut column = col().w_full().h_full().child(panel_header(t, "Thread", Some(Panel::Threads))).child(timeline);
     let can_send = room.details.as_ref().is_none_or(|d| d.can_send && !d.tombstoned);
     if can_send {
-        column = column.child(composer(t, thread));
+        column = column.child(composer(s, t, thread));
     }
     column
 }
@@ -228,7 +228,7 @@ fn open_thread(s: &State) -> Option<&RoomView> {
     s.session()?.room.as_ref()?.right.thread.as_deref()
 }
 
-fn composer(t: &Theme, thread: &RoomView) -> El {
+fn composer(s: &State, t: &Theme, thread: &RoomView) -> El {
     let has_text = !thread.composer.text.trim().is_empty();
     let placeholder = match thread.mode {
         ComposerMode::Edit { .. } => "Edit message",
@@ -261,6 +261,9 @@ fn composer(t: &Theme, thread: &RoomView) -> El {
                     }
                 })),
         );
+    }
+    if let Some(recording) = voice::panel(s, t, thread) {
+        return column.child(recording);
     }
     let input = text_input(&thread.composer, font::MESSAGE)
         .key("thread-composer")
@@ -300,6 +303,7 @@ fn composer(t: &Theme, thread: &RoomView) -> El {
             .fill(t.bg_canvas)
             .border(1.0, t.border_interactive_secondary)
             .child(input)
+            .children(voice::button(t, thread).map(|b| b.mb(6.0)))
             .child(send_button.mb(6.0)),
     )
 }

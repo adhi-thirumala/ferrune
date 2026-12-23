@@ -1,17 +1,638 @@
-//! Audio and voice message playback in the timeline, and video playback in the viewer.
+//! Audio and voice message playback in the timeline and the composer, and the player behind the
+//! video viewer. At most one file plays; its [`Player`] lives here rather than in the row that
+//! shows it, so scrolling the row away doesn't stop it. Files play from memory: decrypted media
+//! never touches the disk.
 
-use ferrune_core::vm::{EventRow, Media};
-use rune::El;
+use std::{collections::HashMap, sync::Arc, time::Duration};
+
+use ferrune_core::{
+    Command,
+    vm::{Content, EventRow, Media, MediaRef},
+};
+use rune::{Cursor, El, MediaStream, Player, Tx, col, el, icon, row, text};
+use rune_kit::{Spinner, headless};
 
 use crate::{
-    app::{RoomView, State},
-    theme::Theme,
+    app::{RoomView, Session, State, event},
+    icons,
+    theme::{Theme, font},
+    ui::{message, time},
 };
 
-#[derive(Default)]
-pub struct PlayerState {}
+/// How often the position is checked while something plays. The view only rebuilds when what it
+/// shows changes.
+const TICK: Duration = Duration::from_millis(50);
+/// Bars drawn for a voice message, whatever its waveform's length.
+const BARS: usize = 48;
+const BAR_WIDTH: f32 = 2.0;
+const BAR_GAP: f32 = 2.0;
+const BAR_HEIGHT: f32 = 28.0;
+/// Steps a seek bar visibly moves in.
+const SLIDER_STEPS: f64 = 400.0;
+/// What one arrow key press skips, in seconds.
+pub const SKIP: f64 = 5.0;
+const SPEEDS: [f32; 4] = [1.0, 1.5, 2.0, 0.5];
+
+pub struct PlayerState {
+    current: Option<Playback>,
+    /// Where files stopped before their end continue, in seconds, by media key.
+    positions: HashMap<Arc<str>, f64>,
+    failed: HashMap<Arc<str>, Failure>,
+    /// For voice messages.
+    speed: f32,
+    /// For videos.
+    pub volume: f32,
+    pub muted: bool,
+}
+
+impl Default for PlayerState {
+    fn default() -> Self {
+        Self { current: None, positions: HashMap::new(), failed: HashMap::new(), speed: SPEEDS[0], volume: 1.0, muted: false }
+    }
+}
+
+struct Failure {
+    message: &'static str,
+    detail: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Voice,
+    Audio,
+    Video,
+}
+
+/// Where the controls of a file are. It stops once they are gone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// A message of the open room, or its open thread, by view ID.
+    View(Arc<str>),
+    /// The unsent recording of a view.
+    Draft(Arc<str>),
+    Lightbox,
+}
+
+/// Something playable.
+#[derive(Clone)]
+pub struct Track {
+    pub key: Arc<str>,
+    pub kind: Kind,
+    source: Source,
+    mime: Arc<str>,
+    extension: Arc<str>,
+    /// As its event claims, until it is loaded.
+    duration: Option<f64>,
+}
+
+#[derive(Clone)]
+enum Source {
+    Remote(MediaRef),
+    Bytes(Arc<[u8]>),
+}
+
+impl Track {
+    pub fn remote(media: &Media, kind: Kind) -> Self {
+        let mime = media.mime.clone().unwrap_or_default();
+        Self {
+            key: media.source.key().clone(),
+            kind,
+            source: Source::Remote(media.source.clone()),
+            extension: extension(&media.name, &mime).into(),
+            mime,
+            duration: media.duration_ms.map(|ms| ms as f64 / 1000.0),
+        }
+    }
+
+    /// An encoded recording that wasn't sent yet.
+    pub fn recording(key: Arc<str>, voice: &ferrune_core::VoiceMessage) -> Self {
+        Self {
+            key,
+            kind: Kind::Voice,
+            source: Source::Bytes(voice.ogg.clone()),
+            mime: "audio/ogg".into(),
+            extension: "ogg".into(),
+            duration: Some(voice.duration.as_secs_f64()),
+        }
+    }
+}
+
+/// The container a file name or MIME type stands for, which some platforms' decoders go by.
+fn extension(name: &str, mime: &str) -> String {
+    if let Some((_, extension)) = name.rsplit_once('.').filter(|(_, e)| (1..=4).contains(&e.len()) && e.is_ascii()) {
+        return extension.to_ascii_lowercase();
+    }
+    let subtype = mime.split(';').next().and_then(|m| m.split_once('/'));
+    match subtype {
+        Some((_, "mpeg" | "mp3")) => "mp3",
+        Some(("audio", "mp4" | "x-m4a" | "aac")) => "m4a",
+        Some((_, "x-wav" | "wave" | "vnd.wave")) => "wav",
+        Some((_, "opus")) => "ogg",
+        Some((_, "quicktime")) => "mov",
+        Some((_, "x-matroska")) => "mkv",
+        Some((_, other)) => other,
+        None => "",
+    }
+    .to_owned()
+}
+
+struct Playback {
+    track: Track,
+    place: Place,
+    /// `None` while the file downloads.
+    player: Option<Player>,
+    /// Whether it plays, or will once loaded.
+    playing: bool,
+    /// Where a drag of the seek bar is, which shows instead of the position.
+    scrub: Option<f64>,
+    shown: Option<Shown>,
+    /// The version of the view the controls were last found in.
+    version: u64,
+}
+
+/// What the controls show of a playback, to rebuild them only when it changes.
+#[derive(Clone, Copy, PartialEq)]
+struct Shown {
+    playing: bool,
+    second: u64,
+    step: u64,
+}
+
+impl Playback {
+    fn duration(&self) -> Option<f64> {
+        self.player.as_ref().and_then(Player::duration).or(self.track.duration).filter(|d| *d > 0.0)
+    }
+
+    fn position(&self) -> Option<f64> {
+        self.scrub.or_else(|| self.player.as_ref().map(Player::time))
+    }
+
+    fn shown(&self) -> Shown {
+        let position = self.position().unwrap_or_default();
+        let steps = if self.track.kind == Kind::Voice { BARS as f64 } else { SLIDER_STEPS };
+        let step = self.duration().map_or(0.0, |d| position / d * steps);
+        Shown { playing: self.playing, second: position as u64, step: step as u64 }
+    }
+}
+
+/// What to draw for one file.
+pub struct Status<'a> {
+    pub playing: bool,
+    pub loading: bool,
+    pub position: f64,
+    pub duration: Option<f64>,
+    /// Set once loaded, for a video to draw.
+    pub player: Option<&'a Player>,
+    /// Why it can't play, and the details.
+    pub failure: Option<(&'static str, &'a str)>,
+}
+
+impl PlayerState {
+    pub fn status(&self, track: &Track) -> Status<'_> {
+        let current = self.current.as_ref().filter(|c| c.track.key == track.key);
+        let stored = self.positions.get(&track.key).copied();
+        Status {
+            playing: current.is_some_and(|c| c.playing),
+            loading: current.is_some_and(|c| c.player.is_none()),
+            position: current.and_then(Playback::position).or(stored).unwrap_or_default(),
+            duration: current.and_then(Playback::duration).or(track.duration),
+            player: current.and_then(|c| c.player.as_ref()),
+            failure: self.failed.get(&track.key).map(|f| (f.message, f.detail.as_str())),
+        }
+    }
+
+    /// Takes the current playback, remembering where it was; reports whether it was still
+    /// downloading.
+    fn take(&mut self) -> bool {
+        let Some(current) = self.current.take() else { return false };
+        match current.position().filter(|p| *p > 0.0 && !ended(&current)) {
+            Some(position) => self.positions.insert(current.track.key.clone(), position),
+            None if current.player.is_some() => self.positions.remove(&current.track.key),
+            None => None,
+        };
+        current.player.is_none()
+    }
+
+    fn fail(&mut self, message: &'static str, detail: String) {
+        if let Some(current) = self.current.take() {
+            tracing::info!("{message} ({}): {detail}", current.track.mime);
+            self.failed.insert(current.track.key, Failure { message, detail });
+        }
+    }
+}
+
+fn ended(playback: &Playback) -> bool {
+    playback.player.as_ref().is_some_and(|p| p.state() == rune::PlayerState::Ended)
+}
+
+fn state(s: &mut State) -> Option<&mut PlayerState> {
+    s.session_mut().map(|s| &mut s.features.player)
+}
+
+/// Plays `track`, or pauses it if it plays. Whatever else played stops, and continues from
+/// there when it is played again.
+pub fn toggle(s: &mut State, track: &Track, place: Place) {
+    let Some(state) = state(s) else { return };
+    match state.current.as_mut().filter(|c| c.track.key == track.key) {
+        Some(current) => {
+            current.playing = !current.playing;
+            match &current.player {
+                Some(player) if current.playing => player.play(),
+                Some(player) => player.pause(),
+                None => {}
+            }
+            refresh(s);
+        }
+        None => start(s, track, place),
+    }
+}
+
+fn start(s: &mut State, track: &Track, place: Place) {
+    stop(s);
+    let Some(state) = state(s) else { return };
+    state.failed.remove(&track.key);
+    state.current = Some(Playback {
+        track: track.clone(),
+        place,
+        player: None,
+        playing: true,
+        scrub: None,
+        shown: None,
+        version: 0,
+    });
+    match &track.source {
+        Source::Remote(media) => s.send(Command::LoadPlayback(Some(media.clone()))),
+        Source::Bytes(bytes) => loaded(s, &track.key, Ok(bytes.clone())),
+    }
+    refresh(s);
+}
+
+/// Stops whatever plays; it continues from there when played again.
+pub fn stop(s: &mut State) {
+    refresh(s);
+    if state(s).is_some_and(PlayerState::take) {
+        s.send(Command::LoadPlayback(None));
+    }
+}
+
+/// Moves `track` to `seconds`; `done` ends a drag. What doesn't play yet will start there.
+pub fn seek(s: &mut State, track: &Track, seconds: f64, done: bool) {
+    let Some(state) = state(s) else { return };
+    match state.current.as_mut().filter(|c| c.track.key == track.key) {
+        Some(Playback { player: Some(player), scrub, playing, .. }) => {
+            *scrub = (!done).then_some(seconds);
+            match (done, track.kind) {
+                // Moving away from the end carries on playing, or stays paused there.
+                (true, _) => {
+                    player.seek(seconds);
+                    if *playing { player.play() } else { player.pause() }
+                }
+                (false, Kind::Video) => player.seek_fast(seconds),
+                (false, _) => {}
+            }
+        }
+        _ => drop(state.positions.insert(track.key.clone(), seconds)),
+    }
+    refresh(s);
+    redraw_rows(s);
+}
+
+/// Skips `delta` seconds in what plays now.
+pub fn skip(s: &mut State, delta: f64) {
+    let Some(current) = state(s).and_then(|s| s.current.as_ref()) else { return };
+    let end = current.duration().unwrap_or(f64::MAX);
+    if let Some(position) = current.position() {
+        let track = current.track.clone();
+        seek(s, &track, (position + delta).clamp(0.0, end), true);
+    }
+}
+
+pub fn set_volume(s: &mut State, volume: f32, muted: bool) {
+    let Some(state) = state(s) else { return };
+    (state.volume, state.muted) = (volume, muted);
+    if let Some(player) = state.current.as_ref().filter(|c| c.track.kind == Kind::Video).and_then(|c| c.player.as_ref()) {
+        player.set_volume(volume);
+        player.set_muted(muted);
+    }
+}
+
+fn next_speed(s: &mut State) {
+    let Some(state) = state(s) else { return };
+    let at = SPEEDS.iter().position(|speed| *speed == state.speed).unwrap_or_default();
+    state.speed = SPEEDS[(at + 1) % SPEEDS.len()];
+    if let Some(player) = state.current.as_ref().filter(|c| c.track.kind == Kind::Voice).and_then(|c| c.player.as_ref()) {
+        player.set_rate(state.speed);
+    }
+    redraw_rows(s);
+}
+
+/// The file asked for with [`Command::LoadPlayback`] arrived.
+pub fn loaded(s: &mut State, key: &str, bytes: Result<Arc<[u8]>, String>) {
+    let waker = s.waker.clone();
+    let Some(state) = state(s) else { return };
+    let Some(current) = state.current.as_mut().filter(|c| *c.track.key == *key && c.player.is_none()) else { return };
+    match bytes {
+        Ok(bytes) => {
+            let track = &current.track;
+            let stream = MediaStream::from_bytes(bytes, track.mime.as_ref(), track.extension.as_ref());
+            let player = if track.kind == Kind::Video { Player::stream(stream) } else { Player::audio_stream(stream) };
+            match track.kind {
+                Kind::Voice => player.set_rate(state.speed),
+                Kind::Video => {
+                    player.set_volume(state.volume);
+                    player.set_muted(state.muted);
+                }
+                Kind::Audio => {}
+            }
+            if let Some(position) = state.positions.get(&track.key) {
+                player.seek(*position);
+            }
+            if current.playing {
+                player.play();
+            }
+            if let Some(waker) = waker {
+                player.set_waker(waker);
+            }
+            current.player = Some(player);
+        }
+        Err(err) => state.fail("Couldn't download this file", err),
+    }
+    redraw_rows(s);
+}
+
+/// Follows the playback; true when its controls need drawing again.
+pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(session) = s.session_mut() else { return false };
+    if session.features.player.current.is_none() {
+        return false;
+    }
+    if !controls_shown(session) {
+        stop(s);
+        return true;
+    }
+    let state = &mut session.features.player;
+    let current = state.current.as_mut().expect("checked above");
+    let Some(player) = &current.player else { return false };
+    let next = match player.state() {
+        rune::PlayerState::Failed(err) => {
+            state.fail("This file can't be played here", err);
+            redraw_rows(s);
+            return true;
+        }
+        rune::PlayerState::Ended if current.playing => {
+            current.playing = false;
+            next_voice(session)
+        }
+        _ => None,
+    };
+    if let Some((track, place)) = next {
+        start(s, &track, place);
+        return true;
+    }
+    let current = session.features.player.current.as_mut().expect("still there");
+    if current.playing {
+        tx.wake_after(TICK);
+    }
+    let shown = Some(current.shown());
+    if current.shown == shown {
+        return false;
+    }
+    current.shown = shown;
+    redraw_rows(s);
+    true
+}
+
+/// Whether the current playback still has controls: its message may have been deleted or its
+/// room, thread or viewer closed.
+fn controls_shown(session: &mut Session) -> bool {
+    let Some(current) = &mut session.features.player.current else { return false };
+    match &current.place {
+        Place::Lightbox => session.lightbox.is_some(),
+        Place::Draft(view) => session.features.voice.is_ready(view),
+        Place::View(id) => {
+            let Some(view) = session.room.as_ref().and_then(|room| room.view(id)) else { return false };
+            if view.version == current.version {
+                return true;
+            }
+            current.version = view.version;
+            view.items.iter().rev().filter_map(|row| event(row)).any(|event| match &event.content {
+                Content::Audio(media) => *media.source.key() == current.track.key,
+                _ => false,
+            })
+        }
+    }
+}
+
+/// The voice message right after the one that ended, which Element plays next.
+fn next_voice(session: &Session) -> Option<(Track, Place)> {
+    let current = session.features.player.current.as_ref()?;
+    let Place::View(id) = &current.place else { return None };
+    let view = session.room.as_ref()?.view(id)?;
+    let voice = |event: &EventRow| match &event.content {
+        Content::Audio(media) if media.voice.is_some() => Some(Track::remote(media, Kind::Voice)),
+        _ => None,
+    };
+    let mut messages = view.items.iter().filter_map(|row| event(row)).filter(|event| event.is_message());
+    messages.find(|event| voice(event).is_some_and(|track| track.key == current.track.key))?;
+    messages.next().and_then(voice).map(|track| (track, current.place.clone()))
+}
+
+/// Draws the controls again on the next poll.
+fn refresh(s: &mut State) {
+    if let Some(current) = state(s).and_then(|s| s.current.as_mut()) {
+        current.shown = None;
+    }
+}
+
+/// Timeline rows are only rebuilt when their view's version changes.
+fn redraw_rows(s: &mut State) {
+    let Some(session) = s.session_mut() else { return };
+    let Some(room) = &mut session.room else { return };
+    room.version += 1;
+    if let Some(thread) = &mut room.right.thread {
+        thread.version += 1;
+    }
+}
 
 /// An audio file or voice message in the timeline.
-pub fn audio(_s: &State, t: &Theme, _view: &RoomView, _event: &EventRow, media: &Media) -> El {
-    super::message::file(t, media)
+pub fn audio(s: &State, t: &Theme, view: &RoomView, event: &EventRow, media: &Media) -> El {
+    let Some(session) = s.session() else { return el() };
+    let place = Place::View(view.id.clone());
+    let (track, controls) = match &media.voice {
+        Some(waveform) => {
+            let track = Track::remote(media, Kind::Voice);
+            let controls = voice_controls(&session.features.player, t, &event.id, &track, waveform, place);
+            (track, controls)
+        }
+        None => {
+            let track = Track::remote(media, Kind::Audio);
+            let controls = audio_controls(&session.features.player, t, &event.id, &track, media, place);
+            (track, controls)
+        }
+    };
+    let mut column = col().gap(4.0).child(
+        controls.padding(12.0).radius(12.0).fill(t.bg_subtle_secondary).self_start(),
+    );
+    if let Some((message, detail)) = session.features.player.status(&track).failure {
+        column = column.child(
+            row()
+                .role("alert")
+                .gap(6.0)
+                .center_y()
+                .help(detail)
+                .child(icon(&icons::ERROR, 16.0).color(t.icon_critical))
+                .child(text(message).font(font::BODY_SM).color(t.text_critical))
+                .child(message::download_button(t, &format!("{}-save", event.id), media, 28.0)),
+        );
+    }
+    if let Some(caption) = &media.caption {
+        column = column.child(message::rich_text(t, caption, t.text_primary));
+    }
+    column
+}
+
+/// Play or pause, the time, the waveform to seek in and the speed.
+pub fn voice_controls(state: &PlayerState, t: &Theme, id: &str, track: &Track, waveform: &[f32], place: Place) -> El {
+    let status = state.status(track);
+    let speed = format!("{}×", state.speed);
+    row()
+        .key(format!("{id}-voice"))
+        .role("group")
+        .label("Voice message")
+        .gap(12.0)
+        .center_y()
+        .child(play_button(t, id, track, &status, place))
+        .child(clock(t, &status, 76.0))
+        .child(waveform_bar(t, id, track, &status, waveform))
+        .child(
+            el().key(format!("{id}-speed"))
+                .role("button")
+                .label(format!("Playback speed {speed}"))
+                .help("Playback speed")
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .w(40.0)
+                .h(24.0)
+                .radius(12.0)
+                .center()
+                .fill(t.bg_canvas)
+                .hover_fill(t.bg_tertiary_hovered)
+                .child(text(speed).font(font::BODY_XS).color(t.text_secondary))
+                .on_press(next_speed),
+        )
+}
+
+fn audio_controls(state: &PlayerState, t: &Theme, id: &str, track: &Track, media: &Media, place: Place) -> El {
+    let status = state.status(track);
+    let mut about = col().grow(1.0).shrink().child(text(media.name.as_ref()).font(font::BODY_MD_SEMI).color(t.text_primary).truncate());
+    if let Some(size) = media.size {
+        about = about.child(text(message::human_size(size)).font(font::BODY_SM).color(t.text_secondary));
+    }
+    col()
+        .key(format!("{id}-audio"))
+        .role("group")
+        .label(format!("Audio file {}", media.name))
+        .w(360.0)
+        .gap(4.0)
+        .child(
+            row()
+                .gap(12.0)
+                .center_y()
+                .child(play_button(t, id, track, &status, place))
+                .child(about)
+                .child(message::download_button(t, &format!("{id}-download"), media, 32.0)),
+        )
+        .child(row().gap(12.0).center_y().child(seek_bar(&t.kit(), id, track, &status)).child(clock(t, &status, 76.0)))
+}
+
+/// A round play or pause button.
+fn play_button(t: &Theme, id: &str, track: &Track, status: &Status, place: Place) -> El {
+    let (glyph, label) = if status.playing { (&icons::PAUSE_SOLID, "Pause") } else { (&icons::PLAY_SOLID, "Play") };
+    let track = track.clone();
+    el().key(format!("{id}-play"))
+        .role("button")
+        .label(label)
+        .help(label)
+        .busy(status.loading)
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .size(32.0, 32.0)
+        .radius(16.0)
+        .center()
+        .fill(t.bg_canvas)
+        .hover_fill(t.bg_tertiary_hovered)
+        .child(if status.loading { Spinner::new().size(16.0).build(&t.kit()) } else { icon(glyph, 20.0).color(t.icon_primary) })
+        .on_press(move |s: &mut State| toggle(s, &track, place.clone()))
+}
+
+/// The length, and once started the position too.
+pub fn clock_text(status: &Status) -> String {
+    match status.duration.map(time::length) {
+        Some(total) if status.position > 0.0 || status.playing => format!("{} / {total}", time::length(status.position)),
+        Some(total) => total,
+        None => time::length(status.position),
+    }
+}
+
+fn clock(t: &Theme, status: &Status, width: f32) -> El {
+    text(clock_text(status)).font(font::BODY_SM).font_features([(*b"tnum", 1)]).color(t.text_secondary).w(width)
+}
+
+/// A slider over the length of `track`, filling its parent.
+pub fn seek_bar(kit: &rune_kit::Kit, id: &str, track: &Track, status: &Status) -> El {
+    let duration = status.duration.unwrap_or_default() as f32;
+    let track = track.clone();
+    rune_kit::Slider::new(format!("{id}-seek"), (status.position as f32).min(duration))
+        .range(0.0..=duration.max(0.001))
+        .keyboard_step(SKIP as f32)
+        .label("Position")
+        .hide_label()
+        .value_text(clock_text(status))
+        .control_size(rune_kit::ControlSize::Mini)
+        .fill()
+        .disabled(duration == 0.0)
+        .on_change(move |s: &mut State, value, done| seek(s, &track, f64::from(value), done))
+        .build(kit)
+}
+
+/// The waveform as bars, filled up to the position; a slider like [`seek_bar`].
+fn waveform_bar(t: &Theme, id: &str, track: &Track, status: &Status, waveform: &[f32]) -> El {
+    let duration = status.duration.unwrap_or_default();
+    let played = if duration > 0.0 { (status.position / duration * BARS as f64) as usize } else { 0 };
+    let track = track.clone();
+    headless::Slider::new(format!("{id}-waveform"), status.position.min(duration) as f32)
+        .range(0.0..=duration.max(0.001) as f32)
+        .keyboard_step(SKIP as f32)
+        .label("Position")
+        .disabled(duration == 0.0)
+        .on_change(move |s: &mut State, value, done| seek(s, &track, f64::from(value), done))
+        .content(bars(t, bar_levels(waveform, BARS).into_iter().enumerate().map(|(i, level)| (level, i < played))))
+        .build()
+        .a11y_value(clock_text(status))
+}
+
+/// Level bars from the left, highlighted where the flag is set.
+pub fn bars(t: &Theme, levels: impl Iterator<Item = (f32, bool)>) -> El {
+    row().w(BARS as f32 * (BAR_WIDTH + BAR_GAP)).h(BAR_HEIGHT).gap(BAR_GAP).center_y().children(levels.map(|(level, highlighted)| {
+        el().w(BAR_WIDTH)
+            .h(BAR_WIDTH + level.clamp(0.0, 1.0) * (BAR_HEIGHT - BAR_WIDTH))
+            .radius(BAR_WIDTH / 2.0)
+            .fill(if highlighted { t.icon_accent } else { t.icon_tertiary })
+            .a11y_hidden()
+    }))
+}
+
+/// `count` bars for a waveform of any length: averaged down, or stretched when it is shorter.
+fn bar_levels(waveform: &[f32], count: usize) -> Vec<f32> {
+    if waveform.is_empty() {
+        return vec![0.0; count];
+    }
+    let len = waveform.len();
+    (0..count)
+        .map(|bar| {
+            let start = bar * len / count;
+            let end = ((bar + 1) * len / count).max(start + 1);
+            waveform[start..end].iter().sum::<f32>() / (end - start) as f32
+        })
+        .collect()
 }

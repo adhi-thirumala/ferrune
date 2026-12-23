@@ -28,6 +28,7 @@ use crate::{
     url_previews::UrlPreviews,
     spaces::{SpaceRooms, Spaces},
     call::Calls,
+    voice,
 };
 
 /// How long ending a session waits for its tasks, a call's hang-up included.
@@ -137,6 +138,8 @@ struct Session {
     settings: Settings,
     spaces: Spaces,
     calls: Calls,
+    /// The download of the file to play next.
+    playback: Option<Task>,
     features: Features,
     _watchers: Vec<Task>,
 }
@@ -166,9 +169,9 @@ impl Session {
     /// Ends the session and hands back its client: hangs up a call, stops syncing and lets
     /// every task of the session wind down, so nothing uses the client or its stores after.
     async fn end(self) -> Client {
-        let Self { ctx, client, sync, rooms, open, crypto, settings, spaces, calls, features, _watchers } = self;
+        let Self { ctx, client, sync, rooms, open, crypto, settings, spaces, calls, playback, features, _watchers } = self;
         // Dropping the parts aborts their watchers; a call sees its controls close and hangs up.
-        drop((rooms, open, crypto, settings, spaces, calls, features, _watchers));
+        drop((rooms, open, crypto, settings, spaces, calls, playback, features, _watchers));
         sync.stop().await;
         ctx.tasks.end().await;
         client
@@ -352,6 +355,10 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         }
         Command::Media { media, size } => media::fetch(ctx.clone(), session.client.clone(), media, size),
         Command::SaveMedia { media, path } => media::save(ctx.clone(), session.client.clone(), media, path),
+        Command::LoadPlayback(media) => {
+            session.playback = media.map(|media| media::load_playback(ctx.clone(), session.client.clone(), media));
+        }
+        Command::EncodeVoice { id, wav } => voice::encode(ctx.clone(), id, wav),
         command @ (Command::Recover(_)
         | Command::EnableRecovery
         | Command::ResetRecoveryKey
@@ -423,7 +430,7 @@ async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_s
     let crypto = Crypto::start(ctx.clone(), client.clone());
     let spaces = Spaces::start(ctx.clone(), client.clone()).await;
     let features = Features::start(ctx, &client);
-    Ok(Session { ctx: ctx.clone(), client, sync, rooms, open: None, crypto, settings, spaces, calls, features, _watchers: watchers })
+    Ok(Session { ctx: ctx.clone(), client, sync, rooms, open: None, crypto, settings, spaces, calls, playback: None, features, _watchers: watchers })
 }
 
 fn watch_sync(ctx: Arc<Ctx>, sync: Arc<SyncService>) -> Task {

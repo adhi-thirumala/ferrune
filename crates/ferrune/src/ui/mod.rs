@@ -242,11 +242,20 @@ fn toasts(s: &State, t: &Theme) -> El {
     region.build(&kit)
 }
 
+/// Runs before each frame: follows what plays and records.
+pub fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
+    // Both always run.
+    player::poll(s, tx) | voice::poll(s, tx)
+}
+
 /// Window-wide shortcuts, as in Element: ⌘/Ctrl+K opens the quick switcher, Escape backs out
 /// of replies, edits and menus.
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     if key.is_command('k') {
         switcher::toggle(s);
+        return true;
+    }
+    if lightbox::on_key(s, key, tx) {
         return true;
     }
     match &key.key {

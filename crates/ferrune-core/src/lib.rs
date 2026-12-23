@@ -56,6 +56,7 @@ pub use eyeball_im::VectorDiff;
 pub use history::{HistoryRequest, HistoryUpdate};
 pub use knocks::{KnockRequest, KnockUpdate};
 pub use location::{LocationRequest, LocationUpdate};
+pub use media::{MAX_IN_MEMORY, MediaFacts, MediaProbe, Picture};
 pub use message_actions::{ActionRequest, ActionUpdate};
 pub use notifications::{Notify, PushChange, PushSettings};
 pub use polls::PollRequest;
@@ -70,7 +71,7 @@ pub use threads::{ThreadReply, ThreadSummary};
 use tokio::sync::mpsc;
 pub use url_previews::{PreviewRequest, PreviewUpdate};
 use vm::*;
-pub use voice::VoiceRequest;
+pub use voice::{VOICE_RATE, VoiceMessage, VoiceRequest};
 pub use zeroize::Zeroizing;
 
 /// Receives engine events on an engine worker thread. Implementations hand them to the UI
@@ -88,6 +89,7 @@ pub struct Config {
     pub client_name: String,
     pub client_uri: String,
     pub secrets: Arc<dyn SecretStore>,
+    pub probe: Arc<dyn MediaProbe>,
 }
 
 /// Requests from the UI. Commands about the open room apply to the room last opened with
@@ -136,6 +138,12 @@ pub enum Command {
     Media { media: MediaRef, size: MediaSize },
     /// Download the original file and write it to `path`.
     SaveMedia { media: MediaRef, path: PathBuf },
+    /// Download a file to play it, in place of any still downloading; answered with
+    /// [`Event::Playback`]. `None` only cancels.
+    LoadPlayback(Option<MediaRef>),
+    /// Encode a recording, a 16-bit mono WAV file at [`VOICE_RATE`], as a voice message;
+    /// answered with [`Event::VoiceEncoded`] carrying the same `id`.
+    EncodeVoice { id: Arc<str>, wav: Vec<u8> },
 
     Recover(Zeroizing<String>),
     EnableRecovery,
@@ -277,6 +285,9 @@ pub enum Event {
     Typing { room: Arc<str>, typing: Typing },
 
     Media { key: Arc<str>, size: MediaSize, bytes: Result<Arc<[u8]>, String> },
+    /// The file a [`Command::LoadPlayback`] asked for.
+    Playback { key: Arc<str>, bytes: Result<Arc<[u8]>, String> },
+    VoiceEncoded { id: Arc<str>, voice: Result<VoiceMessage, String> },
 
     Security(Security),
     Verification(Option<Verification>),

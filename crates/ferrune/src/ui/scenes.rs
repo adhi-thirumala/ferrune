@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use ferrune_core::{
     AccountInfo, CrossSigning, Device, Moderation, PublicRoom, PushSettings, Role, RoomMember, ServerInfo, SpaceChild,
-    SpaceHome, SpaceSummary, SyncStatus, ThreadReply, ThreadSummary, UserInfo,
+    SpaceHome, SpaceSummary, SyncStatus, ThreadReply, ThreadSummary, UserInfo, VoiceMessage,
     vm::{
         Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, Member, NotifyMode, Pagination, Reaction,
         ReplyPreview, RichText,
@@ -28,6 +28,8 @@ use crate::{
         call::Picker,
         emoji_picker::{EmojiState, Target},
         lightbox::Lightbox,
+        player,
+        voice,
         create_room::{CreateForm, Explore, RoomDialog, UserSearch},
         room_info::{Panel, RightPanel},
         settings::{Form, SettingsData, SettingsView, Tab},
@@ -93,14 +95,32 @@ pub const SCENES: &[Scene] = &[
                 width: Some(1280),
                 height: Some(820),
                 duration_ms: None,
+                voice: None,
                 caption: None,
             },
-            video: false,
+            video: None,
+            full_screen: false,
             sender: "@bob:example.org".into(),
             sender_name: "Bob".into(),
             ts: now() - 2 * 60_000,
             zoom: ImageZoom::new(),
         });
+    }),
+    ("lightbox-video", video),
+    ("voice-message", voice_messages),
+    ("audio-file", audio_files),
+    ("voice-recording", |s| {
+        home(s);
+        let levels = (0..36).map(|i: i32| 0.45 + 0.4 * (i as f32 * 0.7).sin());
+        voice::preview(&mut session(s).features.voice, &"!design:example.org".into(), levels);
+    }),
+    ("voice-draft", |s| {
+        home(s);
+        let session = session(s);
+        let room = session.room.as_mut().expect("home opens a room");
+        room.mode = ComposerMode::Reply(room.items[3].clone());
+        let recording = VoiceMessage { ogg: Arc::new([]), duration: std::time::Duration::from_millis(7400), waveform: waveform() };
+        voice::preview_ready(&mut session.features.voice, &"!design:example.org".into(), recording);
     }),
     ("settings-account", |s| settings(s, Tab::Account)),
     ("settings-sessions", |s| settings(s, Tab::Sessions)),
@@ -346,6 +366,86 @@ fn call(s: &mut State, presenting: bool) {
         surface.push_bytes(rune::native_surface::synthetic(1280, 720, n as u64 * 40), 1).expect("valid picture");
     }
 }
+
+fn attachment(name: &str, mime: &str, duration_ms: u64) -> Media {
+    Media {
+        name: name.into(),
+        source: MediaRef::preview(&format!("mxc://example.org/{}", name.replace(' ', "-"))),
+        thumbnail: None,
+        mime: Some(mime.into()),
+        size: Some(1_204_133),
+        width: None,
+        height: None,
+        duration_ms: Some(duration_ms),
+        voice: None,
+        caption: None,
+    }
+}
+
+fn waveform() -> Arc<[f32]> {
+    (0..100).map(|i| i as f32).map(|i| (0.55 + 0.45 * (i * 0.21).sin()) * (0.6 + 0.4 * (i * 1.3).cos()).abs()).collect()
+}
+
+/// Adds `messages` to the open room.
+fn say(s: &mut State, messages: impl IntoIterator<Item = EventRow>) {
+    let room = session(s).room.as_mut().expect("home opens a room");
+    room.items.extend(messages.into_iter().map(|message| Arc::new(TimelineRow::Event(Box::new(message)))));
+}
+
+/// Plays `track` from `position`, as the bytes of a quiet tone.
+fn play(s: &mut State, track: &player::Track, position: f64) {
+    const RATE: u32 = 8000;
+    let samples: Vec<u8> = (0..RATE * 30).map(|i| ((f64::from(i) * 0.3).sin() * 3000.0) as i16).flat_map(i16::to_le_bytes).collect();
+    let mut wav = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    wav.extend(RATE.to_le_bytes());
+    wav.extend((RATE * 2).to_le_bytes());
+    wav.extend(b"\x02\0\x10\0data");
+    wav.extend((samples.len() as u32).to_le_bytes());
+    wav.extend(samples);
+    player::seek(s, track, position, true);
+    player::toggle(s, track, player::Place::View("!design:example.org".into()));
+    player::loaded(s, &track.key, Ok(wav.into()));
+}
+
+/// Two voice messages, the first one playing.
+fn voice_messages(s: &mut State) {
+    home(s);
+    let voice = |name: &str, ms| Media { voice: Some(waveform()), ..attachment(name, "audio/ogg", ms) };
+    let playing = voice("Voice message 1", 30_000);
+    let track = player::Track::remote(&playing, player::Kind::Voice);
+    say(s, [
+        EventRow { content: Content::Audio(playing), ..message("v1", "@bob:example.org", "Bob", 1, "") },
+        EventRow { content: Content::Audio(voice("Voice message 2", 74_000)), ..message("v2", "@alice:example.org", "Alice", 0, "") },
+    ]);
+    play(s, &track, 11.0);
+}
+
+/// Two audio files: one that was started, one that can't be played.
+fn audio_files(s: &mut State) {
+    home(s);
+    let song = attachment("Interview with Carol.mp3", "audio/mpeg", 185_000);
+    let broken = attachment("Old recording.amr", "audio/amr", 12_000);
+    let (played, failed) = (player::Track::remote(&song, player::Kind::Audio), player::Track::remote(&broken, player::Kind::Audio));
+    say(s, [
+        EventRow { content: Content::Audio(song), ..message("a1", "@bob:example.org", "Bob", 1, "") },
+        EventRow { content: Content::Audio(broken), ..message("a2", "@alice:example.org", "Alice", 0, "") },
+    ]);
+    player::seek(s, &played, 62.0, true);
+    player::toggle(s, &failed, player::Place::View("!design:example.org".into()));
+    player::loaded(s, &failed.key, Err("404 Not Found".into()));
+}
+
+/// A video open and playing in the viewer, over its message in the timeline.
+fn video(s: &mut State) {
+    home(s);
+    let media = Media { width: Some(480), height: Some(270), ..attachment("Demo.mp4", "video/mp4", 3000) };
+    say(s, [EventRow { content: Content::Video(media.clone()), ..message("video", "@bob:example.org", "Bob", 1, "") }]);
+    crate::ui::lightbox::open(s, "video");
+    player::loaded(s, media.source.key(), Ok(CLIP.into()));
+}
+
+/// A three-second test clip with sound, made with GStreamer's test sources.
+pub const CLIP: &[u8] = include_bytes!("../../../../assets/preview/clip.mp4");
 
 fn session(s: &mut State) -> &mut Session {
     s.session_mut().expect("scene has a session")

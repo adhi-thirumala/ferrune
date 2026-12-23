@@ -9,12 +9,11 @@ use eyeball_im::VectorDiff;
 use futures_util::StreamExt;
 use matrix_sdk::{
     Room,
-    attachment::{AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo},
     event_cache::PaginationStatus,
     event_handler::EventHandlerDropGuard,
     room::edit::EditedContent,
     ruma::{
-        EventId, OwnedUserId, UInt, UserId,
+        EventId, OwnedUserId, UserId,
         api::client::receipt::create_receipt::v3::ReceiptType,
         events::{
             Mentions,
@@ -32,7 +31,9 @@ use crate::{
     convert::timeline_row,
     attachments, drafts,
     engine::{Ctx, Task},
-    location, members, message_actions, polls, room_admin, stickers,
+    location,
+    media::{self, Outgoing},
+    members, message_actions, polls, room_admin, stickers,
     threads::{OpenThread, ThreadList},
     vm::{Pagination, RoomDetails, TimelineRow, Typing},
     voice,
@@ -278,41 +279,14 @@ pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: C
     None
 }
 
-async fn send_file(ctx: Arc<Ctx>, timeline: Arc<Timeline>, mut source: AttachmentSource, mime: mime_guess::Mime) {
-    // The SDK only puts the size into the event when told, in the info variant matching the
-    // MIME type; receivers show it next to the file and lay images out at their real aspect
-    // ratio before downloading them, so images also carry their dimensions (read from the header).
-    // An image file is read up front: its bytes give the dimensions and are what gets uploaded.
-    let is_image = mime.type_() == mime_guess::mime::IMAGE;
-    if is_image && let AttachmentSource::File(path) = &source {
-        match tokio::fs::read(path).await {
-            Ok(bytes) => {
-                let filename = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                source = AttachmentSource::Data { bytes, filename };
-            }
-            Err(err) => return ctx.error("Couldn't send the file", err),
-        }
-    }
-    let size = match &source {
-        AttachmentSource::Data { bytes, .. } => Some(bytes.len() as u64),
-        AttachmentSource::File(path) => tokio::fs::metadata(path).await.ok().map(|meta| meta.len()),
-    }
-    .and_then(UInt::new);
-    let info = match mime.type_() {
-        mime_guess::mime::IMAGE => {
-            let dimensions = match &source {
-                AttachmentSource::Data { bytes, .. } => imagesize::blob_size(bytes).ok(),
-                AttachmentSource::File(_) => None,
-            };
-            let (width, height) = dimensions
-                .map_or((None, None), |d| (UInt::new(d.width as u64), UInt::new(d.height as u64)));
-            AttachmentInfo::Image(BaseImageInfo { width, height, size, ..Default::default() })
-        }
-        mime_guess::mime::VIDEO => AttachmentInfo::Video(BaseVideoInfo { size, ..Default::default() }),
-        mime_guess::mime::AUDIO => AttachmentInfo::Audio(BaseAudioInfo { size, ..Default::default() }),
-        _ => AttachmentInfo::File(BaseFileInfo { size }),
+async fn send_file(ctx: Arc<Ctx>, timeline: Arc<Timeline>, source: AttachmentSource, mime: mime_guess::Mime) {
+    let (probe, kind) = (ctx.config.probe.clone(), mime.clone());
+    let described = tokio::task::spawn_blocking(move || media::describe(source, &kind, &*probe)).await;
+    let Outgoing { source, info, thumbnail } = match described.map_err(std::io::Error::other).flatten() {
+        Ok(outgoing) => outgoing,
+        Err(err) => return ctx.error("Couldn't send the file", err),
     };
-    let config = AttachmentConfig { info: Some(info), ..Default::default() };
+    let config = AttachmentConfig { info: Some(info), thumbnail, ..Default::default() };
     if let Err(err) = timeline.send_attachment(source, mime, config).await {
         ctx.error("Couldn't send the file", err);
     }

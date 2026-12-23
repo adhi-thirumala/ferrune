@@ -34,6 +34,9 @@ pub fn view(s: &State, _: &Session, view: &RoomView, t: &Theme) -> El {
     if let Some(banner) = mode_banner(t, &view.mode) {
         column = column.child(banner);
     }
+    if let Some(recording) = voice::panel(s, t, view) {
+        return column.child(recording);
+    }
     let has_text = !view.composer.text.trim().is_empty();
     let input = text_input(&view.composer, font::MESSAGE)
         .key("composer")

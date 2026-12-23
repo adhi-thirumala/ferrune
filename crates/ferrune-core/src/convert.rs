@@ -9,7 +9,7 @@ use matrix_sdk::{
         UInt, UserId,
         events::{
             MessageLikeEventType, StateEventType,
-            room::message::{FormattedBody, MessageFormat, MessageType},
+            room::message::{FormattedBody, MessageFormat, MessageType, UnstableAmplitude},
         },
     },
 };
@@ -250,6 +250,7 @@ pub(crate) fn convert_content(content: &TimelineItemContent, sender: &UserId, pr
                     width: sticker.info.width.map(|w| u64::from(w) as u32),
                     height: sticker.info.height.map(|h| u64::from(h) as u32),
                     duration_ms: None,
+                    voice: None,
                     caption: None,
                 })
             }
@@ -391,6 +392,7 @@ fn message_content(msgtype: &MessageType) -> Content {
                 width: px(info.and_then(|i| i.width)),
                 height: px(info.and_then(|i| i.height)),
                 duration_ms: None,
+                voice: None,
                 caption: caption(image.caption(), image.formatted_caption()),
             })
         }
@@ -405,11 +407,13 @@ fn message_content(msgtype: &MessageType) -> Content {
                 width: px(info.and_then(|i| i.width)),
                 height: px(info.and_then(|i| i.height)),
                 duration_ms: info.and_then(|i| i.duration).map(|d| d.as_millis() as u64),
+                voice: None,
                 caption: caption(video.caption(), video.formatted_caption()),
             })
         }
         MessageType::Audio(audio) => {
             let info = audio.info.as_deref();
+            let details = audio.audio.as_ref();
             Content::Audio(Media {
                 name: Arc::from(audio.filename()),
                 source: MediaRef::new(audio.source.clone()),
@@ -418,7 +422,11 @@ fn message_content(msgtype: &MessageType) -> Content {
                 size: size(info.and_then(|i| i.size)),
                 width: None,
                 height: None,
-                duration_ms: info.and_then(|i| i.duration).map(|d| d.as_millis() as u64),
+                duration_ms: info.and_then(|i| i.duration).or(details.map(|d| d.duration)).map(|d| d.as_millis() as u64),
+                voice: audio.voice.is_some().then(|| {
+                    let waveform = details.map_or(&[][..], |d| &d.waveform);
+                    waveform.iter().map(|a| u64::from(a.get()) as f32 / f32::from(UnstableAmplitude::MAX)).collect()
+                }),
                 caption: caption(audio.caption(), audio.formatted_caption()),
             })
         }
@@ -433,6 +441,7 @@ fn message_content(msgtype: &MessageType) -> Content {
                 width: None,
                 height: None,
                 duration_ms: None,
+                voice: None,
                 caption: caption(file.caption(), file.formatted_caption()),
             })
         }

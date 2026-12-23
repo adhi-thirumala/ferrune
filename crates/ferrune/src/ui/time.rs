@@ -48,3 +48,12 @@ pub fn divider(ms: i64) -> String {
         _ => at.strftime("%A, %-d %B %Y").to_string(),
     }
 }
+
+/// A length or position in a recording: minutes and seconds, with hours when it has any.
+pub fn length(seconds: f64) -> String {
+    let total = seconds.max(0.0) as u64;
+    match (total / 3600, total / 60 % 60, total % 60) {
+        (0, m, s) => format!("{m}:{s:02}"),
+        (h, m, s) => format!("{h}:{m:02}:{s:02}"),
+    }
+}
