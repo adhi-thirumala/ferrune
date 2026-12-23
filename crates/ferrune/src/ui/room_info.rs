@@ -262,6 +262,10 @@ fn info(s: &State, t: &Theme, details: &RoomDetails) -> El {
         }))
         .child(el().h(1.0).mx(16.0).my(8.0).fill(t.separator))
         .child(
+            entry(t, "room-info-report", &icons::WARNING, "Report room", None, true)
+                .on_press(|s: &mut State| super::message_menu::open_report_room(s)),
+        )
+        .child(
             entry(t, "room-info-leave", &icons::LEAVE, if details.is_space { "Leave space" } else { "Leave room" }, None, true)
                 .on_press(move |s: &mut State| s.send(Command::LeaveRoom(room_id.clone()))),
         );

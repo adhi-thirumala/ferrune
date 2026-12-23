@@ -56,7 +56,7 @@ pub use eyeball_im::VectorDiff;
 pub use history::{HistoryRequest, HistoryUpdate};
 pub use knocks::{KnockRequest, KnockUpdate};
 pub use location::{LocationRequest, LocationUpdate};
-pub use message_actions::{ActionRequest, ActionUpdate};
+pub use message_actions::{ActionRequest, ActionUpdate, EventSource};
 pub use notifications::{Notify, PushChange, PushSettings};
 pub use polls::PollRequest;
 pub use room_admin::{Moderation, Role, RoomEdit, RoomMember, UserInfo};
