@@ -250,7 +250,7 @@ pub fn progress(t: &Theme, view: &RoomView, event: &EventRow) -> Option<El> {
     if !is_upload(event) {
         return None;
     }
-    let line = row().key(format!("{}-upload", event.id)).min_w(240.0).max_w(420.0).gap(8.0).center_y();
+    let line = row().key(format!("{}-upload", event.id)).min_w(310.0).max_w(420.0).gap(8.0).center_y();
     let (item, id) = (event.item.clone(), view.id.clone());
     let cancel = move |s: &mut State| s.send_in(&id, Command::CancelSend(item.clone()));
     let sent = match event.send {

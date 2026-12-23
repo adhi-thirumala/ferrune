@@ -271,6 +271,14 @@ pub const SCENES: &[Scene] = &[
         crate::ui::uploads::staged(s, "!design:example.org".into(), vec![staged("demo.webm", 90_000_000, None)], Some(50 * 1024 * 1024));
     }),
     ("uploading", uploading),
+    ("uploading-bubbles", |s| {
+        uploading(s);
+        s.desktop.prefs.message_layout = MessageLayout::Bubbles;
+    }),
+    ("uploading-irc", |s| {
+        uploading(s);
+        s.desktop.prefs.message_layout = MessageLayout::Irc;
+    }),
     ("composer-thread", |s| {
         thread(s);
         s.desktop.prefs.format_bar = true;
