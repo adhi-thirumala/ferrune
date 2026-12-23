@@ -131,6 +131,8 @@ jobs:
         if: matrix.platform != 'windows'
         uses: nixbuild/nix-quick-install-action@v36
         with:
+          # v36 ships no 2.36.0 x86_64-darwin archive; 2.35.6 covers all runners.
+          nix_version: 2.35.6
           nix_conf: |
             experimental-features = nix-command flakes
             max-jobs = auto
