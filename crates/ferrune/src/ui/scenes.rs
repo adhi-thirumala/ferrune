@@ -16,6 +16,7 @@ use imbl::Vector;
 use rune::TextEdit;
 use rune_kit::ImageZoom;
 
+use ferrune_core::{Highlighted, Indexing, SearchHit, SearchQuery};
 use ferrune_core::{
     CallDeviceList, CallDevices, CallParticipant, CallPhase, CallState, IncomingCall, ScreenSource, ScreenSourceKind,
     VideoFeed,
@@ -30,6 +31,7 @@ use crate::{
         lightbox::Lightbox,
         create_room::{CreateForm, Explore, RoomDialog, UserSearch},
         room_info::{Panel, RightPanel},
+        search::{SearchState, Status},
         settings::{Form, SettingsData, SettingsView, Tab},
         switcher::Switcher,
     },
@@ -252,6 +254,46 @@ pub const SCENES: &[Scene] = &[
             reason: TextEdit::new("Spam"),
         });
     }),
+    // Search
+    ("search", |s| {
+        search(s, "filter chips", false);
+        let search = &mut session(s).features.search;
+        search.hits.retain(|hit| &*hit.room == "!design:example.org");
+        search.indexing = Indexing { rooms: Arc::new(["!design:example.org".into()]), total: 12 };
+    }),
+    ("search-all", |s| search(s, "filter chips", true)),
+    ("search-empty", |s| {
+        search(s, "heliotrope", false);
+        session(s).features.search.hits.clear();
+    }),
+    ("search-start", |s| {
+        right(s, Panel::Search);
+    }),
+    ("search-loading", |s| {
+        search(s, "filter", false);
+        let search = &mut session(s).features.search;
+        search.hits.clear();
+        search.status = Status::Searching;
+    }),
+    ("search-failed", |s| {
+        search(s, "filter", false);
+        session(s).features.search.status = Status::Failed("the index is locked".into());
+    }),
+    ("search-dialog", |s| {
+        search(s, "filter chips", true);
+        let session = session(s);
+        session.room = None;
+        session.selected = None;
+        session.features.search.dialog = true;
+        session.features.search.indexing = Indexing { rooms: Arc::new(["!ops:example.org".into()]), total: 12 };
+        session.features.search.server_error = Some("the server doesn't support search".into());
+    }),
+    ("search-room-list", |s| {
+        home(s);
+        let session = session(s);
+        session.search = TextEdit::new("bo");
+        session.rooms.retain(|room| room.name.to_lowercase().contains("bo"));
+    }),
     // Calls
     ("call", |s| call(s, false)),
     ("call-screen-share", |s| call(s, true)),
@@ -354,6 +396,52 @@ fn session(s: &mut State) -> &mut Session {
 fn right(s: &mut State, panel: Panel) {
     home(s);
     session(s).room.as_mut().expect("home opens a room").right.open = panel;
+}
+
+/// Results of searching for `typed` in the panel beside the room.
+fn search(s: &mut State, typed: &str, everywhere: bool) {
+    right(s, Panel::Search);
+    let hit = |room: &str, room_name: &str, sender: &str, name: &str, minutes_ago: i64, text: &str| {
+        let matches = ["filter", "chips"].iter().flat_map(|word| text.match_indices(word)).map(|(at, word)| at as u32..(at + word.len()) as u32);
+        let mut matches: Vec<_> = matches.collect();
+        matches.sort_unstable_by_key(|range| range.start);
+        SearchHit {
+            room: room.into(),
+            room_name: room_name.into(),
+            room_avatar: None,
+            event: format!("$hit{minutes_ago}").into(),
+            sender: sender.into(),
+            sender_name: name.into(),
+            sender_avatar: None,
+            ts: now() - minutes_ago * 60_000,
+            text: Highlighted { text: text.into(), matches: matches.into() },
+        }
+    };
+    let (design, rust) = ("!design:example.org", "!rust:example.org");
+    let hits = vec![
+        hit(design, "Design", "@bob:example.org", "Bob", 6, "Can we look at the filter chips together?"),
+        hit(rust, "Rust Matrix SDK", "@carol:example.org", "Carol", 60 * 5, "The room list filter now drives the chips, so switching between them no longer refetches anything"),
+        hit(
+            design,
+            "Design",
+            "@erin:example.org",
+            "Erin",
+            60 * 24 * 2,
+            "…and that leaves the filter row. I tried the chips at 28 and at 32 points, with and without a border, and the smaller ones with a border read best next to the search field. The selected chips need the solid dark fill in light mode and the light one in dark mode, or they disappear. Will push the change…",
+        ),
+        hit("!bob:example.org", "Bob", "@alice:example.org", "Alice", 60 * 24 * 9, "filter-chips.png · chips with the new filter icon"),
+        hit(design, "Design", "@alice:example.org", "Alice", 60 * 24 * 400, "First sketch of the filter chips"),
+    ];
+    let session = session(s);
+    let room = session.room.as_ref().filter(|_| !everywhere).map(|room| room.id.clone());
+    session.features.search = SearchState {
+        field: TextEdit::new(typed),
+        everywhere,
+        query: Some(SearchQuery { room, text: typed.into() }),
+        hits,
+        version: 1,
+        ..SearchState::default()
+    };
 }
 
 fn members() -> Arc<[RoomMember]> {

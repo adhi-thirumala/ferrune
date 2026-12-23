@@ -184,12 +184,15 @@ fn pages_through_results_and_keeps_them_across_restarts() {
         say(&mut a, room, &format!("otter number {MESSAGES}"));
     }
 
-    let mut check = |a: &mut Device, room: Option<&Arc<str>>, count: usize| {
+    let check = |a: &mut Device, room: Option<&Arc<str>>, count: usize| {
         let query = query(room, "otter");
-        // The index has the last message once a search for it alone (the space ends the word) finds it.
-        search(a, SearchQuery { text: format!("{MESSAGES} ").into(), ..query.clone() }, |results| {
-            (results.hits.len() == count / MESSAGES).then_some(())
-        });
+        // Sync skips some of a burst of messages. Those join the results as they get indexed.
+        search(a, query.clone(), |results| results.more.then_some(()));
+        a.send(Command::Search(SearchRequest::More));
+        a.send(Command::Search(SearchRequest::More));
+        a.wait("every message", |m| m.search.as_ref().filter(|search| search.hits.len() >= count).map(drop));
+
+        // Now that all are indexed, pages follow each other in order.
         let first = search(a, query.clone(), |results| results.more.then_some(results.hits.len()));
         assert!(first < count, "{first} results on the first page");
         let mut pages = 1;
