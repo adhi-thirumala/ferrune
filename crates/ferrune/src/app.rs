@@ -474,7 +474,7 @@ impl State {
                 crate::ui::create_room::navigated(self);
                 self.open_room(room, tx);
             }
-            event @ (Event::Spaces(_) | Event::SpaceHome(_)) => crate::ui::spaces::apply(self, event),
+            event @ (Event::Spaces(_) | Event::SpaceHome(_) | Event::Space(_)) => crate::ui::spaces::apply(self, event),
             event @ (Event::ThreadTimeline { .. }
             | Event::ThreadPagination { .. }
             | Event::Threads { .. }

@@ -1,11 +1,11 @@
 //! Named states for headless snapshots (`ferrune --snap out.png --scene home`).
 
-use std::sync::Arc;
+use std::{collections::{HashMap, HashSet}, sync::Arc};
 
 use ferrune_core::{
     AccountInfo, CrossSigning, Device, LinkPreview, Moderation, PublicRoom, PushSettings, Role, RoomMember, ServerInfo,
-    SpaceChild, SpaceHome, SpaceSummary, Sticker, StickerPack, StickerUsage, SyncStatus, ThreadReply, ThreadSummary,
-    UserInfo,
+    SpaceCandidate, SpaceChild, SpaceHome, SpaceLeaveRoom, SpaceSummary, Sticker, StickerPack, StickerUsage, SyncStatus,
+    ThreadReply, ThreadSummary, UserInfo,
     vm::{
         Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, MediaSize, Member, NotifyMode, Pagination,
         Poll, PollAnswer, Reaction, ReplyPreview, RichText,
@@ -32,6 +32,7 @@ use crate::{
         create_room::{CreateForm, Explore, RoomDialog, UserSearch},
         room_info::{Panel, RightPanel},
         settings::{Form, SettingsData, SettingsView, Tab},
+        spaces::{AddDialog, LeaveChoice, LeaveDialog},
         switcher::Switcher,
     },
 };
@@ -217,6 +218,11 @@ pub const SCENES: &[Scene] = &[
     ("url-previews-two", url_previews_two),
     // Threads, spaces and room management
     ("spaces", spaces),
+    ("space-admin", spaces),
+    ("space-add-existing", space_add_existing),
+    ("space-manage", space_manage),
+    ("space-members", space_members),
+    ("space-leave", space_leave),
     ("room-info", |s| right(s, Panel::Info)),
     ("members", |s| {
         right(s, Panel::Members);
@@ -643,6 +649,8 @@ fn spaces(s: &mut State) {
         rooms,
         unread,
         mentions,
+        can_add_children: true,
+        can_invite: true,
     };
     session.spaces = Arc::new([space("!ferrune:example.org", "Ferrune", 4, 3, 1), space("!rustlang:example.org", "Rust", 12, 5, 0)]);
     session.space = Some("!ferrune:example.org".into());
@@ -673,6 +681,104 @@ fn spaces(s: &mut State) {
         ]),
         loading: false,
         end_reached: true,
+        can_add_children: true,
+        can_invite: true,
+        can_edit_details: true,
+    });
+}
+
+/// The space home's add-existing dialog with candidates, a selection and a failed room.
+fn space_add_existing(s: &mut State) {
+    spaces(s);
+    let candidate = |id: &str, name: &str, topic: &str, members: u64, is_space: bool| SpaceCandidate {
+        id: id.into(),
+        name: name.into(),
+        topic: Some(topic.into()),
+        avatar: None,
+        members,
+        is_space,
+    };
+    let mut selected = HashSet::new();
+    selected.insert("!random:example.org".into());
+    selected.insert("!books:example.org".into());
+    let mut progress = HashMap::new();
+    progress.insert(
+        "!rustlang:example.org".into(),
+        ferrune_core::SpaceAddState::Failed("You don't have permission to add rooms to this space".into()),
+    );
+    let session = session(s);
+    session.features.spaces.add = Some(AddDialog {
+        space: "!ferrune:example.org".into(),
+        space_name: "Ferrune".into(),
+        query: TextEdit::default(),
+        candidates: Some(Box::new([
+            candidate("!ops:example.org", "Ops", "Builds and releases", 4, false),
+            candidate("!random:example.org", "Random", "Off-topic chat", 9, false),
+            candidate("!rustlang:example.org", "Rust", "Rooms of the Rust community", 12, true),
+            candidate("!books:example.org", "Book club", "Next pick: Piranesi", 7, false),
+        ])),
+        selected,
+        progress,
+        busy: false,
+    });
+}
+
+/// The space home's manage mode with one room selected for removal.
+fn space_manage(s: &mut State) {
+    spaces(s);
+    let state = &mut session(s).features.spaces;
+    state.manage = true;
+    state.selected.insert("!ops:example.org".into());
+}
+
+/// The space members panel served over the space home.
+fn space_members(s: &mut State) {
+    home(s);
+    let base = session(s).room.as_ref().and_then(|room| room.details.clone()).expect("home opens a room");
+    spaces(s);
+    let details = RoomDetails {
+        id: "!ferrune:example.org".into(),
+        name: "Ferrune".into(),
+        topic: Some("A Rust Matrix client in the style of Element".into()),
+        is_space: true,
+        joined_members: 42,
+        ..base
+    };
+    let mut view = RoomView::new("!ferrune:example.org".into(), false);
+    view.details = Some(details);
+    view.right.open = Panel::Members;
+    view.right.members = Some(members());
+    crate::ui::members::refilter(&mut view.right);
+    let session = session(s);
+    session.selected = Some("!ferrune:example.org".into());
+    session.room = Some(view);
+}
+
+/// The leave space dialog listing the space's rooms and last-admin warnings.
+fn space_leave(s: &mut State) {
+    spaces(s);
+    let room = |id: &str, name: &str, is_space: bool, is_last_owner: bool| SpaceLeaveRoom {
+        id: id.into(),
+        name: name.into(),
+        avatar: None,
+        is_space,
+        is_last_owner,
+    };
+    let session = session(s);
+    session.features.spaces.leave = Some(LeaveDialog {
+        space: "!ferrune:example.org".into(),
+        space_name: "Ferrune".into(),
+        rooms: Box::new([
+            room("!design:example.org", "Design", false, false),
+            room("!ops:example.org", "Ops", false, true),
+            room("!announce:example.org", "Announcements", false, false),
+            room("!contrib:example.org", "Contributors", true, false),
+            room("!ferrune:example.org", "Ferrune", true, true),
+        ]),
+        choice: LeaveChoice::All,
+        selected: HashSet::new(),
+        loading: false,
+        busy: false,
     });
 }
 

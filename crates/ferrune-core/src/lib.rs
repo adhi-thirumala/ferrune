@@ -64,7 +64,10 @@ pub use room_settings::{RoomSettingsRequest, RoomSettingsUpdate};
 pub use search::{SearchRequest, SearchUpdate};
 pub use secrets::SecretStore;
 pub use settings::{AccountInfo, AccountPage, CrossSigning, SettingsOp, SettingsRequest, SettingsUpdate};
-pub use spaces::{SpaceChild, SpaceHome, SpaceRequest, SpaceSummary};
+pub use spaces::{
+    SpaceAddState, SpaceCandidate, SpaceChild, SpaceHome, SpaceLeave, SpaceLeaveRoom, SpaceParent, SpaceRequest,
+    SpaceSummary, SpaceUpdate,
+};
 pub use stickers::{Sticker, StickerPack, StickerRequest, StickerUpdate, StickerUsage};
 pub use threads::{ThreadReply, ThreadSummary};
 use tokio::sync::mpsc;
@@ -305,6 +308,8 @@ pub enum Event {
     Spaces(Arc<[SpaceSummary]>),
     /// The selected space's home; `None` once no space is selected.
     SpaceHome(Option<SpaceHome>),
+    /// Answers and progress for space management.
+    Space(SpaceUpdate),
     ThreadTimeline { root: Arc<str>, diffs: Vec<VectorDiff<Arc<TimelineRow>>> },
     ThreadPagination { root: Arc<str>, state: Pagination },
     Threads { room: Arc<str>, diffs: Vec<VectorDiff<Arc<ThreadSummary>>> },

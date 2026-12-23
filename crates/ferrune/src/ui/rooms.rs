@@ -363,6 +363,14 @@ pub fn room_menu(t: &Theme, room: &RoomSummary, layer: &mut Vec<El>) {
                 )
                 .on_select(move |s: &mut State| s.send(Command::SetFavourite { room: b.clone(), favourite: !favourite })),
             )
+            .item({
+                let (id, name) = (room.id.clone(), room.name.clone());
+                item("Add to space…", &icons::SPACE).on_select(move |s: &mut State| spaces::open_add_to_space(s, id.clone(), name.clone()))
+            })
+            .item({
+                let (id, name) = (room.id.clone(), room.name.clone());
+                item("Remove from space", &icons::MINUS).on_select(move |s: &mut State| spaces::open_remove_from_space(s, id.clone(), name.clone()))
+            })
             .item(item("Leave room", &icons::LEAVE).danger(true).on_select(move |s: &mut State| s.send(Command::LeaveRoom(c.clone()))));
     }
     menu.build_overlay(&t.kit(), layer);
