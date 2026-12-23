@@ -257,6 +257,9 @@ jobs:
         if: matrix.platform == 'windows'
         shell: bash
         env:
+          # LiveKit's prebuilt libwebrtc on Windows uses the static CRT (/MT);
+          # build the Rust and C++ bridge objects with the same runtime.
+          RUSTFLAGS: "-C target-feature=+crt-static"
           WINDOWS_SIGN_PFX_PASS: ${{ secrets.WINDOWS_SIGN_PFX_PASS }}
           WINDOWS_SIGN_SHA1: ${{ secrets.WINDOWS_SIGN_SHA1 }}
           WINDOWS_SIGN_TOOL: ${{ secrets.WINDOWS_SIGN_TOOL }}
