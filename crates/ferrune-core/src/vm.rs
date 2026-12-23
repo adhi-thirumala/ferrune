@@ -9,6 +9,8 @@ use std::{ops::Range, sync::Arc};
 use matrix_sdk::ruma::{MxcUri, events::room::MediaSource};
 use matrix_sdk_ui::timeline::TimelineEventItemId;
 
+use crate::geo::Place;
+
 /// A piece of remote media the UI can ask the engine to fetch. `key` is stable per source
 /// and size, so the UI can cache decoded images by it.
 #[derive(Clone, Debug)]
@@ -251,7 +253,8 @@ pub enum Content {
     Audio(Media),
     File(Media),
     Sticker(Media),
-    Location { body: Arc<str> },
+    Location(Location),
+    LiveLocation(LiveLocation),
     Poll { question: Arc<str>, answers: Box<[Arc<str>]> },
     Redacted,
     Undecryptable { reason: &'static str },
@@ -271,7 +274,8 @@ impl Content {
             Content::Audio(m) => caption_or(m, "Audio"),
             Content::File(m) => caption_or(m, "File"),
             Content::Sticker(m) => caption_or(m, "Sticker"),
-            Content::Location { .. } => "Shared location".into(),
+            Content::Location(l) => l.description.clone().unwrap_or_else(|| "Shared location".into()),
+            Content::LiveLocation(_) => "Live location".into(),
             Content::Poll { question, .. } => format!("Poll: {question}").into(),
             Content::Redacted => "Message deleted".into(),
             Content::Undecryptable { .. } => "Unable to decrypt message".into(),
@@ -302,6 +306,39 @@ pub struct Media {
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
     pub caption: Option<RichText>,
+}
+
+/// A place someone shared (`m.location`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Location {
+    /// `None` when the event names no valid place, which leaves only `body` to show.
+    pub place: Option<Place>,
+    pub body: Arc<str>,
+    pub description: Option<Arc<str>>,
+    /// Where the sender was, rather than a pin they dropped.
+    pub own: bool,
+    /// When the sender was there, in milliseconds since the epoch.
+    pub ts: Option<i64>,
+}
+
+/// Someone's live location: the latest position they sent, updated in place.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LiveLocation {
+    /// `None` until the first position arrives.
+    pub place: Option<Place>,
+    pub description: Option<Arc<str>>,
+    /// When the latest position was taken, in milliseconds since the epoch.
+    pub updated: Option<i64>,
+    /// Not stopped; [`Self::is_live`] also looks at the clock.
+    pub live: bool,
+    /// When it ends by itself.
+    pub until: i64,
+}
+
+impl LiveLocation {
+    pub fn is_live(&self, now: i64) -> bool {
+        self.live && now < self.until
+    }
 }
 
 #[derive(Clone, Debug)]

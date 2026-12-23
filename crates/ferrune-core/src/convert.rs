@@ -22,7 +22,7 @@ use matrix_sdk_ui::timeline::{
 };
 
 use crate::{
-    html,
+    html, location,
     vm::{
         self, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, NotifyMode, Reaction, ReplyPreview,
         ReadReceipt, RichText, RoomSummary, SendState, Shield, TextKind, ThreadInfo, TimelineRow,
@@ -263,7 +263,7 @@ pub(crate) fn convert_content(content: &TimelineItemContent, sender: &UserId, pr
             MsgLikeKind::Redacted => Content::Redacted,
             MsgLikeKind::UnableToDecrypt(encrypted) => Content::Undecryptable { reason: utd_reason(encrypted) },
             MsgLikeKind::Other(other) => Content::Unsupported(format!("Unsupported event: {}", other.event_type()).into()),
-            MsgLikeKind::LiveLocation(_) => Content::Location { body: "Live location".into() },
+            MsgLikeKind::LiveLocation(share) => Content::LiveLocation(location::live(share)),
         },
         TimelineItemContent::MembershipChange(change) => {
             let who = change.display_name().unwrap_or_else(|| change.user_id().localpart().to_owned());
@@ -436,7 +436,7 @@ fn message_content(msgtype: &MessageType) -> Content {
                 caption: caption(file.caption(), file.formatted_caption()),
             })
         }
-        MessageType::Location(location) => Content::Location { body: Arc::from(location.body.as_str()) },
+        MessageType::Location(shared) => Content::Location(location::shared(shared)),
         MessageType::VerificationRequest(_) => Content::State("Requested verification".into()),
         other => Content::Text { kind: TextKind::Text, body: RichText::plain_text(other.body()), only_emoji: false },
     }

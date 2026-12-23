@@ -33,5 +33,14 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
             tray,
             |s, on, tx| s.desktop.update(|p| p.close_to_tray = on, tx),
         ));
-    col().child(startup)
+    let privacy = section(t, "Maps").child(toggle(
+        t,
+        "settings-maps",
+        "Show maps of shared locations",
+        Some("Maps come from your homeserver's map server or OpenStreetMap, which can see which places you look at."),
+        desktop.prefs.maps,
+        true,
+        |s, on, tx| s.desktop.update(|p| p.maps = on, tx),
+    ));
+    col().child(startup).child(privacy)
 }

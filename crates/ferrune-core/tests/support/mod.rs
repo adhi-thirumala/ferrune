@@ -196,6 +196,7 @@ pub struct Model {
     pub calls_ended: usize,
     pub rings: Vec<ferrune_core::IncomingCall>,
     pub screen_sources: Option<Vec<ferrune_core::ScreenSource>>,
+    pub locations: Vec<ferrune_core::LocationUpdate>,
 }
 
 impl Model {
@@ -271,6 +272,7 @@ impl Model {
                 ferrune_core::SettingsUpdate::Done { op, result } => self.settings_done.push((op, result)),
                 _ => {}
             },
+            Event::Location(update) => self.locations.push(update),
             #[allow(unreachable_patterns)]
             _ => {}
         }

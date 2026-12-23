@@ -15,7 +15,7 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
-        call, composer, knocks,
+        call, composer, knocks, location,
         message::{row_key, timeline_row},
         room_info, search, threads,
         widgets::{Kind, avatar, button},
@@ -36,6 +36,9 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
             column = column.child(banner);
         }
         if let Some(banner) = knocks::banner(s, session, t, view) {
+            column = column.child(banner);
+        }
+        if let Some(banner) = location::banner(session, t, view) {
             column = column.child(banner);
         }
         if let Some(banner) = room_info::pinned_banner(t, view) {

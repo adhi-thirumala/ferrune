@@ -35,6 +35,7 @@ const NOTIFY: &str = "notifications.desktop";
 const SOUND: &str = "notifications.sound";
 const PREVIEWS: &str = "notifications.previews";
 const CLOSE_TO_TRAY: &str = "window.close_to_tray";
+const MAPS: &str = "privacy.maps";
 const PLACEMENT: &str = "window.placement";
 
 /// [`WindowPlacement`] as a plain tuple `Prefs` can store.
@@ -88,6 +89,8 @@ pub struct Preferences {
     pub previews: bool,
     /// Closing the window keeps Ferrune running in the tray.
     pub close_to_tray: bool,
+    /// Load map tiles, which tells the map's server which places are looked at.
+    pub maps: bool,
 }
 
 impl Default for Preferences {
@@ -99,6 +102,7 @@ impl Default for Preferences {
             sound: true,
             previews: true,
             close_to_tray: false,
+            maps: false,
         }
     }
 }
@@ -133,6 +137,7 @@ impl Desktop {
             sound: store.get(SOUND).unwrap_or(defaults.sound),
             previews: store.get(PREVIEWS).unwrap_or(defaults.previews),
             close_to_tray: store.get(CLOSE_TO_TRAY).unwrap_or(defaults.close_to_tray),
+            maps: store.get(MAPS).unwrap_or(defaults.maps),
         };
         let placement = store.get::<SavedPlacement>(PLACEMENT).map(|p| WindowPlacement {
             position: p.0,
@@ -155,6 +160,11 @@ impl Desktop {
             tray: None,
             badge: 0,
         }
+    }
+
+    /// The running app, for work that reports back; `None` in headless runs.
+    pub fn app(&self) -> Option<AppHandle<State>> {
+        self.app.clone()
     }
 
     pub fn has_tray(&self) -> bool {
@@ -186,6 +196,7 @@ impl Desktop {
             (SOUND, old.sound, new.sound),
             (PREVIEWS, old.previews, new.previews),
             (CLOSE_TO_TRAY, old.close_to_tray, new.close_to_tray),
+            (MAPS, old.maps, new.maps),
         ] {
             if old != new {
                 writes.push((key, Saved::Flag(new)));

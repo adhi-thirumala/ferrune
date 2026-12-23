@@ -23,6 +23,8 @@ use crate::{
     directory, room_admin,
     history::History,
     knocks::Knocks,
+    live_location::{self, LiveLocations},
+    maps::Maps,
     room_settings::RoomSettings,
     search::Search,
     url_previews::UrlPreviews,
@@ -148,6 +150,8 @@ struct Features {
     url_previews: UrlPreviews,
     room_settings: RoomSettings,
     knocks: Knocks,
+    maps: Maps,
+    live_locations: LiveLocations,
 }
 
 impl Features {
@@ -158,6 +162,8 @@ impl Features {
             url_previews: UrlPreviews::start(ctx.clone(), client.clone()),
             room_settings: RoomSettings::start(ctx.clone(), client.clone()),
             knocks: Knocks::start(ctx.clone(), client.clone()),
+            maps: Maps::start(ctx.clone(), client.clone()),
+            live_locations: LiveLocations::start(ctx.clone(), client.clone()),
         }
     }
 }
@@ -261,6 +267,7 @@ async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, command: Command) {
         Command::Logout => {
             if let Phase::Active(session) = std::mem::replace(phase, Phase::LoggedOut) {
                 let client = session.end().await;
+                live_location::stop_all(&client).await;
                 auth::logout(ctx, &client).await;
                 ctx.emit(Event::LoggedOut { reason: None });
             }
@@ -370,6 +377,8 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         Command::UrlPreview(request) => session.features.url_previews.handle(request),
         Command::RoomSettings(request) => session.features.room_settings.handle(request),
         Command::Knock(request) => session.features.knocks.handle(request),
+        Command::Map(request) => session.features.maps.handle(request),
+        Command::LiveLocation(request) => session.features.live_locations.handle(request),
         Command::OpenLink(link) => session.settings.open_link(link),
         Command::SelectSpace(space) => session.spaces.select(space.as_deref().map(room_id)).await,
         Command::PaginateSpace => session.spaces.paginate(),

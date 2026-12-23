@@ -13,7 +13,7 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
-        spaces, time,
+        location, spaces, time,
         widgets::{avatar, badge, dot, field, icon_button},
     },
 };
@@ -95,6 +95,9 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
         .child(chips);
     if let Some(banner) = security_banner(t, session) {
         panel = panel.child(banner);
+    }
+    if let Some(reminder) = location::reminder(session, t) {
+        panel = panel.child(reminder);
     }
     panel.child(list(s, session, t))
 }

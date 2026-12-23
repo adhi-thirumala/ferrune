@@ -62,6 +62,7 @@ pub struct Features {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.desktop.prefs.theme.dark(cx.system_dark());
     s.dark.set(dark);
+    location::wake_at_expiry(s, cx);
     cx.zoom(f32::from(s.desktop.prefs.font_size) / f32::from(crate::desktop::DEFAULT_FONT_SIZE));
     let t = Theme::get(dark);
     // Overlays (menus, dialogs, viewers) stack above the window in this order.

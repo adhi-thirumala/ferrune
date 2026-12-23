@@ -72,6 +72,11 @@ impl Paths {
         self.data.join("account.json")
     }
 
+    /// Map tiles, which show the places looked at.
+    pub fn tiles(&self) -> PathBuf {
+        self.cache.join("tiles")
+    }
+
     pub fn store(&self, name: &str) -> (PathBuf, PathBuf) {
         (self.data.join("stores").join(name), self.cache.join("stores").join(name))
     }

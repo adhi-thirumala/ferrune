@@ -11,7 +11,7 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
-        autocomplete,
+        autocomplete, location,
         message::{row_key, timeline_row},
         room_info::{Panel, panel_header, show},
         time,
@@ -300,6 +300,7 @@ fn composer(t: &Theme, thread: &RoomView) -> El {
             .fill(t.bg_canvas)
             .border(1.0, t.border_interactive_secondary)
             .child(input)
+            .children(location::button(t, thread).map(|b| b.mb(6.0)))
             .child(send_button.mb(6.0)),
     )
 }

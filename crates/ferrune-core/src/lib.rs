@@ -16,10 +16,13 @@ mod devices;
 mod directory;
 mod drafts;
 mod engine;
+pub mod geo;
 mod history;
 mod html;
 mod knocks;
+mod live_location;
 mod location;
+mod maps;
 mod media;
 mod members;
 mod message_actions;
@@ -55,7 +58,9 @@ pub use drafts::{DraftRequest, DraftUpdate};
 pub use eyeball_im::VectorDiff;
 pub use history::{HistoryRequest, HistoryUpdate};
 pub use knocks::{KnockRequest, KnockUpdate};
+pub use live_location::{LiveLocationRequest, Sharing};
 pub use location::{LocationRequest, LocationUpdate};
+pub use maps::{MapRequest, MapSource};
 pub use message_actions::{ActionRequest, ActionUpdate};
 pub use notifications::{Notify, PushChange, PushSettings};
 pub use polls::PollRequest;
@@ -228,6 +233,8 @@ pub enum Command {
     RoomSettings(RoomSettingsRequest),
     Knock(KnockRequest),
     Space(SpaceRequest),
+    Map(MapRequest),
+    LiveLocation(LiveLocationRequest),
     // These act on the open room's timeline, or its thread's within [`Command::Thread`].
     Poll(PollRequest),
     Sticker(StickerRequest),

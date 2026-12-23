@@ -19,6 +19,8 @@ use rune_kit::ImageZoom;
 use ferrune_core::{
     CallDeviceList, CallDevices, CallParticipant, CallPhase, CallState, IncomingCall, ScreenSource, ScreenSourceKind,
     VideoFeed,
+    geo::{Place, TileId},
+    vm::{LiveLocation, Location},
 };
 
 use crate::{
@@ -28,6 +30,7 @@ use crate::{
         call::Picker,
         emoji_picker::{EmojiState, Target},
         lightbox::Lightbox,
+        location,
         create_room::{CreateForm, Explore, RoomDialog, UserSearch},
         room_info::{Panel, RightPanel},
         settings::{Form, SettingsData, SettingsView, Tab},
@@ -298,6 +301,46 @@ pub const SCENES: &[Scene] = &[
             video: true,
         });
     }),
+    // Shared places
+    ("location-ask", |s| places(s, false)),
+    ("location", |s| places(s, true)),
+    ("location-place", |s| {
+        places(s, true);
+        location::preview_place(s, "pin");
+    }),
+    ("location-share", |s| {
+        places(s, true);
+        location::preview_share(s, Some(tower()));
+    }),
+    ("location-share-ask", |s| {
+        places(s, false);
+        location::preview_share(s, None);
+    }),
+    ("location-live", |s| {
+        places(s, true);
+        let until = now() + 40 * 60_000;
+        location::preview_sharing(s, until);
+        let live = |id: &str, sender: &str, name: &str, minutes_ago: i64, live: bool| {
+            let content = Content::LiveLocation(LiveLocation {
+                place: Some(tower()),
+                description: None,
+                updated: Some(now() - 60_000),
+                live,
+                until,
+            });
+            Arc::new(TimelineRow::Event(Box::new(EventRow { content, editable: false, ..message(id, sender, name, minutes_ago, "") })))
+        };
+        let room = session(s).room.as_mut().expect("home opens a room");
+        room.items.truncate(2);
+        room.items.push_back(live("ended", "@bob:example.org", "Bob", 30, false));
+        room.items.push_back(live("live", "@alice:example.org", "Alice", 20, true));
+    }),
+    ("location-thread", |s| {
+        thread(s);
+        location::preview_maps(s, &[tower()], street_tile);
+        let thread = session(s).room.as_mut().and_then(|room| room.right.thread.as_mut()).expect("a thread is open");
+        thread.items.push_back(shared_place("pin", "@bob:example.org", "Bob", false));
+    }),
     ("toasts", |s| {
         home(s);
         s.toast("Link copied", false);
@@ -345,6 +388,54 @@ fn call(s: &mut State, presenting: bool) {
         let surface = s.calls.surface(feed).expect("a surface per feed");
         surface.push_bytes(rune::native_surface::synthetic(1280, 720, n as u64 * 40), 1).expect("valid picture");
     }
+}
+
+fn tower() -> Place {
+    Place::new(48.8584, 2.2945).expect("on Earth")
+}
+
+fn shared_place(id: &str, sender: &str, name: &str, own: bool) -> Arc<TimelineRow> {
+    let content = Content::Location(Location {
+        place: Some(tower()),
+        body: "Location geo:48.8584,2.2945".into(),
+        description: None,
+        own,
+        ts: Some(now() - 60_000),
+    });
+    Arc::new(TimelineRow::Event(Box::new(EventRow { content, editable: false, ..message(id, sender, name, 1, "") })))
+}
+
+/// A pin of Bob's and Carol's own position in the room, before or after maps are allowed.
+fn places(s: &mut State, maps: bool) {
+    home(s);
+    if maps {
+        location::preview_maps(s, &[tower()], street_tile);
+    }
+    let room = session(s).room.as_mut().expect("home opens a room");
+    room.items.truncate(2);
+    room.items.push_back(shared_place("pin", "@bob:example.org", "Bob", false));
+    room.items.push_back(shared_place("own", "@carol:example.org", "Carol", true));
+}
+
+/// A map tile drawn here: blocks, streets, a park and a river that run on into the next tile.
+fn street_tile(tile: TileId) -> Vec<u8> {
+    let mut pixels = Vec::with_capacity(256 * 256 * 4);
+    for row in 0..256u32 {
+        for column in 0..256u32 {
+            let (x, y) = (tile.x % 64 * 256 + column, tile.y % 64 * 256 + row);
+            let river = (y as f32 - 300.0 * (x as f32 / 420.0).sin()).rem_euclid(1500.0) < 70.0;
+            let street = x % 96 < 7 || (y + x / 5) % 72 < 6;
+            let park = (x / 96 + (y + x / 5) / 72 * 3) % 7 == 0;
+            let [r, g, b] = match (river, street, park) {
+                (true, ..) => [170, 211, 223],
+                (_, true, _) => [255, 255, 255],
+                (.., true) => [200, 230, 190],
+                _ => [232, 226, 216],
+            };
+            pixels.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    pixels
 }
 
 fn session(s: &mut State) -> &mut Session {
