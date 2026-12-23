@@ -31,6 +31,9 @@ const BAR_GAP: f32 = 2.0;
 const BAR_HEIGHT: f32 = 28.0;
 /// Steps a seek bar visibly moves in.
 const SLIDER_STEPS: f64 = 400.0;
+/// Seeks stop this many seconds short of the end: past a video's last picture, which may come
+/// before its sound ends, there is nothing to land on and the seek would never finish.
+const END_MARGIN: f64 = 0.25;
 /// What one arrow key press skips, in seconds.
 pub const SKIP: f64 = 5.0;
 const SPEEDS: [f32; 4] = [1.0, 1.5, 2.0, 0.5];
@@ -325,6 +328,7 @@ pub fn seek(s: &mut State, track: &Track, seconds: f64, done: bool) {
     let Some(state) = state(s) else { return };
     match state.current.as_mut().filter(|c| c.track.key == track.key) {
         Some(Playback { player: Some(player), scrub, playing, .. }) => {
+            let seconds = player.duration().map_or(seconds, |d| seconds.min(d - END_MARGIN).max(0.0));
             *scrub = (!done).then_some(seconds);
             match (done, track.kind) {
                 // Moving away from the end carries on playing, or stays paused there.
@@ -345,10 +349,9 @@ pub fn seek(s: &mut State, track: &Track, seconds: f64, done: bool) {
 /// Skips `delta` seconds in what plays now.
 pub fn skip(s: &mut State, delta: f64) {
     let Some(current) = state(s).and_then(|s| s.current.as_ref()) else { return };
-    let end = current.duration().unwrap_or(f64::MAX);
     if let Some(position) = current.position() {
         let track = current.track.clone();
-        seek(s, &track, (position + delta).clamp(0.0, end), true);
+        seek(s, &track, (position + delta).max(0.0), true);
     }
 }
 
@@ -697,6 +700,7 @@ mod tests {
     fn app(scene: &str) -> Runtime<State> {
         let spec = AppSpec {
             poll: Some(crate::ui::poll),
+            on_key: Some(crate::ui::on_key),
             setup: Some(State::setup),
             ..AppSpec::new("Ferrune", (1280.0, 820.0), || State::new(None, Desktop::new(Prefs::memory(), "logs".into())), crate::ui::view)
         };
@@ -835,7 +839,7 @@ mod tests {
         press(&mut app, Key::Text(" ".into()), 0.6);
         assert!(!playing(&app).0, "Space pauses");
         press(&mut app, Key::Right, 0.7);
-        assert!(playing(&app).1 > 2.9, "an arrow skips to the end of this short clip");
+        assert!(playing(&app).1 > 2.7, "an arrow skips to the end of this short clip");
         press(&mut app, Key::Left, 0.8);
         assert_eq!(playing(&app), (false, 0.0));
         press(&mut app, Key::Text("m".into()), 0.9);
