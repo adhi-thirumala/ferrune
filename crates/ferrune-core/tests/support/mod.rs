@@ -36,7 +36,12 @@ use matrix_sdk::{
 };
 use tempfile::TempDir;
 
-pub const HOMESERVER: &str = "http://localhost:6167";
+/// Another server can be named when building the tests, such as a fresh one whose first account
+/// is its admin.
+pub const HOMESERVER: &str = match option_env!("FERRUNE_TEST_HOMESERVER") {
+    Some(server) => server,
+    None => "http://localhost:6167",
+};
 const REGISTRATION_TOKEN: &str = "ferrune-dev";
 /// How long any single expectation may take before the test fails.
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -191,6 +196,10 @@ pub struct Model {
     pub devices: Option<Arc<[ferrune_core::Device]>>,
     pub settings_done: Vec<(ferrune_core::SettingsOp, Result<(), String>)>,
     pub badge: Option<u32>,
+    // Room settings
+    pub configs: HashMap<Arc<str>, ferrune_core::RoomConfig>,
+    /// Every other room settings update, in order.
+    pub room_updates: Vec<ferrune_core::RoomSettingsUpdate>,
     // Calls
     pub call: Option<Box<ferrune_core::CallState>>,
     pub calls_ended: usize,
@@ -271,6 +280,10 @@ impl Model {
                 ferrune_core::SettingsUpdate::Done { op, result } => self.settings_done.push((op, result)),
                 _ => {}
             },
+            Event::RoomSettings(ferrune_core::RoomSettingsUpdate::Config(config)) => {
+                self.configs.insert(config.id.clone(), *config);
+            }
+            Event::RoomSettings(update) => self.room_updates.push(update),
             #[allow(unreachable_patterns)]
             _ => {}
         }

@@ -169,7 +169,14 @@ pub struct RoomDetails {
     pub can_redact_others: bool,
     pub is_invite: bool,
     pub inviter: Option<Arc<str>>,
+    /// The room was replaced and nobody should talk in it any more.
     pub tombstoned: bool,
+    /// The room that replaced this one.
+    pub successor: Option<RoomLink>,
+    /// The room this one replaced.
+    pub predecessor: Option<RoomLink>,
+    /// The user left the room or was removed from it.
+    pub left: bool,
     pub is_space: bool,
     /// Anyone can join without an invite.
     pub public: bool,
@@ -180,6 +187,13 @@ pub struct RoomDetails {
     /// Pinned event IDs, in pin order.
     pub pinned: Box<[Arc<str>]>,
     pub perms: Permissions,
+}
+
+/// A room and the servers to join it through, whether or not the user is in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoomLink {
+    pub id: Arc<str>,
+    pub via: Box<[Arc<str>]>,
 }
 
 /// What the power levels let this user do in the open room.

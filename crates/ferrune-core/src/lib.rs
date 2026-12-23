@@ -59,8 +59,12 @@ pub use location::{LocationRequest, LocationUpdate};
 pub use message_actions::{ActionRequest, ActionUpdate};
 pub use notifications::{Notify, PushChange, PushSettings};
 pub use polls::PollRequest;
-pub use room_admin::{Moderation, Role, RoomEdit, RoomMember, UserInfo};
-pub use room_settings::{RoomSettingsRequest, RoomSettingsUpdate};
+pub use room_admin::{Moderation, Role, RoomMember, UserInfo};
+pub use room_settings::{
+    Access, BannedUser, DeleteCheck, DeleteStep, HistoryAccess, LeaveCheck, LeftRoom, Levels, Permission, Power, Rejoin,
+    RoomConfig, RoomEdit, RoomSettingsRequest, RoomSettingsUpdate, RoomUser, RoomVersion, RoomVersions, SpaceOption,
+    UpgradeStep, Upgraded,
+};
 pub use search::{SearchRequest, SearchUpdate};
 pub use secrets::SecretStore;
 pub use settings::{AccountInfo, AccountPage, CrossSigning, SettingsOp, SettingsRequest, SettingsUpdate};
@@ -184,7 +188,6 @@ pub enum Command {
     LoadUser(Arc<str>),
     /// Kick, ban or unban a user of the open room.
     Moderate { user: Arc<str>, action: Moderation, reason: Option<String> },
-    EditRoom(RoomEdit),
     SetNotifyMode { room: Arc<str>, mode: NotifyMode },
     SetLowPriority { room: Arc<str>, low_priority: bool },
     Invite { room: Arc<str>, user: Arc<str> },

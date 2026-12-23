@@ -368,7 +368,12 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         Command::Search(request) => session.features.search.handle(request),
         Command::History(request) => session.features.history.handle(request),
         Command::UrlPreview(request) => session.features.url_previews.handle(request),
-        Command::RoomSettings(request) => session.features.room_settings.handle(request),
+        Command::RoomSettings(request) => {
+            if let Some(room) = request.watched() {
+                session.rooms.set_configured(&session.sync, room);
+            }
+            session.features.room_settings.handle(request)
+        }
         Command::Knock(request) => session.features.knocks.handle(request),
         Command::OpenLink(link) => session.settings.open_link(link),
         Command::SelectSpace(space) => session.spaces.select(space.as_deref().map(room_id)).await,

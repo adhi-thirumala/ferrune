@@ -1,7 +1,7 @@
-//! Room administration: the member list and user info panel, moderation, ignoring users, the
-//! room settings (name, topic, avatar, notifications, low priority), pins and invites.
+//! Room administration: the member list and user info panel, moderation, ignoring users,
+//! notifications, low priority, pins and invites.
 
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
 use matrix_sdk::{
     Client, Room, RoomMemberships,
@@ -10,9 +10,9 @@ use matrix_sdk::{
     room::RoomMember as SdkMember,
     ruma::{
         EventId, OwnedUserId, RoomId, UserId,
-        events::room::{
-            member::{MembershipState, SyncRoomMemberEvent},
-            power_levels::UserPowerLevel,
+        events::{
+            AnySyncStateEvent,
+            room::{member::MembershipState, power_levels::UserPowerLevel},
         },
         profile::{AvatarUrl, DisplayName},
     },
@@ -21,6 +21,7 @@ use matrix_sdk::{
 use crate::{
     Command, Event,
     engine::Ctx,
+    room_settings::Power,
     vm::{MediaRef, NotifyMode},
 };
 
@@ -82,6 +83,12 @@ pub struct UserInfo {
     pub verified: Option<bool>,
     pub can_kick: bool,
     pub can_ban: bool,
+    pub power: Power,
+    /// The level of everyone without a role of their own.
+    pub default_level: i64,
+    /// The signed-in user's own standing: they can't give anyone a higher one.
+    pub own_power: Power,
+    pub can_change_role: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,16 +96,6 @@ pub enum Moderation {
     Kick,
     Ban,
     Unban,
-}
-
-/// A change in the room settings panel.
-#[derive(Debug)]
-pub enum RoomEdit {
-    Name(String),
-    Topic(String),
-    /// Upload this image file as the room's avatar.
-    Avatar(PathBuf),
-    RemoveAvatar,
 }
 
 /// Handles the open room's administration commands; hands back any other command.
@@ -121,25 +118,6 @@ pub(crate) fn room_command(ctx: &Arc<Ctx>, room: &Room, command: Command) -> Opt
                 };
                 if let Err(err) = result {
                     ctx.error(failed, err);
-                }
-            });
-        }
-        Command::EditRoom(edit) => {
-            ctx.tasks().spawn(async move {
-                let result = match edit {
-                    RoomEdit::Name(name) => room.set_name(name.trim().to_owned()).await.map(drop),
-                    RoomEdit::Topic(topic) => room.set_room_topic(topic.trim()).await.map(drop),
-                    RoomEdit::Avatar(path) => match tokio::fs::read(&path).await {
-                        Ok(data) => {
-                            let mime = mime_guess::from_path(&path).first_or_octet_stream();
-                            room.upload_avatar(&mime, data, None).await.map(drop)
-                        }
-                        Err(err) => return ctx.error("Couldn't read the image", err),
-                    },
-                    RoomEdit::RemoveAvatar => room.remove_avatar().await.map(drop),
-                };
-                if let Err(err) = result {
-                    ctx.error("Couldn't update the room", err);
                 }
             });
         }
@@ -235,16 +213,22 @@ fn joined(ctx: &Ctx, client: &Client, room: &str) -> Option<Room> {
     room
 }
 
-/// Emits the room's members now and again, with the changed user's info, whenever a membership
-/// changes, until the guard drops.
+/// Emits the room's members now and again whenever a membership, with the changed user's info,
+/// or a role changes, until the guard drops.
 pub(crate) fn watch_members(ctx: Arc<Ctx>, room: &Room) -> EventHandlerDropGuard {
     let handler = {
         let ctx = ctx.clone();
-        room.add_event_handler(move |event: SyncRoomMemberEvent, room: Room| {
+        room.add_event_handler(move |event: AnySyncStateEvent, room: Room| {
             let ctx = ctx.clone();
             async move {
-                members(&ctx, &room).await;
-                user_info(&ctx, &room, event.state_key().clone()).await;
+                match event {
+                    AnySyncStateEvent::RoomMember(event) => {
+                        members(&ctx, &room).await;
+                        user_info(&ctx, &room, event.state_key().clone()).await;
+                    }
+                    AnySyncStateEvent::RoomPowerLevels(_) => members(&ctx, &room).await,
+                    _ => {}
+                }
             }
         })
     };
@@ -302,6 +286,7 @@ async fn user_info(ctx: &Ctx, room: &Room, user: OwnedUserId) {
     };
     let membership = member.as_ref().map(|m| m.membership().clone());
     let is_self = user == own;
+    let power_of = |user: &UserId| power.as_ref().map_or(Power::Level(0), |p| p.for_user(user).into());
     ctx.emit(Event::UserInfo(UserInfo {
         room: Arc::from(room.room_id().as_str()),
         user_id: Arc::from(user.as_str()),
@@ -315,5 +300,9 @@ async fn user_info(ctx: &Ctx, room: &Room, user: OwnedUserId) {
         verified,
         can_kick: !is_self && power.as_ref().is_some_and(|p| p.user_can_kick_user(own, &user)),
         can_ban: !is_self && power.as_ref().is_some_and(|p| p.user_can_ban_user(own, &user)),
+        power: power_of(&user),
+        default_level: power.as_ref().map_or(0, |p| p.users_default.into()),
+        own_power: power_of(own),
+        can_change_role: power.as_ref().is_some_and(|p| p.user_can_change_user_power_level(own, &user)),
     }));
 }
