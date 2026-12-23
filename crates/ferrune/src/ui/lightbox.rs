@@ -264,7 +264,6 @@ fn video_stage(s: &State, lightbox: &Lightbox, video: &Track) -> [El; 2] {
                 .gap(12.0)
                 .child(icon(&icons::ERROR, 32.0).color(INK))
                 .child(text(message).font(font::BODY_LG_SEMI).color(INK))
-                .child(text("Download the video to watch it in another app.").font(font::BODY_MD).color(muted_ink()))
                 .child(text(detail).font(font::BODY_SM).color(muted_ink()).max_w(560.0).wrap().align(rune::Align::Center)),
         );
     } else if status.loading {

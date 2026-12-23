@@ -401,7 +401,7 @@ pub fn loaded(s: &mut State, key: &str, clip: Result<Clip, String>) {
             current.player = Some(player);
             current.clip = Some(clip);
         }
-        Err(err) => state.fail("Couldn't download this file", err),
+        Err(err) => state.fail("This file couldn't be downloaded. Play it again to retry.", err),
     }
     redraw_rows(s);
 }
@@ -421,7 +421,7 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     let Some(player) = &current.player else { return false };
     let next = match player.state() {
         rune::PlayerState::Failed(err) => {
-            state.fail("This file can't be played here", err);
+            state.fail("This file can't be played here. Download it to open it in another app.", err);
             redraw_rows(s);
             return true;
         }
@@ -528,7 +528,8 @@ pub fn audio(s: &State, t: &Theme, view: &RoomView, event: &EventRow, media: &Me
                 .help(detail)
                 .child(icon(&icons::ERROR, 16.0).color(t.icon_critical))
                 .child(text(message).font(font::BODY_SM).color(t.text_critical))
-                .child(message::download_button(t, &format!("{}-save", event.id), media, 28.0)),
+                // Audio files always have one.
+                .children(media.voice.is_some().then(|| message::download_button(t, &format!("{}-save", event.id), media, 28.0))),
         );
     }
     if let Some(caption) = &media.caption {
@@ -685,7 +686,9 @@ fn bar_levels(waveform: &[f32], count: usize) -> Vec<f32> {
 
 #[cfg(test)]
 mod tests {
-    use rune::{App, AppSpec, Env, Runtime, prefs::Prefs};
+    use rune::{App, AppSpec, Env, Key, Runtime, prefs::Prefs};
+
+    use ferrune_core::vm::TimelineRow;
 
     use super::*;
     use crate::{desktop::Desktop, ui::scenes};
@@ -814,5 +817,50 @@ mod tests {
         app.state.session_mut().expect("signed in").lightbox = None;
         app.frame(1.1);
         assert!(app.state.session().is_some_and(|s| s.features.player.current.is_none()));
+    }
+
+    #[test]
+    #[ignore = "needs GStreamer"]
+    fn keys_control_the_open_video() {
+        let mut app = app("lightbox-video");
+        let mut press = |app: &mut Runtime<State>, key: Key, clock: f64| {
+            app.key(key.into());
+            app.frame(clock);
+        };
+        let playing = |app: &Runtime<State>| {
+            let current = app.state.session().and_then(|s| s.features.player.current.as_ref()).expect("a video");
+            (current.playing, current.position().expect("loaded"))
+        };
+        app.frame(0.5);
+        press(&mut app, Key::Text(" ".into()), 0.6);
+        assert!(!playing(&app).0, "Space pauses");
+        press(&mut app, Key::Right, 0.7);
+        assert!(playing(&app).1 > 2.9, "an arrow skips to the end of this short clip");
+        press(&mut app, Key::Left, 0.8);
+        assert_eq!(playing(&app), (false, 0.0));
+        press(&mut app, Key::Text("m".into()), 0.9);
+        assert!(app.state.session().is_some_and(|s| s.features.player.muted));
+        press(&mut app, Key::Text(" ".into()), 1.0);
+        assert!(playing(&app).0, "Space plays");
+        press(&mut app, Key::Escape, 1.1);
+        assert!(app.state.session().is_some_and(|s| s.lightbox.is_none()));
+    }
+
+    #[test]
+    #[ignore = "needs GStreamer"]
+    fn playback_survives_scrolling_away() {
+        let mut app = app("voice-message");
+        let first = voices(&app.state).remove(0);
+        let room = app.state.room_mut().expect("an open room");
+        let filler = event(&room.items[3]).expect("a message").clone();
+        let later = |i| Arc::new(TimelineRow::Event(Box::new(EventRow { id: format!("later-{i}").into(), ..filler.clone() })));
+        room.items.extend((0..200).map(later));
+        room.version += 1;
+        assert!(app.find("v1-play").is_some());
+        // The timeline stays at its end.
+        app.frame(0.1);
+        app.frame(3.0);
+        assert!(app.find("v1-play").is_none(), "the row is no longer mounted");
+        assert_eq!(playing(&app.state, &first), (true, 14));
     }
 }
