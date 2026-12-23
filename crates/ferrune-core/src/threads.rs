@@ -21,7 +21,7 @@ use crate::{
     Command, Event,
     convert::{convert_content, one_line, profile_avatar, profile_name},
     engine::{Ctx, Task},
-    timeline::{PAGE, TimelineEvent, message_command, watch_items},
+    timeline::{PAGE, TimelineEvent, can_redact_others, message_command, watch_items},
     vm::{MediaRef, Pagination},
 };
 
@@ -82,7 +82,9 @@ impl OpenThread {
             }
         };
         let event: TimelineEvent = |root, diffs| Event::ThreadTimeline { root, diffs };
-        let items = watch_items(ctx.clone(), root.clone(), &timeline, room.own_user_id().to_owned(), event).await;
+        let own = room.own_user_id().to_owned();
+        let can_redact = can_redact_others(room, &own).await;
+        let items = watch_items(ctx.clone(), root.clone(), &timeline, own, can_redact, event).await;
         let thread = Self { ctx, root, timeline, paginating: Arc::new(AtomicBool::new(false)), _items: items };
         thread.paginate();
         Some(thread)

@@ -6,8 +6,8 @@ use ferrune_core::{
     AccountInfo, CrossSigning, Device, Moderation, PublicRoom, PushSettings, Role, RoomMember, ServerInfo, SpaceChild,
     SpaceHome, SpaceSummary, SyncStatus, ThreadReply, ThreadSummary, UserInfo,
     vm::{
-        Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, Member, NotifyMode, Pagination, Reaction,
-        ReplyPreview, RichText,
+        Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, Member, NotifyMode, Pagination, Poll,
+        PollAnswer, Reaction, ReplyPreview, RichText,
         ReadReceipt, RoomDetails, RoomFilter, RoomSummary, Security, SendState, Shield, TextKind, TimelineRow, Typing, Verification,
         DeviceTrust, Permissions, Recovery, ThreadInfo,
     },
@@ -134,6 +134,80 @@ pub const SCENES: &[Scene] = &[
                 Member { user_id: "@oscar:example.org".into(), name: "Oscar".into(), avatar: None },
             ])),
         ));
+    }),
+    // Polls
+    ("poll-open", |s| {
+        home(s);
+        add_poll(
+            s,
+            "poll-open",
+            Poll {
+                question: "Where should we eat on Friday?".into(),
+                answers: Box::new([
+                    PollAnswer { id: "a1".into(), text: "Pizza".into(), votes: 2, mine: true, winner: false },
+                    PollAnswer { id: "a2".into(), text: "Tacos".into(), votes: 1, mine: false, winner: false },
+                    PollAnswer { id: "a3".into(), text: "Sushi".into(), votes: 0, mine: false, winner: false },
+                ]),
+                total_votes: 3,
+                disclosed: true,
+                max_selections: 1,
+                ended: false,
+                can_end: true,
+                can_edit: false,
+            },
+        );
+    }),
+    ("poll-ended", |s| {
+        home(s);
+        add_poll(
+            s,
+            "poll-ended",
+            Poll {
+                question: "Which release name do you prefer?".into(),
+                answers: Box::new([
+                    PollAnswer { id: "a1".into(), text: "Ferrune 1.0".into(), votes: 3, mine: true, winner: true },
+                    PollAnswer { id: "a2".into(), text: "Ferrune Aurora".into(), votes: 1, mine: false, winner: false },
+                    PollAnswer { id: "a3".into(), text: "Ferrune Nova".into(), votes: 0, mine: false, winner: false },
+                ]),
+                total_votes: 4,
+                disclosed: true,
+                max_selections: 1,
+                ended: true,
+                can_end: false,
+                can_edit: false,
+            },
+        );
+    }),
+    ("poll-undisclosed", |s| {
+        home(s);
+        add_poll(
+            s,
+            "poll-undisclosed",
+            Poll {
+                question: "Who should present the demo?".into(),
+                answers: Box::new([
+                    PollAnswer { id: "a1".into(), text: "Alice".into(), votes: 2, mine: true, winner: false },
+                    PollAnswer { id: "a2".into(), text: "Bob".into(), votes: 1, mine: false, winner: false },
+                ]),
+                total_votes: 3,
+                disclosed: false,
+                max_selections: 1,
+                ended: false,
+                can_end: true,
+                can_edit: false,
+            },
+        );
+    }),
+    ("poll-create", |s| {
+        home(s);
+        crate::ui::polls::open_create(s, "!design:example.org".into());
+        let dialog = session(s).features.polls.dialog.as_mut().expect("create dialog");
+        dialog.question = TextEdit::new("Where should we eat on Friday?");
+        dialog.answers = vec![
+            crate::ui::polls::AnswerField { id: None, edit: TextEdit::new("Pizza") },
+            crate::ui::polls::AnswerField { id: None, edit: TextEdit::new("Tacos") },
+            crate::ui::polls::AnswerField { id: None, edit: TextEdit::new("Sushi") },
+        ];
     }),
     // Threads, spaces and room management
     ("spaces", spaces),
@@ -499,6 +573,14 @@ fn summary(id: &str, name: &str, preview: &str, sender: Option<&str>, minutes_ag
 
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+fn add_poll(s: &mut State, id: &str, poll: Poll) {
+    let room = session(s).room.as_mut().expect("home opens a room");
+    let mut row = message(id, "@alice:example.org", "Alice", 1, "");
+    row.content = Content::Poll(poll);
+    room.items.push_back(Arc::new(TimelineRow::Event(Box::new(row))));
+    room.version += 1;
 }
 
 fn message(id: &str, sender: &str, name: &str, minutes_ago: i64, body: &str) -> EventRow {

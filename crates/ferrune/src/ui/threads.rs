@@ -13,6 +13,7 @@ use crate::{
     ui::{
         autocomplete,
         message::{row_key, timeline_row},
+        polls,
         room_info::{Panel, panel_header, show},
         time,
         widgets::{avatar, icon_button},
@@ -300,6 +301,7 @@ fn composer(t: &Theme, thread: &RoomView) -> El {
             .fill(t.bg_canvas)
             .border(1.0, t.border_interactive_secondary)
             .child(input)
+            .children(polls::button(t, thread).map(|b| b.mb(6.0)))
             .child(send_button.mb(6.0)),
     )
 }
