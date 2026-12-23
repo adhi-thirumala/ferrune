@@ -34,6 +34,7 @@ pub struct ComposerState {
     pub previews: u64,
 }
 
+#[expect(clippy::large_enum_variant, reason = "at most one dialog exists at a time")]
 pub enum ComposerDialog {
     Upload(uploads::Uploads),
     Link { view: Arc<str>, target: format::LinkTarget, text: TextEdit, url: TextEdit },
@@ -703,4 +704,152 @@ pub fn drop_target(column: El, t: &Theme, view: &RoomView) -> El {
                     .child(text("Drop file here to upload").font(font::HEADING_SM).color(t.text_primary)),
             ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Env, Runtime, a11y::Action};
+
+    use super::*;
+    use crate::ui::{self, scenes::SCENES};
+
+    const ROOM: &str = "!design:example.org";
+    const THREAD: &str = "$e3";
+
+    /// `scene` with view `id`'s composer focused and empty.
+    fn window(scene: &str, id: &str) -> Runtime<State> {
+        let mut state = State::new(None, crate::desktop::Desktop::new(rune::prefs::Prefs::memory(), "logs".into()));
+        SCENES.iter().find(|(name, _)| *name == scene).expect("scene").1(&mut state);
+        let view = state.view_mut(id).expect("the view");
+        view.composer.clear();
+        let composer = key(view.is_thread, "composer");
+        let mut rt = Runtime::new(state, ui::view, (1280.0, 820.0), Env { system_dark: false, scale: 1.0 });
+        rt.frame(0.0);
+        assert!(rt.accessibility_action(&composer, Action::Focus, None));
+        rt.frame(0.0);
+        rt
+    }
+
+    fn press(rt: &mut Runtime<State>, key: Key, mods: Mods) {
+        rt.key(KeyEvent { key, mods });
+        rt.frame(0.0);
+    }
+
+    fn type_text(rt: &mut Runtime<State>, typed: &str) {
+        typed.chars().for_each(|c| press(rt, Key::Text(c.to_string()), Mods::default()));
+    }
+
+    fn command_key() -> Mods {
+        Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() }
+    }
+
+    /// Focuses the room's composer once a dialog over it has gone.
+    fn focus(rt: &mut Runtime<State>) {
+        for _ in 0..60 {
+            rt.frame(1.0 / 30.0);
+        }
+        assert!(rt.accessibility_action("composer", Action::Focus, None));
+        rt.frame(0.0);
+    }
+
+    fn text(rt: &mut Runtime<State>, id: &str) -> String {
+        rt.state.view_mut(id).expect("the view").composer.text.clone()
+    }
+
+    #[test]
+    fn a_thread_has_the_whole_composer_to_itself() {
+        let mut rt = window("thread", THREAD);
+        press(&mut rt, Key::Command('b'), command_key());
+        type_text(&mut rt, "hi :tada");
+        press(&mut rt, Key::Tab, Mods::default());
+        assert_eq!(text(&mut rt, THREAD), "**hi 🎉**");
+        assert_eq!(text(&mut rt, ROOM), "");
+        // Thread drafts don't show in the room list.
+        assert!(rt.state.session().is_some_and(|s| s.features.composer.drafts.is_empty()));
+        press(&mut rt, Key::Enter, Mods::default());
+        assert_eq!(text(&mut rt, THREAD), "");
+    }
+
+    #[test]
+    fn unknown_commands_are_asked_about_and_known_ones_run() {
+        let mut rt = window("home", ROOM);
+        let dialog = |rt: &Runtime<State>| rt.state.session().and_then(|s| s.features.composer.dialog.as_ref()).map(std::mem::discriminant);
+        type_text(&mut rt, "/dance wildly");
+        press(&mut rt, Key::Enter, Mods::default());
+        assert_eq!(dialog(&rt), Some(std::mem::discriminant(&ComposerDialog::UnknownCommand { view: ROOM.into(), name: String::new() })));
+        assert_eq!(text(&mut rt, ROOM), "/dance wildly", "nothing is lost while asking");
+        assert!(rt.accessibility_action("unknown-command-send", Action::Click, None));
+        rt.frame(0.0);
+        assert_eq!((dialog(&rt), text(&mut rt, ROOM)), (None, String::new()));
+
+        // Return takes the suggestion for a partial name, and runs a whole one.
+        focus(&mut rt);
+        type_text(&mut rt, "/hel");
+        press(&mut rt, Key::Enter, Mods::default());
+        assert_eq!((dialog(&rt), text(&mut rt, ROOM)), (None, "/help ".to_owned()));
+        press(&mut rt, Key::Enter, Mods::default());
+        assert_eq!(dialog(&rt), Some(std::mem::discriminant(&ComposerDialog::Help)));
+
+        // Wrong arguments leave the text to be fixed.
+        rt.state.session_mut().expect("session").features.composer.dialog = None;
+        rt.frame(0.0);
+        focus(&mut rt);
+        type_text(&mut rt, "/ban bob");
+        press(&mut rt, Key::Enter, Mods::default());
+        assert_eq!(text(&mut rt, ROOM), "/ban bob");
+        assert!(rt.state.toasts.back().is_some_and(|toast| toast.error && toast.text.contains("bob")));
+    }
+
+    #[test]
+    fn editing_sets_the_unsent_message_aside() {
+        let mut rt = window("home", ROOM);
+        let own = rt.state.view_mut(ROOM).expect("room").items.iter().find(|row| event(row).is_some_and(|e| e.own)).cloned().expect("own message");
+        type_text(&mut rt, "unsent");
+        rt.state.view_mut(ROOM).expect("room").compose.restored = true;
+        rt.update(move |s, tx| edit(s, ROOM, own.clone(), tx));
+        rt.frame(0.0);
+        assert_eq!(text(&mut rt, ROOM), "Yes! Let's review it at the sync tomorrow.");
+        press(&mut rt, Key::Escape, Mods::default());
+        assert_eq!(text(&mut rt, ROOM), "unsent");
+        // With nothing written, Up edits the last message instead.
+        rt.state.view_mut(ROOM).expect("room").composer.clear();
+        rt.frame(0.0);
+        press(&mut rt, Key::Up, Mods::default());
+        assert!(matches!(rt.state.view_mut(ROOM).expect("room").mode, ComposerMode::Edit { .. }));
+    }
+
+    #[test]
+    fn a_draft_restores_only_into_its_own_view_and_keeps_what_was_typed_since() {
+        let mut rt = window("home", ROOM);
+        let restored = |view: &str| DraftUpdate::Restored {
+            view: view.into(),
+            draft: Some(RestoredDraft { text: "from **before**".into(), html: None, mode: RestoredMode::New }),
+        };
+        let (late, own) = (restored("!bob:example.org"), restored(ROOM));
+        let mut updates = vec![own, late];
+        type_text(&mut rt, "new");
+        let late = updates.pop().expect("two");
+        let mut tx = Tx::default();
+        drafts(&mut rt.state, late, &mut tx);
+        assert_eq!(text(&mut rt, ROOM), "new", "another room's draft is ignored");
+        drafts(&mut rt.state, updates.pop().expect("one"), &mut tx);
+        assert_eq!(text(&mut rt, ROOM), "from **before** new");
+    }
+
+    #[test]
+    fn rich_text_formats_as_you_type_and_switches_back_to_markdown() {
+        let mut rt = window("home", ROOM);
+        rt.update(|s, tx| set_rich(s, true, tx));
+        rt.frame(0.0);
+        type_text(&mut rt, "a ");
+        press(&mut rt, Key::Command('b'), command_key());
+        type_text(&mut rt, "bold");
+        press(&mut rt, Key::Command('b'), command_key());
+        type_text(&mut rt, " move");
+        assert_eq!(text(&mut rt, ROOM), "a bold move");
+        assert!(rt.state.desktop.prefs.rich_text);
+        rt.update(|s, tx| set_rich(s, false, tx));
+        rt.frame(0.0);
+        assert_eq!(text(&mut rt, ROOM), "a **bold** move");
+    }
 }

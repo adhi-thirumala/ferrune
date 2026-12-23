@@ -271,3 +271,45 @@ pub fn progress(t: &Theme, view: &RoomView, event: &EventRow) -> Option<El> {
             .child(icon_button(t, &format!("{}-upload-cancel", event.id), &icons::CLOSE, "Cancel upload", 24.0).on_press(cancel)),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::scenes::SCENES;
+
+    fn shown(s: &mut State) -> Option<(usize, Arc<str>)> {
+        let uploads = uploads_mut(s)?;
+        Some((uploads.files.len(), uploads.files.front()?.file.name.clone()))
+    }
+
+    #[test]
+    fn files_are_gone_through_one_by_one() {
+        let mut s = State::new(None, crate::desktop::Desktop::new(rune::prefs::Prefs::memory(), "logs".into()));
+        SCENES.iter().find(|(name, _)| *name == "home").expect("home").1(&mut s);
+        let id = "!design:example.org";
+        let row = s.view_mut(id).expect("room").items[3].clone();
+        s.view_mut(id).expect("room").mode = ComposerMode::Reply(row);
+        let file = |name: &str, size| StagedFile {
+            source: UploadSource::Data { bytes: Arc::from([]), name: name.into() },
+            name: name.into(),
+            mime: "text/plain".into(),
+            size,
+            image: None,
+        };
+        staged(&mut s, "!elsewhere:example.org".into(), vec![file("x", 1)], None);
+        assert_eq!(shown(&mut s), None, "the room was left meanwhile");
+
+        let mut tx = Tx::default();
+        staged(&mut s, id.into(), vec![file("a", 1), file("huge", 100), file("c", 1)], Some(10));
+        staged(&mut s, id.into(), vec![file("d", 1)], Some(10));
+        uploads_mut(&mut s).expect("dialog").caption = TextEdit::new("for a only");
+        upload(&mut s, false, &mut tx);
+        assert_eq!(shown(&mut s), Some((3, "huge".into())));
+        assert_eq!(uploads_mut(&mut s).expect("dialog").caption.text, "");
+        assert!(matches!(s.view_mut(id).expect("room").mode, ComposerMode::Normal), "the first file was the reply");
+        skip(&mut s, &mut tx);
+        assert_eq!(shown(&mut s), Some((2, "c".into())));
+        upload(&mut s, true, &mut tx);
+        assert_eq!(shown(&mut s), None);
+    }
+}

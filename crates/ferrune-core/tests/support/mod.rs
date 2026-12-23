@@ -198,7 +198,7 @@ pub struct Model {
     pub screen_sources: Option<Vec<ferrune_core::ScreenSource>>,
     // Composer
     /// Stored drafts by room, as Markdown.
-    pub stored_drafts: Option<Box<[(Arc<str>, String)]>>,
+    pub stored_drafts: Option<Vec<(Arc<str>, String)>>,
     /// The draft each room or thread was last opened with.
     pub drafts: HashMap<Arc<str>, Option<ferrune_core::RestoredDraft>>,
     pub staged: Option<(Vec<ferrune_core::StagedFile>, Option<u64>)>,
@@ -277,7 +277,7 @@ impl Model {
                 ferrune_core::SettingsUpdate::Done { op, result } => self.settings_done.push((op, result)),
                 _ => {}
             },
-            Event::Draft(ferrune_core::DraftUpdate::Stored(stored)) => self.stored_drafts = Some(stored),
+            Event::Draft(ferrune_core::DraftUpdate::Stored(stored)) => self.stored_drafts = Some(stored.into()),
             Event::Draft(ferrune_core::DraftUpdate::Restored { view, draft }) => {
                 self.drafts.insert(view, draft);
             }

@@ -101,7 +101,7 @@ fn drafts_survive_a_restart_and_stay_in_their_room() {
     a.restart();
     a.send(Command::Restore);
     let stored = a.wait("stored drafts", |m| m.stored_drafts.clone());
-    assert_eq!(&*stored, [(room.clone(), "Yes, at two".to_owned())]);
+    assert_eq!(stored, [(room.clone(), "Yes, at two".to_owned())]);
     a.wait("the room", |m| m.summary(&room).map(drop));
     open(&mut a, &room);
     let draft = a.model.drafts[&room].as_ref().expect("the draft");

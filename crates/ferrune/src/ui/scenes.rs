@@ -178,6 +178,8 @@ pub const SCENES: &[Scene] = &[
     }),
     ("upload", |s| {
         home(s);
+        // The scene is set up before the window, which would otherwise bring the decoder.
+        s.images.setup(Arc::new(|| {}));
         let logo: &[u8] = include_bytes!("../../../../assets/app-icon/ferrune-1024.png");
         let files = vec![staged("ferrune.png", logo.len() as u64, Some(logo.into())), staged("notes.pdf", 1_482_133, None), staged("demo.webm", 90_000_000, None)];
         crate::ui::uploads::staged(s, "!design:example.org".into(), files, Some(50 * 1024 * 1024));

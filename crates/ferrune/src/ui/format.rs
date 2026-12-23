@@ -546,7 +546,7 @@ struct SourceLink {
 fn link_at(text: &str, selection: Range<usize>) -> Option<SourceLink> {
     for (middle, _) in text.match_indices("](") {
         let start = text[..middle].rfind('[')?;
-        let Some(end) = text[middle..].find(')').map(|i| middle + i + 1) else { return None };
+        let end = middle + text[middle..].find(')')? + 1;
         if start <= selection.start && selection.end <= end {
             return Some(SourceLink { range: start..end, text: text[start + 1..middle].to_owned(), url: text[middle + 2..end - 1].to_owned() });
         }
@@ -1041,7 +1041,8 @@ mod tests {
         let mut rich = TextEdit::new("a bb c").rich();
         rich.set_selection(2, 4);
         toggle(&mut rich, Format::Code);
-        assert_eq!(code_ranges(&rich), [2..4]);
+        let code: Vec<&str> = code_ranges(&rich).into_iter().map(|range| &rich.text[range]).collect();
+        assert_eq!(code, ["bb"]);
     }
 
     #[test]
