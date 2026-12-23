@@ -3,10 +3,11 @@
 use std::{collections::{HashMap, HashSet}, sync::Arc};
 
 use ferrune_core::{
-    AccountInfo, CrossSigning, Device, DirectoryNetwork, JoinRequest, JoinRule, LinkPreview, Moderation, PublicRoom,
-    PushSettings, Role, RoomMember, RoomNetworkChoice, RoomPreview, RoomTypeFilterChoice, ServerInfo, SpaceCandidate,
-    SpaceChild, SpaceHome, SpaceLeaveRoom, SpaceSummary, Sticker, StickerPack, StickerUsage, SyncStatus, ThreadReply,
-    ThreadSummary, UserInfo,
+    AccountInfo, Brand, BrowserTask, CrossSigning, Device, DirectoryNetwork, EmailNeed, IdentityProvider, JoinRequest,
+    JoinRule, LinkPreview, Moderation, Policy, PublicRoom, PushSettings, RegisterFailure, RegisterField, ResetTicket,
+    Role, RoomMember, RoomNetworkChoice, RoomPreview, RoomTypeFilterChoice, ServerInfo, SpaceCandidate, SpaceChild,
+    SpaceHome, SpaceLeaveRoom, SpaceSummary, Stage, Sticker, StickerPack, StickerUsage, SyncStatus, ThreadReply,
+    ThreadSummary, UserInfo, UsernameCheck,
     vm::{
         Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, MediaSize, Member, NotifyMode, Pagination,
         Poll, PollAnswer, Reaction, ReplyPreview, RichText,
@@ -47,6 +48,68 @@ pub const SCENES: &[Scene] = &[
         s.phase = Phase::RestoreFailed("credential store failed: org.freedesktop.DBus.Error.NoReply: Remote peer disconnected".into())
     }),
     ("credentials", credentials),
+    ("login-sso", |s| {
+        credentials(s);
+        let login = login(s);
+        login.info = Some(ServerInfo { server: "https://matrix.example.org/".into(), password: true, oauth: false, sso: Some(providers()) });
+    }),
+    ("login-sso-only", |s| {
+        credentials(s);
+        login(s).info = Some(ServerInfo { server: "https://matrix.example.org/".into(), password: false, oauth: false, sso: Some(Arc::from([])) });
+    }),
+    ("register-server", |s| {
+        s.phase = Phase::Login(Box::new(Login::new(None)));
+        login(s).creating = true;
+    }),
+    ("register", register),
+    ("register-errors", |s| {
+        register(s);
+        let login = login(s);
+        login.info = Some(ServerInfo { server: "https://matrix.example.org/".into(), password: true, oauth: false, sso: Some(providers()) });
+        login.register.check = Some(UsernameCheck::Taken);
+        login.register.confirm = TextEdit::new("something else").secure();
+        login.register.failure = Some(RegisterFailure {
+            field: Some(RegisterField::Email),
+            message: "That email address already belongs to an account.".into(),
+        });
+    }),
+    ("register-closed", |s| {
+        register(s);
+        login(s).register.allowed = Some(Err(
+            "This server doesn't allow new accounts. Choose another server, or ask its administrator for an account.".into(),
+        ));
+    }),
+    ("register-token", |s| {
+        register_stage(s, Stage::Token);
+        let login = login(s);
+        login.register.token = TextEdit::new("not-the-token");
+        login.error = Some("Invalid registration token.".into());
+    }),
+    ("register-terms", |s| {
+        let policy = |name: &str| Policy { name: name.into(), url: "https://example.org/terms".into() };
+        register_stage(s, Stage::Terms(Box::new([policy("Terms of Service"), policy("Privacy Policy")])));
+        login(s).register.accepted = true;
+    }),
+    ("register-email", |s| register_stage(s, Stage::Email { address: "alice@example.org".into(), sent: 1 })),
+    ("register-browser", |s| {
+        register_stage(s, Stage::Browser { task: BrowserTask::Captcha, url: "https://matrix.example.org/".into() });
+    }),
+    ("reset-email", |s| {
+        credentials(s);
+        let login = login(s);
+        login.step = LoginStep::ResetEmail;
+        login.reset.email = TextEdit::new("alice@example.org");
+    }),
+    ("reset-password", |s| {
+        credentials(s);
+        let login = login(s);
+        login.step = LoginStep::ResetPassword;
+        login.reset.email = TextEdit::new("alice@example.org");
+        login.reset.password = TextEdit::new("correct horse").secure();
+        login.reset.confirm = TextEdit::new("correct horse").secure();
+        login.reset.ticket = Some(ResetTicket::preview());
+        login.error = Some("The server hasn't seen you open the link yet. Open the link in the email, then try again.".into());
+    }),
     ("home", home),
     ("verify", |s| {
         home(s);
@@ -835,9 +898,43 @@ fn space_leave(s: &mut State) {
 fn credentials(s: &mut State) {
     let mut login = Login::new(None);
     login.step = LoginStep::Credentials;
-    login.info = Some(ServerInfo { server: "https://matrix.example.org/".into(), password: true, oauth: true });
+    login.info = Some(ServerInfo { server: "https://matrix.example.org/".into(), password: true, oauth: true, sso: None });
     login.user = TextEdit::new("alice");
     s.phase = Phase::Login(Box::new(login));
+}
+
+fn login(s: &mut State) -> &mut Login {
+    match &mut s.phase {
+        Phase::Login(login) => login,
+        _ => unreachable!("a login scene"),
+    }
+}
+
+fn providers() -> Arc<[IdentityProvider]> {
+    let provider = |name: &str, brand| IdentityProvider { id: name.into(), name: name.into(), brand, icon: None };
+    Arc::from([provider("GitHub", Some(Brand::GitHub)), provider("Google", Some(Brand::Google)), provider("Example Corp", None)])
+}
+
+/// The "Create account" form, filled in.
+fn register(s: &mut State) {
+    credentials(s);
+    let login = login(s);
+    login.info = Some(ServerInfo { server: "https://matrix.example.org/".into(), password: true, oauth: false, sso: None });
+    login.creating = true;
+    login.step = LoginStep::Register;
+    login.register.allowed = Some(Ok(EmailNeed::Optional));
+    login.register.username = TextEdit::new("alice");
+    login.register.check = Some(UsernameCheck::Available);
+    login.register.password = TextEdit::new("correct horse").secure();
+    login.register.confirm = TextEdit::new("correct horse").secure();
+    login.register.email = TextEdit::new("alice@example.org");
+}
+
+fn register_stage(s: &mut State, stage: Stage) {
+    register(s);
+    let login = login(s);
+    login.step = LoginStep::Stage;
+    login.register.stage = Some(stage);
 }
 
 fn summary(id: &str, name: &str, preview: &str, sender: Option<&str>, minutes_ago: i64, unread: u64, mentions: u64) -> Arc<RoomSummary> {

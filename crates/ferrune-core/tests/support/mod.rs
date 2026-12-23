@@ -164,6 +164,10 @@ pub struct Model {
     pub logged_out: Option<Option<String>>,
     pub restore_failed: Option<String>,
     pub login_failed: Option<String>,
+    // The login screen
+    pub server: Option<Result<ferrune_core::ServerInfo, String>>,
+    pub opened: Vec<String>,
+    pub auth: std::collections::VecDeque<ferrune_core::AuthUpdate>,
     pub sync: Option<SyncStatus>,
     pub rooms: imbl::Vector<Arc<RoomSummary>>,
     pub room: Option<RoomDetails>,
@@ -221,7 +225,9 @@ impl Model {
                 self.logged_out = Some(reason);
             }
             Event::RestoreFailed(err) => self.restore_failed = Some(err),
-            Event::Server(_) | Event::OpenUrl(_) => {}
+            Event::Server(server) => self.server = Some(server),
+            Event::OpenUrl(url) => self.opened.push(url),
+            Event::Auth(update) => self.auth.push_back(update),
             Event::LoginFailed(err) => self.login_failed = Some(err),
             Event::LoggedIn(account) | Event::Profile(account) => {
                 self.logged_out = None;

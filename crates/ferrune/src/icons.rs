@@ -77,3 +77,11 @@ pub static CODE: Icon = Icon::svg("code", include_str!("../../../assets/icons/co
 pub static STICKER: Icon = Icon::svg("sticker", include_str!("../../../assets/icons/sticker.svg"));
 pub static ARROW_UP: Icon = Icon::svg("arrow-up", include_str!("../../../assets/icons/arrow-up.svg"));
 pub static ASK_TO_JOIN: Icon = Icon::svg("ask-to-join", include_str!("../../../assets/icons/ask-to-join.svg"));
+pub static POP_OUT: Icon = Icon::svg("pop-out", include_str!("../../../assets/icons/pop-out.svg"));
+// Identity providers' logos, from Simple Icons (assets/icons/LICENSE-simple-icons).
+pub static BRAND_APPLE: Icon = Icon::svg("brand-apple", include_str!("../../../assets/icons/brand-apple.svg"));
+pub static BRAND_FACEBOOK: Icon = Icon::svg("brand-facebook", include_str!("../../../assets/icons/brand-facebook.svg"));
+pub static BRAND_GITHUB: Icon = Icon::svg("brand-github", include_str!("../../../assets/icons/brand-github.svg"));
+pub static BRAND_GITLAB: Icon = Icon::svg("brand-gitlab", include_str!("../../../assets/icons/brand-gitlab.svg"));
+pub static BRAND_GOOGLE: Icon = Icon::svg("brand-google", include_str!("../../../assets/icons/brand-google.svg"));
+pub static BRAND_X: Icon = Icon::svg("brand-x", include_str!("../../../assets/icons/brand-x.svg"));

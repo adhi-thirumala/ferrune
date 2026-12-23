@@ -57,7 +57,16 @@ pub enum Phase {
 pub enum LoginStep {
     Server,
     Credentials,
+    /// Signing in, or creating an account, in the browser.
     Browser,
+    /// The "Create account" form.
+    Register,
+    /// A step the server asks for to create the account.
+    Stage,
+    /// "Forgot password?": where to send the email.
+    ResetEmail,
+    /// The email is sent: the new password.
+    ResetPassword,
 }
 
 pub struct Login {
@@ -70,6 +79,12 @@ pub struct Login {
     pub error: Option<String>,
     /// Why the last session ended, shown once above the form.
     pub notice: Option<String>,
+    /// Creating an account rather than signing in.
+    pub creating: bool,
+    /// Cancellations the engine hasn't confirmed yet; what it reports until then is outdated.
+    pub cancelling: u32,
+    pub register: crate::ui::login::Registration,
+    pub reset: crate::ui::login::Reset,
 }
 
 impl Login {
@@ -83,6 +98,10 @@ impl Login {
             busy: false,
             error: None,
             notice,
+            creating: false,
+            cancelling: 0,
+            register: Default::default(),
+            reset: Default::default(),
         }
     }
 }
@@ -301,31 +320,12 @@ impl State {
                 self.phase = Phase::Login(Box::new(Login::new(reason)));
                 tx.set_title("Ferrune");
             }
-            Event::Server(result) => {
-                if let Phase::Login(login) = &mut self.phase {
-                    login.busy = false;
-                    match result {
-                        Ok(info) => {
-                            login.info = Some(info);
-                            login.step = LoginStep::Credentials;
-                            login.error = None;
-                            tx.focus("login-user", false);
-                        }
-                        Err(err) => login.error = Some(err),
-                    }
-                }
-            }
-            Event::LoginFailed(err) => {
-                if let Phase::Login(login) = &mut self.phase {
-                    login.busy = false;
-                    if login.step == LoginStep::Browser {
-                        login.step = LoginStep::Credentials;
-                    }
-                    login.error = Some(err);
-                }
-            }
+            Event::Server(result) => crate::ui::login::server_found(self, result, tx),
+            Event::LoginFailed(err) => crate::ui::login::failed(self, err),
+            Event::OpenUrl(_) if crate::ui::login::unwanted_page(self) => {}
             Event::OpenUrl(url) => {
-                if let Err(err) = tx.open_url(&url) {
+                // Sign-in pages carry secrets in their address.
+                if let Err(err) = tx.open_url_redacted(&url) {
                     self.toast(format!("Couldn't open your browser ({err:?}). Open this link: {url}"), true);
                 }
             }
