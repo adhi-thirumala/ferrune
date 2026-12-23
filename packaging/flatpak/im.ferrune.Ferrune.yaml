@@ -39,7 +39,7 @@ modules:
       - install -Dm755 target/release/ferrune /app/bin/ferrune
       - install -Dm644 packaging/linux/im.ferrune.Ferrune.desktop /app/share/applications/im.ferrune.Ferrune.desktop
       - install -Dm644 packaging/linux/im.ferrune.Ferrune.metainfo.xml /app/share/metainfo/im.ferrune.Ferrune.metainfo.xml
-      - for s in 16 24 32 48 64 128 256 512 1024; do install -Dm644 "assets/app-icon/ferrune-$s.png" "/app/share/icons/hicolor/${s}x${s}/apps/im.ferrune.Ferrune.png"; done
+      - for s in 16 24 32 48 64 128 256 512; do install -Dm644 "assets/app-icon/ferrune-$s.png" "/app/share/icons/hicolor/${s}x${s}/apps/im.ferrune.Ferrune.png"; done
     sources:
       - type: dir
         path: ../..
