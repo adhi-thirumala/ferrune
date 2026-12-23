@@ -70,3 +70,5 @@ pub static MIC_OFF_SOLID: Icon = Icon::svg("mic-off-solid", include_str!("../../
 pub static VIDEO_CALL_OFF_SOLID: Icon = Icon::svg("video-call-off-solid", include_str!("../../../assets/icons/video-call-off-solid.svg"));
 pub static SHARE_SCREEN_SOLID: Icon = Icon::svg("share-screen-solid", include_str!("../../../assets/icons/share-screen-solid.svg"));
 pub static END_CALL: Icon = Icon::svg("end-call", include_str!("../../../assets/icons/end-call.svg"));
+
+pub static ASK_TO_JOIN: Icon = Icon::svg("ask-to-join", include_str!("../../../assets/icons/ask-to-join.svg"));

@@ -35,6 +35,7 @@ const NOTIFY: &str = "notifications.desktop";
 const SOUND: &str = "notifications.sound";
 const PREVIEWS: &str = "notifications.previews";
 const CLOSE_TO_TRAY: &str = "window.close_to_tray";
+const DIRECTORY_SERVERS: &str = "directory.servers";
 const PLACEMENT: &str = "window.placement";
 
 /// [`WindowPlacement`] as a plain tuple `Prefs` can store.
@@ -88,6 +89,8 @@ pub struct Preferences {
     pub previews: bool,
     /// Closing the window keeps Ferrune running in the tray.
     pub close_to_tray: bool,
+    /// Extra room directory servers the user added.
+    pub directory_servers: Vec<String>,
 }
 
 impl Default for Preferences {
@@ -99,6 +102,7 @@ impl Default for Preferences {
             sound: true,
             previews: true,
             close_to_tray: false,
+            directory_servers: Vec::new(),
         }
     }
 }
@@ -133,6 +137,7 @@ impl Desktop {
             sound: store.get(SOUND).unwrap_or(defaults.sound),
             previews: store.get(PREVIEWS).unwrap_or(defaults.previews),
             close_to_tray: store.get(CLOSE_TO_TRAY).unwrap_or(defaults.close_to_tray),
+            directory_servers: store.get::<Vec<String>>(DIRECTORY_SERVERS).unwrap_or(defaults.directory_servers),
         };
         let placement = store.get::<SavedPlacement>(PLACEMENT).map(|p| WindowPlacement {
             position: p.0,
@@ -191,6 +196,9 @@ impl Desktop {
                 writes.push((key, Saved::Flag(new)));
             }
         }
+        if old.directory_servers != new.directory_servers {
+            writes.push((DIRECTORY_SERVERS, Saved::List(new.directory_servers.clone())));
+        }
         if writes.is_empty() {
             return;
         }
@@ -202,6 +210,7 @@ impl Desktop {
                     Saved::Text(text) => store.set(key, text),
                     Saved::Size(size) => store.set(key, &size),
                     Saved::Flag(flag) => store.set(key, &flag),
+                    Saved::List(list) => store.set(key, &list),
                 };
                 if let Err(err) = saved {
                     warn!("couldn't save the {key} preference: {err}");
@@ -306,6 +315,7 @@ enum Saved {
     Text(&'static str),
     Size(u8),
     Flag(bool),
+    List(Vec<String>),
 }
 
 /// Gives the process its notification identity; call before any window opens.

@@ -89,11 +89,16 @@ fn splash(t: &Theme) -> El {
 }
 
 fn shell(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) -> El {
-    let main = match (call::view(s, session), &session.room, &session.space_home) {
-        (Some(call), _, _) => call,
-        (None, Some(view), _) => room::view(s, session, view, t),
-        (None, None, Some(home)) => spaces::home(s, home, t),
-        (None, None, None) => empty_room(t, session),
+    let main = if let Some(call) = call::view(s, session) {
+        call
+    } else if let Some(view) = &session.room {
+        room::view(s, session, view, t)
+    } else if let Some(preview) = knocks::preview(s, session, t) {
+        preview
+    } else if let Some(home) = &session.space_home {
+        spaces::home(s, home, t)
+    } else {
+        empty_room(t, session)
     };
     let mut shell = row()
         .key("shell")

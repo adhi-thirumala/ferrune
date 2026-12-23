@@ -3,8 +3,9 @@
 use std::sync::Arc;
 
 use ferrune_core::{
-    AccountInfo, CrossSigning, Device, Moderation, PublicRoom, PushSettings, Role, RoomMember, ServerInfo, SpaceChild,
-    SpaceHome, SpaceSummary, SyncStatus, ThreadReply, ThreadSummary, UserInfo,
+    AccountInfo, CrossSigning, Device, DirectoryNetwork, JoinRequest, JoinRule, Moderation, PublicRoom, PushSettings,
+    Role, RoomMember, RoomNetworkChoice, RoomPreview, RoomTypeFilterChoice, ServerInfo, SpaceChild, SpaceHome,
+    SpaceSummary, SyncStatus, ThreadReply, ThreadSummary, UserInfo,
     vm::{
         Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, Member, NotifyMode, Pagination, Reaction,
         ReplyPreview, RichText,
@@ -28,7 +29,7 @@ use crate::{
         call::Picker,
         emoji_picker::{EmojiState, Target},
         lightbox::Lightbox,
-        create_room::{CreateForm, Explore, RoomDialog, UserSearch},
+        create_room::{CreateForm, Explore, ExploreMenu, RoomDialog, UserSearch},
         room_info::{Panel, RightPanel},
         settings::{Form, SettingsData, SettingsView, Tab},
         switcher::Switcher,
@@ -197,7 +198,7 @@ pub const SCENES: &[Scene] = &[
         session(s).room_dialog = Some(RoomDialog::Create(CreateForm {
             name: TextEdit::new("Release planning"),
             topic: TextEdit::new("Shipping Ferrune 1.0"),
-            public: false,
+            join_rule: JoinRule::Knock,
             encrypted: true,
             space: false,
             parent: None,
@@ -217,28 +218,58 @@ pub const SCENES: &[Scene] = &[
     }),
     ("explore", |s| {
         home(s);
-        let room = |id: &str, name: &str, topic: &str, members: u64, is_space: bool, joined: bool| PublicRoom {
-            id: id.into(),
-            name: name.into(),
-            topic: Some(topic.into()),
-            alias: Some(format!("#{}:example.org", name.to_lowercase().replace(' ', "-")).into()),
+        session(s).room_dialog = Some(RoomDialog::Explore(explore(false)));
+    }),
+    ("explore-networks", |s| {
+        home(s);
+        session(s).room_dialog = Some(RoomDialog::Explore(explore(true)));
+    }),
+    // Asking to join rooms
+    ("knocks-preview", |s| {
+        home(s);
+        let session = session(s);
+        session.room = None;
+        session.selected = None;
+        session.space_home = None;
+        session.features.knocks.preview = Some(RoomPreview {
+            id: "!review:example.org".into(),
+            name: "Design Review".into(),
+            topic: Some("Weekly review of the Element-style UI and its open proposals".into()),
             avatar: None,
-            members,
-            is_space,
-            joined,
-        };
-        session(s).room_dialog = Some(RoomDialog::Explore(Explore {
-            query: TextEdit::new("rust"),
-            server: TextEdit::default(),
-            rooms: vec![
-                room("!rust:example.org", "Rust", "Everything Rust", 12_408, false, false),
-                room("!sdk:example.org", "Matrix Rust SDK", "Development of matrix-rust-sdk", 1_204, false, true),
-                room("!rustspace:example.org", "Rust Community", "Rooms of the Rust community", 3_311, true, false),
-            ],
-            next: Some("next".into()),
-            loading: false,
-            busy: false,
-        }));
+            alias: Some("#design-review:example.org".into()),
+            members: 14,
+            is_space: false,
+            join_rule: JoinRule::Knock,
+            via: Box::new(["example.org".into()]),
+            address: "#design-review:example.org".into(),
+            can_join: false,
+            can_knock: true,
+            joined: false,
+            invited: false,
+            knocked: false,
+            banned: false,
+        });
+    }),
+    ("knocks-request-sent", |s| {
+        home(s);
+        let room = session(s).room.as_mut().expect("home opens a room");
+        if let Some(details) = room.details.as_mut() {
+            details.name = "Design Review".into();
+            details.knocked = true;
+        }
+    }),
+    ("knocks-banner", |s| {
+        home(s);
+        let state = &mut session(s).features.knocks;
+        state.room = Some("!design:example.org".into());
+        state.requests = requests();
+    }),
+    ("knocks-requests", |s| {
+        home(s);
+        let state = &mut session(s).features.knocks;
+        state.room = Some("!design:example.org".into());
+        state.requests = requests();
+        state.list_open = true;
     }),
     ("moderate", |s| {
         right(s, Panel::Members);
@@ -449,6 +480,7 @@ fn spaces(s: &mut State) {
         joined,
         is_space,
         suggested,
+        join_rule: JoinRule::Public,
         via: Box::new(["example.org".into()]),
     };
     session.space_home = Some(SpaceHome {
@@ -460,7 +492,7 @@ fn spaces(s: &mut State) {
         children: Box::new([
             child("!design:example.org", "Design", "Element-style UI for Ferrune", 6, true, false, true),
             child("!ops:example.org", "Ops", "Builds and releases", 4, true, false, false),
-            child("!announce:example.org", "Announcements", "News about Ferrune", 40, false, false, true),
+            SpaceChild { join_rule: JoinRule::Knock, ..child("!announce:example.org", "Announcements", "News about Ferrune", 40, false, false, true) },
             child("!contrib:example.org", "Contributors", "Rooms for contributors", 18, false, true, false),
         ]),
         loading: false,
@@ -483,6 +515,7 @@ fn summary(id: &str, name: &str, preview: &str, sender: Option<&str>, minutes_ag
         avatar: None,
         is_dm: sender.is_none(),
         is_invite: false,
+        knocked: false,
         is_space: false,
         encrypted: true,
         favourite: false,
@@ -495,6 +528,64 @@ fn summary(id: &str, name: &str, preview: &str, sender: Option<&str>, minutes_ag
         notify: NotifyMode::Default,
         latest: Some(LatestPreview { sender: sender.map(Arc::from), text: ferrune_core::one_line(preview), ts: now() - minutes_ago * 60_000, failed: false }),
     })
+}
+
+/// The explore dialog, with or without its directory dropdown open.
+fn explore(open: bool) -> Explore {
+    let room = |id: &str, name: &str, topic: &str, members: u64, join_rule: JoinRule, is_space: bool, joined: bool| PublicRoom {
+        id: id.into(),
+        name: name.into(),
+        topic: Some(topic.into()),
+        alias: Some(format!("#{}:example.org", name.to_lowercase().replace(' ', "-")).into()),
+        avatar: None,
+        members,
+        join_rule,
+        is_space,
+        joined,
+    };
+    Explore {
+        query: TextEdit::new("rust"),
+        server: None,
+        network: RoomNetworkChoice::Matrix,
+        room_type: RoomTypeFilterChoice::All,
+        servers: vec!["community.example.org".into()],
+        networks: Box::new([DirectoryNetwork {
+            protocol: "irc".into(),
+            instance_id: "irc-freenode".into(),
+            description: "Freenode IRC".into(),
+        }]),
+        menu: open.then_some(ExploreMenu::Server),
+        add_server: None,
+        add_error: None,
+        rooms: vec![
+            room("!rust:example.org", "Rust", "Everything Rust", 12_408, JoinRule::Public, false, false),
+            room("!sdk:example.org", "Matrix Rust SDK", "Development of matrix-rust-sdk", 1_204, JoinRule::Public, false, true),
+            room("!review:example.org", "Design Review", "Weekly review of the UI", 14, JoinRule::Knock, false, false),
+            room("!rustspace:example.org", "Rust Community", "Rooms of the Rust community", 3_311, JoinRule::Public, true, false),
+        ],
+        next: Some("next".into()),
+        loading: false,
+        busy: false,
+    }
+}
+
+fn requests() -> Box<[JoinRequest]> {
+    [
+        ("@bob:example.org", "Bob", Some("I'd like to help with the Element-style UI."), false),
+        ("@carol:example.org", "Carol", Some("Carol from the design team; we met at the meetup."), true),
+        ("@dave:example.org", "Dave", None, false),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (id, name, reason, seen))| JoinRequest {
+        user_id: id.into(),
+        name: name.into(),
+        avatar: None,
+        ts: Some(now() - (i as i64 + 1) * 7 * 60_000),
+        reason: reason.map(Arc::from),
+        seen,
+    })
+    .collect()
 }
 
 fn now() -> i64 {
@@ -594,6 +685,7 @@ fn home(s: &mut State) {
                 can_send: true,
                 can_redact_others: false,
                 is_invite: false,
+                knocked: false,
                 inviter: None,
                 tombstoned: false,
                 is_space: false,

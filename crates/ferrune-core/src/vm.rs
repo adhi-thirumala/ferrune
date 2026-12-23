@@ -78,6 +78,8 @@ pub struct RoomSummary {
     pub avatar: Option<MediaRef>,
     pub is_dm: bool,
     pub is_invite: bool,
+    /// A join request was sent and is waiting for an admin.
+    pub knocked: bool,
     pub is_space: bool,
     pub encrypted: bool,
     pub favourite: bool,
@@ -168,6 +170,8 @@ pub struct RoomDetails {
     pub can_send: bool,
     pub can_redact_others: bool,
     pub is_invite: bool,
+    /// A join request was sent and is waiting for an admin.
+    pub knocked: bool,
     pub inviter: Option<Arc<str>>,
     pub tombstoned: bool,
     pub is_space: bool,

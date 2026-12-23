@@ -293,14 +293,19 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
             session.open = None;
             match session.client.get_room(&room_id(&id)) {
                 Some(room) => {
+                    session.features.knocks.watch_room(&room);
                     session.rooms.set_open(&session.sync, Some(id));
                     session.open = Some(OpenRoom::open(ctx.clone(), room).await);
                 }
-                None => ctx.error("Couldn't open room", "unknown room"),
+                None => {
+                    session.features.knocks.unwatch();
+                    ctx.error("Couldn't open room", "unknown room");
+                }
             }
         }
         Command::CloseRoom => {
             session.open = None;
+            session.features.knocks.unwatch();
             session.rooms.set_open(&session.sync, None);
             ctx.emit(Event::Room(None));
         }
@@ -321,6 +326,7 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         }
         Command::LeaveRoom(id) => {
             let room = session.client.get_room(&room_id(&id)).expect("checked above");
+            session.features.knocks.forget(&id);
             if session.open.as_ref().is_some_and(|open| open.id() == &*id) {
                 session.open = None;
                 ctx.emit(Event::Room(None));

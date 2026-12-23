@@ -50,11 +50,11 @@ pub use call::{
 pub use convert::one_line;
 pub use crypto::{CryptoRequest, CryptoUpdate};
 pub use devices::Device;
-pub use directory::{NewRoom, PublicRoom};
+pub use directory::{DirectoryNetwork, JoinRule, NewRoom, PublicRoom, RoomNetworkChoice, RoomTypeFilterChoice};
 pub use drafts::{DraftRequest, DraftUpdate};
 pub use eyeball_im::VectorDiff;
 pub use history::{HistoryRequest, HistoryUpdate};
-pub use knocks::{KnockRequest, KnockUpdate};
+pub use knocks::{JoinRequest, KnockRequest, KnockUpdate, RoomPreview};
 pub use location::{LocationRequest, LocationUpdate};
 pub use message_actions::{ActionRequest, ActionUpdate};
 pub use notifications::{Notify, PushChange, PushSettings};
@@ -196,7 +196,16 @@ pub enum Command {
     /// Answered with [`Event::UserDirectory`].
     SearchUsers(String),
     /// Search a server's public rooms (`None`: ours); `since` continues a previous search.
-    SearchPublicRooms { query: String, server: Option<String>, since: Option<String> },
+    SearchPublicRooms {
+        query: String,
+        server: Option<String>,
+        since: Option<String>,
+        network: RoomNetworkChoice,
+        room_type: RoomTypeFilterChoice,
+    },
+    /// Load the third-party networks the homeserver offers for directory searches; answered
+    /// with [`Event::DirectoryNetworks`].
+    DirectoryNetworks,
     /// Join by room ID, alias or matrix.to / `matrix:` link; answered with [`Event::Navigate`].
     JoinByAddress { address: String, via: Box<[Arc<str>]> },
 
@@ -315,7 +324,17 @@ pub enum Event {
     UserInfo(UserInfo),
     UserDirectory { query: String, users: Box<[Member]> },
     /// `append` continues the previous result; `next` pages further.
-    PublicRooms { query: String, append: bool, rooms: Box<[PublicRoom]>, next: Option<String> },
+    PublicRooms {
+        query: String,
+        append: bool,
+        rooms: Box<[PublicRoom]>,
+        next: Option<String>,
+        server: Option<String>,
+        network: RoomNetworkChoice,
+        room_type: RoomTypeFilterChoice,
+    },
+    /// Third-party networks the homeserver can search.
+    DirectoryNetworks { networks: Box<[DirectoryNetwork]> },
 
     // Calls
     /// The call we are in, after every change; `None` once it ended.

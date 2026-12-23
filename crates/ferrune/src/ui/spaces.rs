@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use ferrune_core::{Command, Event, SpaceChild, SpaceHome};
+use ferrune_core::{Command, Event, JoinRule, SpaceChild, SpaceHome};
 use rune::{Color, Cursor, El, ScrollSpec, Tx, col, el, icon, row, text};
 
 use crate::{
@@ -11,7 +11,7 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
-        create_room,
+        create_room, knocks,
         widgets::{Kind, avatar, badge, button, dot},
     },
 };
@@ -212,8 +212,17 @@ fn child_row(s: &State, t: &Theme, child: &SpaceChild) -> El {
         }
     } else {
         let via = child.via.clone();
-        line.child(button(t, &format!("space-join-{}", child.id), "Join", Kind::Primary, false).on_press(move |s: &mut State| {
-            s.send(Command::JoinByAddress { address: id.to_string(), via: via.clone() })
-        }))
+        if child.join_rule.is_knock() {
+            let name = child.name.clone();
+            line.child(button(t, &format!("space-ask-{}", child.id), "Ask to join", Kind::Primary, false).on_press(move |s: &mut State| {
+                knocks::ask(s, id.clone(), name.clone(), via.clone())
+            }))
+        } else if child.join_rule == JoinRule::Invite {
+            line.child(text("Invite only").font(font::BODY_XS).color(t.text_secondary))
+        } else {
+            line.child(button(t, &format!("space-join-{}", child.id), "Join", Kind::Primary, false).on_press(move |s: &mut State| {
+                s.send(Command::JoinByAddress { address: id.to_string(), via: via.clone() })
+            }))
+        }
     }
 }
