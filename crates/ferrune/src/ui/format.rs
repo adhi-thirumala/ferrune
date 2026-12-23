@@ -196,7 +196,10 @@ impl Change {
             let mut to = at;
             for (range, with) in &splices {
                 let before = range.end < at || (range.end == at && (!range.is_empty() || inserts_before));
-                if before {
+                if inserts_before && range.start == at && !range.is_empty() {
+                    // Replacing what the selection starts with, such as a list marker.
+                    to += with.len();
+                } else if before {
                     to = to + with.len() - range.len();
                 } else if range.start < at {
                     to = to - (at - range.start) + with.len();
@@ -282,41 +285,112 @@ fn word_at(text: &str, at: usize) -> Range<usize> {
     start..end
 }
 
-/// The `open` and `close` markers that format `segment`, inside its edges or just outside,
-/// looking through the markers of other inline formats.
-fn markers_around(text: &str, segment: Range<usize>, open: &str, close: &str) -> Option<(Range<usize>, Range<usize>)> {
-    // A marker character next to another of its kind belongs to a longer marker.
-    let whole = |at: Range<usize>| {
-        let Some(c) = open.chars().next().filter(|c| open.len() == 1 && matches!(c, '`' | '_')) else { return true };
-        !text[..at.start].ends_with(c) && !text[at.end..].starts_with(c)
+/// The other inline formats' markers.
+fn others(open: &str) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
+    INLINE.iter().filter_map(|format| format.markers()).filter(move |(other, _)| *other != open)
+}
+
+/// `segment` without the inline markers at its edges.
+fn core(text: &str, segment: Range<usize>) -> Range<usize> {
+    let Range { mut start, mut end } = segment.clone();
+    let all = || INLINE.iter().filter_map(|format| format.markers());
+    while let Some((open, _)) = all().find(|(open, _)| text[start..end].starts_with(open)) {
+        start += open.len();
+    }
+    while let Some((_, close)) = all().find(|(_, close)| text[start..end].ends_with(close)) {
+        end -= close.len();
+    }
+    if start < end { start..end } else { segment }
+}
+
+/// The marker pairs in the paragraph or list item around `at`, in order.
+fn pairs(text: &str, at: usize, open: &str, close: &str) -> Vec<(Range<usize>, Range<usize>)> {
+    let line = whole_lines(text, at..at);
+    let bounds = match block_marker(&text[line.clone()]) {
+        0 => text[..at].rfind("\n\n").map_or(0, |i| i + 2)..text[at..].find("\n\n").map_or(text.len(), |i| at + i),
+        _ => line,
     };
-    let (mut a, mut b) = (segment.start, segment.end);
-    loop {
-        let covered = &text[a..b];
-        if covered.len() >= open.len() + close.len() && covered.starts_with(open) && covered.ends_with(close) {
-            let (o, c) = (a..a + open.len(), b - close.len()..b);
-            if whole(o.clone()) && whole(c.clone()) {
-                return Some((o, c));
-            }
+    let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let marks_at = |marker: &str, i: usize| {
+        let (before, after) = (text[..i].chars().next_back(), text[i + marker.len()..].chars().next());
+        match marker {
+            // Next to another of its kind it belongs to a longer marker, and within a word an
+            // underscore is just that.
+            "_" => before != Some('_') && after != Some('_') && !(word(before) && word(after)),
+            "`" => before != Some('`') && after != Some('`'),
+            _ => true,
         }
-        let inner = INLINE.iter().filter_map(|format| format.markers()).find(|(o, c)| {
-            *o != open && covered.len() > o.len() + c.len() && covered.starts_with(o) && covered.ends_with(c)
-        });
-        let Some((o, c)) = inner else { break };
-        (a, b) = (a + o.len(), b - c.len());
-    }
-    (a, b) = (segment.start, segment.end);
-    loop {
-        if text[..a].ends_with(open) && text[b..].starts_with(close) {
-            let (o, c) = (a - open.len()..a, b..b + close.len());
-            if whole(o.clone()) && whole(c.clone()) {
-                return Some((o, c));
+    };
+    let mut out = Vec::new();
+    let mut opened: Option<Range<usize>> = None;
+    let mut i = bounds.start;
+    while let Some(c) = text[i..bounds.end].chars().next() {
+        let rest = &text[i..bounds.end];
+        if let Some(o) = opened.clone()
+            && rest.starts_with(close)
+            && marks_at(close, i)
+            && !text[..i].ends_with(char::is_whitespace)
+        {
+            i += close.len();
+            // A pair with nothing in it isn't one.
+            if o.end < i - close.len() {
+                out.push((o, i - close.len()..i));
+                opened = None;
             }
+        } else if opened.is_none() && rest.starts_with(open) && marks_at(open, i) && !rest[open.len()..].starts_with(char::is_whitespace) {
+            opened = Some(i..i + open.len());
+            i += open.len();
+        } else {
+            i += c.len_utf8();
         }
-        let outer = INLINE.iter().filter_map(|format| format.markers()).find(|(o, c)| *o != open && text[..a].ends_with(o) && text[b..].starts_with(c));
-        let (o, c) = outer?;
-        (a, b) = (a - o.len(), b + c.len());
     }
+    out
+}
+
+/// The markers that format all of `segment`.
+fn markers_around(text: &str, segment: Range<usize>, open: &str, close: &str) -> Option<(Range<usize>, Range<usize>)> {
+    let core = core(text, segment);
+    pairs(text, core.start, open, close).into_iter().find(|(o, c)| o.end <= core.start && core.end <= c.start)
+}
+
+/// Takes the format given by the markers `o` and `c` off `segment` only.
+fn unformat(text: &str, segment: Range<usize>, (o, c): (Range<usize>, Range<usize>), open: &str, close: &str) -> Vec<(Range<usize>, String)> {
+    let core = core(text, segment);
+    let (left, right) = (&text[o.end..core.start], &text[core.end..c.start]);
+    let blank = |part: &str| others(open).fold(part.to_owned(), |part, (o, c)| part.replace(o, "").replace(c, "")).trim().is_empty();
+    // Splitting another format's text would leave its markers crossing these.
+    let whole = |part: &str| {
+        others(open).all(|(o, c)| if o == c { part.matches(o).count() % 2 == 0 } else { part.matches(o).count() == part.matches(c).count() })
+    };
+    let mut splices = Vec::with_capacity(4);
+    let split = whole(left) && whole(right);
+    if split && !blank(left) {
+        let at = o.end + left.trim_end().len();
+        splices.push((at..at, close.to_owned()));
+    } else {
+        splices.push((o, String::new()));
+    }
+    if split && !blank(right) {
+        let at = c.start - right.trim_start().len();
+        splices.push((at..at, open.to_owned()));
+    } else {
+        splices.push((c, String::new()));
+    }
+    splices
+}
+
+/// Formats `segment`, joining it with formatted text it touches.
+fn enclose(text: &str, segment: Range<usize>, open: &str, close: &str) -> Vec<(Range<usize>, String)> {
+    let touched: Vec<_> =
+        pairs(text, segment.start, open, close).into_iter().filter(|(o, c)| o.start < segment.end && segment.start < c.end).collect();
+    let start = touched.first().map_or(segment.start, |(o, _)| o.start.min(segment.start));
+    let end = touched.last().map_or(segment.end, |(_, c)| c.end.max(segment.end));
+    let mut splices = vec![(start..start, open.to_owned())];
+    for (o, c) in touched {
+        splices.extend([(o, String::new()), (c, String::new())]);
+    }
+    splices.push((end..end, close.to_owned()));
+    splices
 }
 
 fn toggle_inline(text: &str, selection: Range<usize>, open: &str, close: &str) -> Change {
@@ -335,10 +409,10 @@ fn toggle_inline(text: &str, selection: Range<usize>, open: &str, close: &str) -
     let mut splices = Vec::with_capacity(segments.len() * 2);
     for (segment, markers) in segments.iter().zip(found) {
         match markers {
-            Some((o, c)) if remove => splices.extend([(o, String::new()), (c, String::new())]),
+            Some(markers) if remove => splices.extend(unformat(text, segment.clone(), markers, open, close)),
             // Already formatted among parts that aren't.
             Some(_) => {}
-            None => splices.extend([(segment.start..segment.start, open.to_owned()), (segment.end..segment.end, close.to_owned())]),
+            None => splices.extend(enclose(text, segment.clone(), open, close)),
         }
     }
     let covered = match selection.is_empty() {
@@ -824,6 +898,20 @@ mod tests {
         toggled("|**_both_**|", Format::Italic, "|**both**|");
         // An italic underscore isn't half of a bold marker.
         assert!(!is_active(&marked("__|x|__"), Format::Italic));
+    }
+
+    #[test]
+    fn partly_formatted_selections_join_or_split() {
+        toggled("|**a** b|", Format::Bold, "**|a b|**");
+        toggled("|_a_ b _c_|", Format::Italic, "_|a b c|_");
+        toggled("**a|** b| c", Format::Bold, "**a| b|** c");
+        toggled("**say |hello| now**", Format::Bold, "**say** |hello| **now**");
+        toggled("**|say| hello**", Format::Bold, "|say| **hello**");
+        // Splitting here would leave the italics half inside.
+        toggled("**a _|b| c_**", Format::Bold, "a _|b| c_");
+        // Not markers at all.
+        toggled("|snake_case_name|", Format::Italic, "_|snake_case_name|_");
+        toggled("|2 ** 3|", Format::Bold, "**|2 ** 3|**");
     }
 
     #[test]

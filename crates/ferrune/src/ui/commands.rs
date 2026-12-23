@@ -467,7 +467,7 @@ mod tests {
 
     #[test]
     fn suggestions_respect_permissions_and_prefer_prefixes() {
-        let names = |query, perms| suggest(query, perms).into_iter().map(|command| command.name).collect::<Vec<_>>();
+        let names = |query: &str, perms: &Permissions| suggest(query, perms).into_iter().map(|command| command.name).collect::<Vec<_>>();
         let none = Permissions::default();
         assert!(!names("", &none).contains(&"ban"));
         assert_eq!(names("ba", &Permissions { ban: true, ..none }), ["ban", "unban"]);

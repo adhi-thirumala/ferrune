@@ -256,7 +256,7 @@ fn toasts(s: &State, t: &Theme) -> El {
 
 /// Window-wide shortcuts, as in Element: ⌘/Ctrl+K opens the quick switcher, Escape backs out
 /// of replies, edits and menus.
-pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
+pub fn on_key(s: &mut State, key: &KeyEvent, _: &mut Tx) -> bool {
     if key.is_command('k') {
         switcher::toggle(s);
         return true;
