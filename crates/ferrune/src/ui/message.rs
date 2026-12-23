@@ -19,7 +19,7 @@ use crate::{
     theme::{Theme, font},
     ui::{
         emoji_picker::{self, Target},
-        lightbox, location, message_menu, player, polls, threads, time, url_preview,
+        lightbox, location, message_menu, player, polls, stickers, threads, time, url_preview,
         widgets::avatar,
     },
 };
@@ -470,6 +470,12 @@ fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, ev
         let (view_id, row_id) = (view.id.clone(), event.id.clone());
         bar = bar.child(action(t, &format!("{}-delete", event.id), &icons::DELETE, "Remove", move |s: &mut State, _: &mut Tx| {
             message_menu::open_remove(s, &view_id, &row_id);
+        }));
+    }
+    if let Content::Sticker(media) = &event.content {
+        let media = media.clone();
+        bar = bar.child(action(t, &format!("{}-add-sticker", event.id), &icons::STICKER, "Add to my stickers", move |s: &mut State, _: &mut Tx| {
+            stickers::add_received(s, &media);
         }));
     }
     let copy = event.content.summary();

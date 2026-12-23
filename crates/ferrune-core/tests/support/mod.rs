@@ -170,6 +170,7 @@ pub struct Model {
     pub pagination: HashMap<Arc<str>, Pagination>,
     pub typing: HashMap<Arc<str>, Typing>,
     pub media: HashMap<Arc<str>, Result<Arc<[u8]>, String>>,
+    pub sticker_packs: Option<Box<[ferrune_core::StickerPack]>>,
     pub security: Security,
     pub verification: Option<Verification>,
     pub recovery_keys: Vec<Zeroizing<String>>,
@@ -286,6 +287,10 @@ impl Model {
                 ferrune_core::PreviewUpdate::Room { room, enabled } => {
                     self.preview_rooms.insert(room, enabled);
                 }
+            },
+            Event::Sticker(update) => match update {
+                ferrune_core::StickerUpdate::Packs { packs, .. } => self.sticker_packs = Some(packs),
+                ferrune_core::StickerUpdate::Added { .. } => {}
             },
             #[allow(unreachable_patterns)]
             _ => {}

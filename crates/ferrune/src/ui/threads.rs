@@ -15,7 +15,7 @@ use crate::{
         message::{row_key, timeline_row},
         polls,
         room_info::{Panel, panel_header, show},
-        time,
+        stickers, time,
         widgets::{avatar, icon_button},
     },
 };
@@ -302,6 +302,7 @@ fn composer(t: &Theme, thread: &RoomView) -> El {
             .border(1.0, t.border_interactive_secondary)
             .child(input)
             .children(polls::button(t, thread).map(|b| b.mb(6.0)))
+            .children(stickers::button(t, thread).into_iter().map(|button| button.mb(6.0)))
             .child(send_button.mb(6.0)),
     )
 }

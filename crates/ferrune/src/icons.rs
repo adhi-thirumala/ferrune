@@ -74,3 +74,4 @@ pub static POLLS: Icon = Icon::svg("polls", include_str!("../../../assets/icons/
 pub static OVERFLOW_HORIZONTAL: Icon = Icon::svg("overflow-horizontal", include_str!("../../../assets/icons/overflow-horizontal.svg"));
 pub static FORWARD: Icon = Icon::svg("forward", include_str!("../../../assets/icons/forward.svg"));
 pub static CODE: Icon = Icon::svg("code", include_str!("../../../assets/icons/code.svg"));
+pub static STICKER: Icon = Icon::svg("sticker", include_str!("../../../assets/icons/sticker.svg"));

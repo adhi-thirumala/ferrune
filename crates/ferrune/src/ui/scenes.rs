@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use ferrune_core::{
     AccountInfo, CrossSigning, Device, LinkPreview, Moderation, PublicRoom, PushSettings, Role, RoomMember, ServerInfo,
-    SpaceChild, SpaceHome, SpaceSummary, SyncStatus, ThreadReply, ThreadSummary, UserInfo,
+    SpaceChild, SpaceHome, SpaceSummary, Sticker, StickerPack, StickerUsage, SyncStatus, ThreadReply, ThreadSummary,
+    UserInfo,
     vm::{
         Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, MediaSize, Member, NotifyMode, Pagination,
         Poll, PollAnswer, Reaction, ReplyPreview, RichText,
@@ -81,6 +82,9 @@ pub const SCENES: &[Scene] = &[
         session.emoji.recent = ["🎉", "👍", "❤️", "😂"].into_iter().filter_map(emojis::get).collect();
         session.emoji.show(Target::Composer);
     }),
+    ("stickers-picker", |s| stickers_picker(s, true)),
+    ("stickers-empty", |s| stickers_picker(s, false)),
+    ("stickers-manage", stickers_manage),
     ("lightbox", |s| {
         home(s);
         session(s).lightbox = Some(Lightbox {
@@ -734,6 +738,111 @@ fn message(id: &str, sender: &str, name: &str, minutes_ago: i64, body: &str) -> 
         editable: sender == "@alice:example.org",
         can_reply: true,
     }
+}
+
+fn sticker_packs() -> Box<[StickerPack]> {
+    let sticker = |shortcode: &str, body: &str, name: &str| {
+        let url = format!("mxc://example.org/{name}");
+        Sticker {
+            shortcode: shortcode.into(),
+            body: body.into(),
+            url: url.as_str().into(),
+            media: MediaRef::preview(&url),
+            width: Some(128),
+            height: Some(128),
+            size: Some(24_000),
+            mimetype: Some("image/png".into()),
+        }
+    };
+    let pack = |id: &str,
+                name: &str,
+                room: Option<&str>,
+                room_name: Option<&str>,
+                state_key: Option<&str>,
+                own: bool,
+                enabled: bool,
+                stickers: Vec<Sticker>| StickerPack {
+        id: id.into(),
+        name: name.into(),
+        room: room.map(Arc::from),
+        room_name: room_name.map(Arc::from),
+        state_key: state_key.map(Arc::from),
+        own,
+        enabled,
+        usage: StickerUsage::BOTH,
+        attribution: None,
+        avatar: None,
+        stickers: stickers.into_boxed_slice(),
+    };
+    Box::new([
+        pack(
+            "own",
+            "My stickers",
+            None,
+            None,
+            None,
+            true,
+            true,
+            vec![
+                sticker("cat", "Cat", "cat"),
+                sticker("party", "Party parrot", "party"),
+                sticker("wave", "Wave", "wave"),
+                sticker("coffee", "Coffee", "coffee"),
+                sticker("rocket", "Rocket", "rocket"),
+                sticker("heart", "Heart", "heart"),
+            ],
+        ),
+        pack(
+            "!design:example.org:",
+            "Design stickers",
+            Some("!design:example.org"),
+            Some("Design"),
+            Some(""),
+            false,
+            false,
+            vec![sticker("ship", "Ship it", "ship"), sticker("review", "Needs review", "review"), sticker("lunch", "Lunch", "lunch")],
+        ),
+        pack(
+            "!ferrune:example.org:brand",
+            "Ferrune",
+            Some("!ferrune:example.org"),
+            Some("Ferrune"),
+            Some("brand"),
+            false,
+            true,
+            vec![sticker("ferrune", "Ferrune", "ferrune"), sticker("thanks", "Thank you", "thanks")],
+        ),
+    ])
+}
+
+fn stickers_picker(s: &mut State, with_packs: bool) {
+    home(s);
+    let session = session(s);
+    let state = &mut session.features.stickers;
+    if with_packs {
+        state.preview_packs(sticker_packs());
+        let packs = &state.packs;
+        let find = |pack: &str, shortcode: &str| {
+            packs
+                .iter()
+                .find(|candidate| candidate.id.as_ref() == pack)
+                .and_then(|pack| pack.stickers.iter().find(|sticker| sticker.shortcode.as_ref() == shortcode))
+                .cloned()
+                .expect("scene sticker")
+        };
+        let recent = vec![
+            (Arc::from("own"), find("own", "cat")),
+            (Arc::from("!design:example.org:"), find("!design:example.org:", "ship")),
+        ];
+        state.preview_recent(recent);
+    }
+    state.preview_picker("!design:example.org".into(), "sticker-button".into());
+}
+
+fn stickers_manage(s: &mut State) {
+    home(s);
+    session(s).features.stickers.preview_packs(sticker_packs());
+    crate::ui::stickers::open_manage(s);
 }
 
 fn home(s: &mut State) {
