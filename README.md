@@ -59,17 +59,35 @@ Requirements common to all platforms:
 - Rust 1.96 or newer (edition 2024) with Cargo.
 - Network access on the first build: Rune is pinned by git revision in `Cargo.toml`, and Cargo
   fetches it together with the crates.io dependencies.
-- A working GPU driver (Vulkan, Metal, or Direct3D 12). Rune falls back to CPU painting for
-  simple windows, and headless `--snap` runs need no display server at all.
+- For hardware acceleration, a working GPU driver (Vulkan, Metal, or Direct3D 12). Rune can
+  paint simple windows on the CPU. Building and taking headless `--snap` snapshots require
+  neither a GPU nor a desktop keyring.
 
 ### Linux
 
-Rune loads its windowing dependencies with `dlopen`, so only runtime libraries are required:
+On x86-64 and ARM64 Linux, the Nix flake provides Clang and the native build and runtime
+libraries. It uses the Rust toolchain already on your `PATH`, such as the one managed by
+[rustup](https://rustup.rs/). With flakes enabled and [direnv hooked into your shell](https://direnv.net/docs/hook.html),
+run this once from the repository root:
+
+```sh
+direnv allow
+```
+
+Direnv loads the flake into your current shell when you enter the repository and restores your
+environment when you leave. Without direnv, use `nix develop`. The first Cargo build downloads
+LiveKit's WebRTC archive.
+
+The flake provides the Vulkan loader. Your system supplies the driver for your GPU. To sign in,
+Ferrune needs an unlocked Secret Service keyring such as GNOME Keyring or KWallet in your
+desktop session. It stores the session tokens and the passphrase for the encrypted database.
+
+Without Nix, install Clang 21 or newer, libclang, Linux kernel headers, pkg-config, CMake,
+GLib development headers, X11 development headers, and NASM on x86-64. Rune loads its
+windowing libraries at runtime:
 
 - `libxkbcommon` and `libwayland-client` (Wayland).
 - For X11: `libxkbcommon-x11` and a Vulkan driver such as `mesa-vulkan-drivers`.
-- A Secret Service provider (GNOME Keyring or KWallet) for the OS keyring. Without one, Ferrune
-  cannot store session tokens or the encrypted store passphrase.
 
 ```sh
 # Debian/Ubuntu
