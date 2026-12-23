@@ -126,7 +126,9 @@ impl Role {
             match choice.parse::<i64>() {
                 Ok(level) => set_level(s, &target, level, current, default, own),
                 Err(_) => {
-                    let level = TextEdit::new(current.to_string());
+                    // Selected, so typing replaces it.
+                    let mut level = TextEdit::new(current.to_string());
+                    level.set_selection(0, level.text.len());
                     state.custom = Some(CustomLevel { key: key.clone(), target: target.clone(), level, own, current, default });
                     tx.focus("room-custom-level", true);
                 }
