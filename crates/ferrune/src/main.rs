@@ -11,6 +11,7 @@ mod desktop;
 mod icons;
 mod media;
 mod secrets;
+mod sounds;
 mod theme;
 mod ui;
 
