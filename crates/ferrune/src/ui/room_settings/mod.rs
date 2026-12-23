@@ -167,10 +167,6 @@ fn view_mut(s: &mut State) -> Option<&mut SettingsView> {
     state_mut(s)?.view.as_deref_mut()
 }
 
-fn config(s: &State) -> Option<&RoomConfig> {
-    s.session()?.features.room_settings.view.as_ref()?.config.as_ref()
-}
-
 fn send(s: &State, request: RoomSettingsRequest) {
     s.send(Command::RoomSettings(request));
 }

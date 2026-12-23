@@ -1,22 +1,22 @@
 //! The room's right panel, as Element's "Room info": name, topic and avatar, the way into
-//! people, threads, pinned messages and settings, and the room settings themselves.
+//! people, threads, pinned messages and settings.
 
 use std::sync::Arc;
 
 use ferrune_core::{
-    Command, Event, RoomEdit, RoomMember, ThreadSummary, UserInfo,
-    vm::{NotifyMode, Pagination, RoomDetails, TimelineRow},
+    Command, Event, RoomMember, ThreadSummary, UserInfo,
+    vm::{Pagination, RoomDetails, TimelineRow},
 };
 use imbl::Vector;
-use rune::{Cursor, El, FileDialogOptions, Icon, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, Icon, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 
 use crate::{
     app::{RoomView, Session, State, event},
     icons,
     theme::{Theme, font},
     ui::{
-        create_room, members, settings::toggle, threads, time,
-        widgets::{Kind, avatar, button, field, icon_button},
+        create_room, members, room_settings, settings::toggle, threads, time,
+        widgets::{avatar, icon_button},
     },
 };
 
@@ -32,7 +32,6 @@ pub enum Panel {
     Members,
     /// A member's user info, by user ID.
     User(Arc<str>),
-    Settings,
     Pinned,
     Threads,
     Thread,
@@ -59,9 +58,6 @@ pub struct RightPanel {
     pub members_version: u64,
     pub member_search: TextEdit,
     pub user: Option<UserInfo>,
-    /// The settings panel's name and topic fields.
-    pub name: TextEdit,
-    pub topic: TextEdit,
 }
 
 pub fn apply(s: &mut State, event: Event) {
@@ -103,12 +99,6 @@ pub fn show(s: &mut State, panel: Panel) {
             right.user = None;
             commands.push(Command::LoadUser(user.clone()));
         }
-        Panel::Settings => {
-            if let Some(details) = &room.details {
-                right.name = TextEdit::new(details.name.as_ref());
-                right.topic = TextEdit::new(details.topic.as_deref().unwrap_or_default());
-            }
-        }
         _ => {}
     }
     room.right.open = panel;
@@ -137,8 +127,7 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> Option<El> {
         Panel::Closed => return None,
         Panel::Info => info(s, t, details),
         Panel::Members => members::list_panel(t, room, details),
-        Panel::User(_) => members::user_panel(s, t, room, details),
-        Panel::Settings => settings(s, t, room, details),
+        Panel::User(_) => members::user_panel(s, t, session, room, details),
         Panel::Pinned => pinned(s, t, room, details),
         Panel::Files => super::history::panel(s, session, t),
         Panel::Search => super::search::panel(s, session, t),
@@ -232,7 +221,7 @@ fn info(s: &State, t: &Theme, details: &RoomDetails) -> El {
     }
 
     let favourite = details.favourite;
-    let room_id = details.id.clone();
+    let (settings_id, room_id) = (details.id.clone(), details.id.clone());
     let mut entries = col().px(8.0).gap(2.0).child(toggle(t, "room-info-favourite", "Favourite", None, favourite, true, |s, on, _| {
         if let Some(room) = s.session().and_then(|s| s.room.as_ref()) {
             s.send(Command::SetFavourite { room: room.id.clone(), favourite: on });
@@ -248,7 +237,7 @@ fn info(s: &State, t: &Theme, details: &RoomDetails) -> El {
             entry(t, "room-info-pinned", &icons::PIN, "Pinned messages", Some(details.pinned.len().to_string()), false)
                 .on_press(|s: &mut State| show(s, Panel::Pinned)),
         )
-        .child(entry(t, "room-info-settings", &icons::SETTINGS, "Settings", None, false).on_press(|s: &mut State| show(s, Panel::Settings)))
+        .child(entry(t, "room-info-settings", &icons::SETTINGS, "Settings", None, false).on_press(move |s: &mut State| room_settings::open(s, settings_id.clone())))
         .child(entry(t, "room-info-copy-link", &icons::LINK, "Copy link", None, false).on_press({
             let link = match &details.alias {
                 Some(alias) => <&ruma::RoomAliasId>::try_from(&**alias).map(|a| a.matrix_to_uri().to_string()),
@@ -263,148 +252,13 @@ fn info(s: &State, t: &Theme, details: &RoomDetails) -> El {
         .child(el().h(1.0).mx(16.0).my(8.0).fill(t.separator))
         .child(
             entry(t, "room-info-leave", &icons::LEAVE, if details.is_space { "Leave space" } else { "Leave room" }, None, true)
-                .on_press(move |s: &mut State| s.send(Command::LeaveRoom(room_id.clone()))),
+                .on_press(move |s: &mut State| room_settings::open_leave(s, room_id.clone())),
         );
     col()
         .w_full()
         .h_full()
         .child(panel_header(t, "Room info", None))
         .child(col().w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).pb(16.0).child(summary).child(entries))
-}
-
-fn section(t: &Theme, title: &str) -> El {
-    text(title).role("heading").font(font::BODY_SM_SEMI).color(t.text_secondary).px(16.0).pt(16.0).pb(4.0)
-}
-
-fn settings(s: &State, t: &Theme, room: &RoomView, details: &RoomDetails) -> El {
-    let right = &room.right;
-    let mut body = col().w_full().px(8.0).pb(24.0).gap(4.0);
-
-    if details.perms.edit_details {
-        let changed = right.name.text.trim() != &*details.name || right.topic.text.trim() != details.topic.as_deref().unwrap_or_default();
-        let can_save = changed && !right.name.text.trim().is_empty();
-        let save = if can_save {
-            button(t, "room-settings-save", "Save", Kind::Primary, false).on_press(|s: &mut State| {
-                let Some(room) = s.room_mut() else { return };
-                let Some(details) = &room.details else { return };
-                let (name, topic) = (room.right.name.text.trim().to_owned(), room.right.topic.text.trim().to_owned());
-                let mut edits = Vec::new();
-                if name != *details.name {
-                    edits.push(RoomEdit::Name(name));
-                }
-                if topic != details.topic.as_deref().unwrap_or_default() {
-                    edits.push(RoomEdit::Topic(topic));
-                }
-                for edit in edits {
-                    s.send(Command::EditRoom(edit));
-                }
-            })
-        } else {
-            crate::ui::widgets::button_disabled(t, "room-settings-save", "Save", false)
-        };
-        let mut picture = row()
-            .gap(16.0)
-            .center_y()
-            .child(avatar(s, t, &details.id, &details.name, details.avatar.as_ref(), 64.0))
-            .child(button(t, "room-settings-avatar", "Upload", Kind::Secondary, false).on_press(|_: &mut State, tx: &mut Tx| {
-                let options = FileDialogOptions { title: "Choose a room picture".into(), ..FileDialogOptions::default() }
-                    .filter("Images", &["png", "jpg", "jpeg", "gif", "webp"]);
-                tx.open_file(options, |s: &mut State, result, _: &mut Tx| match result {
-                    Ok(Some(path)) => s.send(Command::EditRoom(RoomEdit::Avatar(path))),
-                    Ok(None) => {}
-                    Err(err) => s.toast(format!("Couldn't open the file chooser: {err}"), true),
-                });
-            }));
-        if details.avatar.is_some() {
-            picture = picture.child(
-                button(t, "room-settings-avatar-remove", "Remove", Kind::Tertiary, false)
-                    .on_press(|s: &mut State| s.send(Command::EditRoom(RoomEdit::RemoveAvatar))),
-            );
-        }
-        body = body.child(section(t, "General")).child(
-            col()
-                .px(16.0)
-                .gap(12.0)
-                .child(picture)
-                .child(
-                    col().gap(6.0).child(text("Room name").font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(
-                        field(t, "room-settings-name", &right.name, "Room name", font::BODY_MD)
-                            .on_edit_opt(|s: &mut State| s.room_mut().map(|r| &mut r.right.name)),
-                    ),
-                )
-                .child(
-                    col().gap(6.0).child(text("Topic").font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(
-                        field(t, "room-settings-topic", &right.topic, "Topic", font::BODY_MD)
-                            .on_edit_opt(|s: &mut State| s.room_mut().map(|r| &mut r.right.topic)),
-                    ),
-                )
-                .child(row().justify_end().child(save)),
-        );
-    }
-
-    body = body.child(section(t, "Notifications")).children(
-        [
-            (NotifyMode::Default, "Match default setting"),
-            (NotifyMode::AllMessages, "All messages"),
-            (NotifyMode::MentionsAndKeywords, "Mentions and keywords"),
-            (NotifyMode::Mute, "Off"),
-        ]
-        .into_iter()
-        .map(|(mode, label)| {
-            let selected = details.notify == mode;
-            let mut line = row()
-                .key(format!("room-notify-{mode:?}"))
-                .role("radio")
-                .label(label)
-                .checked(selected)
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .h(40.0)
-                .px(16.0)
-                .gap(12.0)
-                .center_y()
-                .radius(8.0)
-                .hover_fill(t.bg_tertiary_hovered)
-                .child(text(label).font(font::BODY_MD).color(t.text_primary).grow(1.0));
-            if selected {
-                line = line.child(icon(&icons::CHECK, 20.0).color(t.icon_accent));
-            }
-            line.on_press(move |s: &mut State| {
-                if let Some(room) = s.session().and_then(|s| s.room.as_ref()) {
-                    s.send(Command::SetNotifyMode { room: room.id.clone(), mode });
-                }
-            })
-        }),
-    );
-
-    body = body.child(section(t, "Room list")).child(
-        col()
-            .px(16.0)
-            .child(toggle(t, "room-settings-favourite", "Favourite", None, details.favourite, true, |s, on, _| {
-                if let Some(room) = s.session().and_then(|s| s.room.as_ref()) {
-                    s.send(Command::SetFavourite { room: room.id.clone(), favourite: on });
-                }
-            }))
-            .child(toggle(
-                t,
-                "room-settings-low-priority",
-                "Low priority",
-                Some("Show this room at the bottom of the list, under the Low priority filter."),
-                details.low_priority,
-                true,
-                |s, on, _| {
-                    if let Some(room) = s.session().and_then(|s| s.room.as_ref()) {
-                        s.send(Command::SetLowPriority { room: room.id.clone(), low_priority: on });
-                    }
-                },
-            )),
-    );
-
-    col()
-        .w_full()
-        .h_full()
-        .child(panel_header(t, "Settings", Some(Panel::Info)))
-        .child(col().w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(body))
 }
 
 fn pinned(s: &State, t: &Theme, room: &RoomView, details: &RoomDetails) -> El {

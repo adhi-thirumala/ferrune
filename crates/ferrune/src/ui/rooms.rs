@@ -350,7 +350,7 @@ pub fn room_menu(t: &Theme, room: &RoomSummary, layer: &mut Vec<El>) {
     } else {
         let unread = room.is_unread();
         let favourite = room.favourite;
-        let (a, b, c) = (id.clone(), id.clone(), id.clone());
+        let (a, b, c, d) = (id.clone(), id.clone(), id.clone(), id.clone());
         menu = menu
             .item(
                 item(if unread { "Mark as read" } else { "Mark as unread" }, &icons::MARK_AS_UNREAD)
@@ -363,7 +363,8 @@ pub fn room_menu(t: &Theme, room: &RoomSummary, layer: &mut Vec<El>) {
                 )
                 .on_select(move |s: &mut State| s.send(Command::SetFavourite { room: b.clone(), favourite: !favourite })),
             )
-            .item(item("Leave room", &icons::LEAVE).danger(true).on_select(move |s: &mut State| s.send(Command::LeaveRoom(c.clone()))));
+            .item(item("Settings", &icons::SETTINGS).on_select(move |s: &mut State| crate::ui::room_settings::open(s, d.clone())))
+            .item(item("Leave room", &icons::LEAVE).danger(true).on_select(move |s: &mut State| crate::ui::room_settings::open_leave(s, c.clone())));
     }
     menu.build_overlay(&t.kit(), layer);
 }

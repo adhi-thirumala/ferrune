@@ -7,12 +7,13 @@ use ferrune_core::{Command, Moderation, Role, RoomMember, vm::RoomDetails};
 use rune::{Cursor, El, ScrollSpec, Tx, col, el, icon, row, text};
 
 use crate::{
-    app::{RoomView, State},
+    app::{RoomView, Session, State},
     icons,
     theme::{Theme, font},
     ui::{
         create_room,
         room_info::{Panel, RightPanel, panel_header, show},
+        room_settings,
         widgets::{Kind, avatar, button, field},
     },
 };
@@ -133,7 +134,7 @@ fn action(t: &Theme, key: &str, glyph: &'static rune::Icon, label: &str, critica
         .child(text(label).font(font::BODY_MD_MEDIUM).color(if critical { t.text_critical } else { t.text_primary }))
 }
 
-pub fn user_panel(s: &State, t: &Theme, room: &RoomView, details: &RoomDetails) -> El {
+pub fn user_panel(s: &State, t: &Theme, session: &Session, room: &RoomView, details: &RoomDetails) -> El {
     let header = panel_header(t, "", Some(Panel::Members));
     let Some(user) = &room.right.user else {
         return col().w_full().h_full().child(header).child(col().grow(1.0).center().child(text("Loading…").font(font::BODY_MD).color(t.text_secondary)));
@@ -158,6 +159,9 @@ pub fn user_panel(s: &State, t: &Theme, room: &RoomView, details: &RoomDetails) 
     }
 
     let mut actions = col().px(8.0).gap(2.0);
+    if user.member {
+        actions = actions.child(room_settings::roles::user_panel_line(t, session, user));
+    }
     if !user.is_self {
         if user.verified == Some(false) {
             let id = user.user_id.clone();

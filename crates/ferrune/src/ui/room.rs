@@ -17,7 +17,7 @@ use crate::{
     ui::{
         call, composer, knocks,
         message::{row_key, timeline_row},
-        room_info, search, threads,
+        room_info, room_settings, search, threads,
         widgets::{Kind, avatar, button},
     },
 };
@@ -50,7 +50,7 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
     }
     let can_send = view.details.as_ref().is_none_or(|d| d.can_send && !d.tombstoned);
     if !can_send {
-        return column.child(read_only(t, view.details.as_ref()));
+        return column.child(room_settings::read_only_bar(t, session, view));
     }
     column = column
         .child(composer::view(s, session, view, t))
@@ -226,13 +226,4 @@ fn typing_line(t: &Theme, view: &RoomView) -> El {
         n => format!("{} and {} others are typing…", names[0], n - 1),
     };
     text(line).role("status").font(font::BODY_SM).color(t.text_secondary).px(72.0).py(2.0).truncate()
-}
-
-fn read_only(t: &Theme, details: Option<&RoomDetails>) -> El {
-    let message = if details.is_some_and(|d| d.tombstoned) {
-        "This room has been replaced and is no longer active."
-    } else {
-        "You do not have permission to post to this room"
-    };
-    row().h(56.0).center().border_sides([1.0, 0.0, 0.0, 0.0], t.separator).child(text(message).font(font::BODY_MD).color(t.text_secondary))
 }

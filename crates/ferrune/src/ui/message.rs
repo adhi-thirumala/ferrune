@@ -45,7 +45,7 @@ pub fn timeline_row(s: &State, view: &RoomView, index: usize, t: &Theme) -> El {
     match &**item {
         TimelineRow::DateDivider { ts } => divider(t, &time::divider(*ts)),
         TimelineRow::ReadMarker => el().h(1.0).mx(16.0).my(4.0).fill(t.border_accent_subtle).label("New messages"),
-        TimelineRow::Start => el().h(24.0),
+        TimelineRow::Start => crate::ui::room_settings::timeline_start(t, view),
         TimelineRow::Event(event) if !event.is_message() => state_row(t, event),
         TimelineRow::Event(event) => {
             let grouped = index.checked_sub(1).and_then(|i| view.items.get(i)).is_some_and(|prev| match &**prev {
