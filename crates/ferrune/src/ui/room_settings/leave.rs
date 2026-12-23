@@ -33,6 +33,7 @@ pub struct DeleteDialog {
 }
 
 /// How far the user is through deleting a room.
+#[expect(clippy::large_enum_variant, reason = "at most one deletion is shown at a time")]
 pub enum DeleteStage {
     /// Reading what it does.
     Explain,

@@ -384,7 +384,7 @@ fn leaving_with_a_reason_and_forgetting() {
     };
     leave(&mut b, &kept, Some("Moving on"), false);
     assert_eq!(membership(&alice, &kept, &bob.id), Some((MembershipState::Leave, Some("Moving on".into()))));
-    assert_eq!(left_rooms(&mut b), [kept.clone()]);
+    assert_eq!(left_rooms(&mut b), std::slice::from_ref(&kept));
 
     leave(&mut b, &forgotten, None, true);
     assert_eq!(membership(&alice, &forgotten, &bob.id), Some((MembershipState::Leave, None)));
