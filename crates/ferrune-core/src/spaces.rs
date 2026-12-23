@@ -399,6 +399,7 @@ impl Spaces {
                     let shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
                     rooms_of(&shared.filters, &space_id)
                 };
+                let receipt = if ctx.privacy().read_receipts { ReceiptType::Read } else { ReceiptType::ReadPrivate };
                 ctx.tasks().spawn(async move {
                     for id in rooms {
                         let Some(room) = client.get_room(&id) else { continue };
@@ -407,7 +408,7 @@ impl Spaces {
                         }
                         let result = match room.latest_event().event_id() {
                             Some(event_id) => {
-                                room.send_single_receipt(ReceiptType::Read, ReceiptThread::Unthreaded, event_id).await
+                                room.send_single_receipt(receipt.clone(), ReceiptThread::Unthreaded, event_id).await
                             }
                             None => room.set_unread_flag(false).await,
                         };

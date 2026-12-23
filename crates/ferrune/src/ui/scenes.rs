@@ -10,7 +10,7 @@ use ferrune_core::{
     vm::{
         Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, MediaSize, Member, NotifyMode, Pagination,
         Poll, PollAnswer, Reaction, ReplyPreview, RichText,
-        ReadReceipt, RoomDetails, RoomFilter, RoomSummary, Security, SendState, Shield, TextKind, TimelineRow, Typing, Verification,
+        ReadReceipt, RoomDetails, RoomFilter, RoomSummary, Security, SendState, Shield, StateKind, TextKind, TimelineRow, Typing, Verification,
         DeviceTrust, Permissions, Recovery, ThreadInfo,
     },
 };
@@ -25,6 +25,7 @@ use ferrune_core::{
 
 use crate::{
     app::{ComposerMode, Dialog, Login, LoginStep, Phase, RoomView, Session, State},
+    desktop::MessageLayout,
     ui::{
         autocomplete::{Autocomplete, Suggestions},
         call::Picker,
@@ -112,6 +113,18 @@ pub const SCENES: &[Scene] = &[
     ("settings-sessions", |s| settings(s, Tab::Sessions)),
     ("settings-notifications", |s| settings(s, Tab::Notifications)),
     ("settings-appearance", |s| settings(s, Tab::Appearance)),
+    ("settings-appearance-fonts", |s| {
+        settings(s, Tab::Appearance);
+        let family = rune::text::installed_families().first().map(|f| f.name().to_owned()).unwrap_or_default();
+        s.desktop.prefs.use_system_font = true;
+        s.desktop.prefs.system_font = family.clone();
+        s.desktop.prefs.custom_monospace = true;
+        s.desktop.prefs.monospace_font = "DejaVu Sans Mono".into();
+        if let Some(view) = session(s).settings.as_mut() {
+            view.sans_font = TextEdit::new(family.as_str());
+            view.mono_font = TextEdit::new("DejaVu Sans Mono");
+        }
+    }),
     ("settings-preferences", |s| settings(s, Tab::Preferences)),
     ("settings-security", |s| settings(s, Tab::Security)),
     ("settings-help", |s| settings(s, Tab::Help)),
@@ -266,6 +279,11 @@ pub const SCENES: &[Scene] = &[
         right(s, Panel::Threads);
         session(s).room.as_mut().expect("home opens a room").right.threads = threads();
     }),
+    ("layout-irc", |s| {
+        home(s);
+        s.desktop.prefs.message_layout = MessageLayout::Irc;
+    }),
+    ("layout-bubbles", bubbles),
     ("thread", thread),
     ("compose-menu", |s| {
         home(s);
@@ -1075,7 +1093,7 @@ fn home(s: &mut State) {
         TimelineRow::Start,
         TimelineRow::DateDivider { ts: now() - 60 * 60_000 },
         TimelineRow::Event(Box::new(EventRow {
-            content: Content::State("Carol joined the room".into()),
+            content: Content::State { kind: StateKind::Membership, text: "Carol joined the room".into() },
             ..message("e1", "@carol:example.org", "Carol", 50, "")
         })),
         TimelineRow::Event(Box::new(message("e3", "@bob:example.org", "Bob", 6, "Can we look at the filter chips together?"))),
@@ -1169,6 +1187,7 @@ fn home(s: &mut State) {
 /// The settings dialog on `tab`, with what the engine reports for a password account.
 fn settings(s: &mut State, tab: Tab) {
     home(s);
+    let (system_font, monospace_font) = (s.desktop.prefs.system_font.clone(), s.desktop.prefs.monospace_font.clone());
     let session = session(s);
     session.security = Security { trust: DeviceTrust::Verified, recovery: Recovery::Enabled, backup_enabled: true, has_other_devices: true };
     session.settings_data = SettingsData {
@@ -1200,8 +1219,39 @@ fn settings(s: &mut State, tab: Tab) {
         tab,
         display_name: TextEdit::new("Alice"),
         keyword: TextEdit::default(),
+        sans_font: TextEdit::new(system_font.as_str()),
+        mono_font: TextEdit::new(monospace_font.as_str()),
         form: None,
         busy: None,
         error: None,
     }));
+}
+
+/// The home room in the bubbles layout, with own and other bubbles, a reply, media,
+/// reactions, a thread summary and receipts.
+fn bubbles(s: &mut State) {
+    home(s);
+    s.desktop.prefs.message_layout = MessageLayout::Bubbles;
+    let room = session(s).room.as_mut().expect("home opens a room");
+    let mut own = message("e6", "@alice:example.org", "Alice", 1, "Sounds great — I'll bring the mockups.");
+    own.receipts = Arc::new([ReadReceipt { user: "@carol:example.org".into(), ts: Some(now() - 30_000) }]);
+    let mut media = message("e7", "@bob:example.org", "Bob", 1, "The new room list");
+    media.content = Content::Image(Media {
+        name: "room-list.png".into(),
+        source: MediaRef::preview("mxc://example.org/room-list"),
+        thumbnail: None,
+        mime: Some("image/png".into()),
+        size: Some(482_133),
+        width: Some(640),
+        height: Some(360),
+        duration_ms: None,
+        caption: Some(RichText::plain_text("The new room list")),
+    });
+    media.reactions = Box::new([Reaction { key: "🎉".into(), count: 2, mine: true, senders: Box::new(["@alice:example.org".into()]) }]);
+    let mut threaded = message("e8", "@carol:example.org", "Carol", 0, "Should we ship the bubble layout too?");
+    threaded.thread = Some(ThreadInfo { replies: 4, latest: Some("Bob: Yes, it looks great".into()) });
+    room.items.push_back(Arc::new(TimelineRow::Event(Box::new(own))));
+    room.items.push_back(Arc::new(TimelineRow::Event(Box::new(media))));
+    room.items.push_back(Arc::new(TimelineRow::Event(Box::new(threaded))));
+    room.hover = Some("e8".into());
 }

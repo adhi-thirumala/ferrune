@@ -205,6 +205,11 @@ pub struct Toast {
 
 impl State {
     pub fn new(engine: Option<Engine>, desktop: Desktop) -> Self {
+        // Sent before any room opens; the engine keeps it across sessions, and the UI
+        // re-sends the saved preference on every launch.
+        if let Some(engine) = &engine {
+            engine.send(Command::SetPrivacy(desktop.prefs.privacy()));
+        }
         Self {
             engine,
             dark: Cell::new(false),

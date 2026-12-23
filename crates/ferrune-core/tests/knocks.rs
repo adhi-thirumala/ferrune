@@ -89,7 +89,7 @@ fn knock_approve_deny_and_cancel() {
     assert!(requests.ts.is_some(), "the request carries its timestamp");
     a.wait("knock event keeps its state text in the timeline", |m| {
         m.events(&room)
-            .any(|event| matches!(&event.content, Content::State(text) if text.contains("requested to join")))
+            .any(|event| matches!(&event.content, Content::State { text, .. } if text.contains("requested to join")))
             .then_some(())
     });
 

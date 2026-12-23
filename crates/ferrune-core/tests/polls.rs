@@ -22,7 +22,7 @@ fn new_room(name: &str) -> NewRoom {
     NewRoom {
         name: name.into(),
         topic: String::new(),
-        public: false,
+        join_rule: ferrune_core::JoinRule::Invite,
         encrypted: true,
         space: false,
         parent: None,

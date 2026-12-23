@@ -26,7 +26,7 @@ use crate::{
     html,
     vm::{
         self, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, NotifyMode, Reaction, ReplyPreview,
-        ReadReceipt, RichText, RoomSummary, SendState, Shield, TextKind, ThreadInfo, TimelineRow,
+        ReadReceipt, RichText, RoomSummary, SendState, Shield, StateKind, TextKind, ThreadInfo, TimelineRow,
     },
 };
 
@@ -90,7 +90,7 @@ async fn latest_preview(room: &Room, is_dm: bool) -> Option<LatestPreview> {
         }
     };
     let content = convert_content(&content, &sender, &profile);
-    let sender = (!is_dm && !own && !matches!(content, Content::State(_))).then(|| profile_name(&profile, &sender));
+    let sender = (!is_dm && !own && !matches!(content, Content::State { .. })).then(|| profile_name(&profile, &sender));
     Some(LatestPreview { sender, text: one_line(&content.summary()), ts: ts.0.into(), failed })
 }
 
@@ -296,31 +296,34 @@ fn convert_content_with(
                 Some(MembershipChange::KnockDenied) => format!("{actor} rejected {who}'s request to join"),
                 _ => format!("{who} changed their membership"),
             };
-            Content::State(text.into())
+            Content::State { kind: StateKind::Membership, text: text.into() }
         }
         TimelineItemContent::ProfileChange(change) => {
             let who = change.user_id().localpart();
-            let text = match (change.displayname_change(), change.avatar_url_change()) {
-                (Some(name), _) => match (&name.old, &name.new) {
-                    (Some(old), Some(new)) => format!("{old} changed their display name to {new}"),
-                    (None, Some(new)) => format!("{who} set their display name to {new}"),
-                    (Some(old), None) => format!("{old} removed their display name"),
-                    (None, None) => format!("{who} changed their display name"),
-                },
-                (None, Some(_)) => format!("{} changed their profile picture", profile_name(profile, sender)),
-                (None, None) => format!("{who} updated their profile"),
+            let (kind, text) = match (change.displayname_change(), change.avatar_url_change()) {
+                (Some(name), _) => {
+                    let text = match (&name.old, &name.new) {
+                        (Some(old), Some(new)) => format!("{old} changed their display name to {new}"),
+                        (None, Some(new)) => format!("{who} set their display name to {new}"),
+                        (Some(old), None) => format!("{old} removed their display name"),
+                        (None, None) => format!("{who} changed their display name"),
+                    };
+                    (StateKind::DisplayName, text)
+                }
+                (None, Some(_)) => (StateKind::Avatar, format!("{} changed their profile picture", profile_name(profile, sender))),
+                (None, None) => (StateKind::Other, format!("{who} updated their profile")),
             };
-            Content::State(text.into())
+            Content::State { kind, text: text.into() }
         }
         TimelineItemContent::OtherState(state) => {
             let actor = profile_name(profile, sender);
-            Content::State(state_text(&actor, state.content()).into())
+            Content::State { kind: StateKind::Other, text: state_text(&actor, state.content()).into() }
         }
         TimelineItemContent::FailedToParseMessageLike { event_type, .. } => {
             Content::Unsupported(format!("Couldn't read this {event_type} event").into())
         }
         TimelineItemContent::FailedToParseState { event_type, .. } => {
-            Content::State(format!("Couldn't read this {event_type} change").into())
+            Content::State { kind: StateKind::Other, text: format!("Couldn't read this {event_type} change").into() }
         }
         TimelineItemContent::CallInvite => Content::Call(format!("{} started a call", profile_name(profile, sender)).into()),
         TimelineItemContent::RtcNotification { .. } => {
@@ -492,7 +495,7 @@ fn message_content(msgtype: &MessageType) -> Content {
             })
         }
         MessageType::Location(location) => Content::Location { body: Arc::from(location.body.as_str()) },
-        MessageType::VerificationRequest(_) => Content::State("Requested verification".into()),
+        MessageType::VerificationRequest(_) => Content::State { kind: StateKind::Other, text: "Requested verification".into() },
         other => Content::Text { kind: TextKind::Text, body: RichText::plain_text(other.body()), only_emoji: false },
     }
 }

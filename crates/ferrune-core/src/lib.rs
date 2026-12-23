@@ -135,6 +135,9 @@ pub enum Command {
     SendFile(PathBuf),
     MarkRead,
     Typing(bool),
+    /// What this account reveals to others while reading and typing; kept by the engine
+    /// across sessions, so it applies before any room opens.
+    SetPrivacy(Privacy),
 
     Media { media: MediaRef, size: MediaSize },
     /// Download the original file and write it to `path`.
@@ -248,6 +251,22 @@ pub enum Command {
     Voice(VoiceRequest),
     Draft(DraftRequest),
     MessageAction(ActionRequest),
+}
+
+/// What this account sends about its own activity: read receipts and typing notices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Privacy {
+    /// Public read receipts; when off, marking read sends private ones so unread counts
+    /// still clear for this account.
+    pub read_receipts: bool,
+    /// Typing notices; when off, none are sent.
+    pub typing_notifications: bool,
+}
+
+impl Default for Privacy {
+    fn default() -> Self {
+        Self { read_receipts: true, typing_notifications: true }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

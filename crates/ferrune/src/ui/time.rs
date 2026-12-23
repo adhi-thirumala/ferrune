@@ -1,9 +1,29 @@
 //! Element's timestamp formats in the system time zone.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
+
+/// Whether clocks are written in 24-hour time; set once per frame from the preference
+/// (or the system's format when the preference follows it).
+static HOUR_24: AtomicBool = AtomicBool::new(true);
+
+/// Chooses the clock used by every timestamp this process draws.
+pub fn set_24_hour(on: bool) {
+    HOUR_24.store(on, Ordering::Relaxed);
+}
 
 fn zoned(ms: i64) -> Option<ZonedDateTime> {
     Timestamp::from_millisecond(ms).ok().map(|ts| ts.to_zoned_datetime(TimeZone::system()))
+}
+
+/// Hours and minutes in the active clock: "14:05" or "2:05 PM".
+fn hour_minute(at: &ZonedDateTime) -> String {
+    if HOUR_24.load(Ordering::Relaxed) {
+        at.strftime("%H:%M").to_string()
+    } else {
+        at.strftime("%-I:%M %p").to_string()
+    }
 }
 
 /// Room list: time today, "Yesterday", weekday within a week, else day and month.
@@ -12,7 +32,7 @@ pub fn list(ms: i64) -> String {
     let now = ZonedDateTime::now();
     let days = (now.date() - at.date()).get_days();
     match days {
-        ..=0 => at.strftime("%H:%M").to_string(),
+        ..=0 => hour_minute(&at),
         1 => "Yesterday".into(),
         2..=6 => at.strftime("%a").to_string(),
         _ if at.year() == now.year() => at.strftime("%-d %b").to_string(),
@@ -22,18 +42,19 @@ pub fn list(ms: i64) -> String {
 
 /// Message timestamps: hours and minutes.
 pub fn clock(ms: i64) -> String {
-    zoned(ms).map(|at| at.strftime("%H:%M").to_string()).unwrap_or_default()
+    zoned(ms).map(|at| hour_minute(&at)).unwrap_or_default()
 }
 
 /// Read receipts: time today, else the day and time.
 pub fn seen(ms: i64) -> String {
     let Some(at) = zoned(ms) else { return String::new() };
     let now = ZonedDateTime::now();
+    let time = hour_minute(&at);
     match (now.date() - at.date()).get_days() {
-        ..=0 => at.strftime("%H:%M").to_string(),
-        1 => at.strftime("Yesterday, %H:%M").to_string(),
-        _ if at.year() == now.year() => at.strftime("%-d %b, %H:%M").to_string(),
-        _ => at.strftime("%-d %b %Y, %H:%M").to_string(),
+        ..=0 => time,
+        1 => format!("Yesterday, {time}"),
+        _ if at.year() == now.year() => format!("{}, {time}", at.strftime("%-d %b")),
+        _ => format!("{}, {time}", at.strftime("%-d %b %Y")),
     }
 }
 
@@ -46,5 +67,23 @@ pub fn divider(ms: i64) -> String {
         1 => "Yesterday".into(),
         _ if at.year() == now.year() => at.strftime("%A, %-d %B").to_string(),
         _ => at.strftime("%A, %-d %B %Y").to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn twelve_hour_clock_is_unpadded_with_meridiem() {
+        set_24_hour(false);
+        let twelve = clock(0);
+        assert!(twelve.ends_with(" AM") || twelve.ends_with(" PM"), "{twelve}");
+        let hour = twelve.split(':').next().expect("an hour");
+        assert!(hour != "00" && !hour.starts_with('0'), "unpadded hour: {twelve}");
+        set_24_hour(true);
+        let twenty_four = clock(0);
+        assert_eq!(twenty_four.len(), 5, "{twenty_four}");
+        assert_eq!(twenty_four.as_bytes()[2], b':');
     }
 }

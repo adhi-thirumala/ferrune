@@ -128,8 +128,10 @@ impl OpenRoom {
                 ctx.tasks().spawn(members::profiles(ctx, self.room.clone(), self.id.clone(), users));
             }
             Command::MarkRead => {
+                // Private receipts clear our own unread count without telling anyone we read.
+                let receipt = if ctx.privacy().read_receipts { ReceiptType::Read } else { ReceiptType::ReadPrivate };
                 ctx.tasks().spawn(async move {
-                    if let Err(err) = timeline.mark_as_read(ReceiptType::Read).await {
+                    if let Err(err) = timeline.mark_as_read(receipt).await {
                         warn!("couldn't send read receipt: {err}");
                     }
                 });
@@ -172,7 +174,16 @@ impl OpenRoom {
         }
     }
 
+    /// The person changed whether typing notices are sent; stop one that's still showing.
+    pub fn privacy_changed(&mut self) {
+        if !self.ctx.privacy().typing_notifications {
+            self.set_typing(false);
+        }
+    }
+
     fn set_typing(&mut self, typing: bool) {
+        // With typing notices off, never start one, and still send the stop for an active one.
+        let typing = typing && self.ctx.privacy().typing_notifications;
         if self.typing == typing {
             return;
         }

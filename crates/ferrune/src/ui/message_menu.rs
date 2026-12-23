@@ -485,7 +485,7 @@ fn menu(
     }
     let can_remove = can_delete && !matches!(event.content, Content::Redacted);
     let can_report =
-        !event.own && event.event_id.is_some() && !matches!(event.content, Content::Redacted | Content::State(_));
+        !event.own && event.event_id.is_some() && !matches!(event.content, Content::Redacted | Content::State { .. });
     if can_remove || can_report {
         if entries {
             menu = menu.separator();

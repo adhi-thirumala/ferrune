@@ -25,7 +25,7 @@ fn new_room(name: &str, encrypted: bool, space: bool, parent: Option<Arc<str>>, 
     NewRoom {
         name: name.into(),
         topic: String::new(),
-        public: false,
+        join_rule: ferrune_core::JoinRule::Invite,
         encrypted,
         space,
         parent,

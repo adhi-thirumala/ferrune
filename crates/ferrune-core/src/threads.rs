@@ -99,8 +99,10 @@ impl OpenThread {
             Command::Paginate => self.paginate(),
             Command::MarkRead => {
                 let timeline = self.timeline.clone();
+                // Private receipts clear our own unread count without telling anyone we read.
+                let receipt = if self.ctx.privacy().read_receipts { ReceiptType::Read } else { ReceiptType::ReadPrivate };
                 self.ctx.tasks().spawn(async move {
-                    if let Err(err) = timeline.mark_as_read(ReceiptType::Read).await {
+                    if let Err(err) = timeline.mark_as_read(receipt).await {
                         warn!("couldn't send thread read receipt: {err}");
                     }
                 });

@@ -166,7 +166,7 @@ fn thread_row(s: &State, t: &Theme, thread: &ThreadSummary) -> El {
         .on_press(move |s: &mut State, tx: &mut Tx| open(s, root.clone(), tx))
 }
 
-pub fn thread_panel(room: &RoomView, thread: &RoomView, t: &Theme) -> El {
+pub fn thread_panel(s: &State, room: &RoomView, thread: &RoomView, t: &Theme) -> El {
     let rows = col()
         .key("thread-timeline-rows")
         .w_full()
@@ -187,7 +187,7 @@ pub fn thread_panel(room: &RoomView, thread: &RoomView, t: &Theme) -> El {
                 }
             },
         )
-        .virtual_rows_version((thread.version, thread.hover.clone(), t.dark));
+        .virtual_rows_version((thread.version, thread.hover.clone(), t.dark, s.desktop.revision));
     let mut header = col().w_full();
     if thread.pagination == Pagination::Loading {
         header = header.child(row().h(40.0).center().child(text("Loading…").font(font::BODY_SM).color(t.text_secondary)));

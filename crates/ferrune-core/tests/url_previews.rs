@@ -21,7 +21,7 @@ fn per_room_preview_setting_is_room_account_data() {
     a.send(Command::CreateRoom(NewRoom {
         name: "Previews".into(),
         topic: String::new(),
-        public: false,
+        join_rule: ferrune_core::JoinRule::Invite,
         encrypted: true,
         space: false,
         parent: None,

@@ -47,8 +47,8 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
     } else {
         column = column.child(el().h(64.0).border_sides([0.0, 0.0, 1.0, 0.0], t.separator));
     }
-    column = column.child(timeline(view, t));
-    if !view.typing.names.is_empty() {
+    column = column.child(timeline(s, view, t));
+    if !view.typing.names.is_empty() && s.desktop.prefs.show_typing {
         column = column.child(typing_line(t, view));
     }
     let can_send = view.details.as_ref().is_none_or(|d| d.can_send && !d.tombstoned);
@@ -168,7 +168,7 @@ fn invite(t: &Theme, details: &RoomDetails) -> El {
         )
 }
 
-fn timeline(view: &RoomView, t: &Theme) -> El {
+fn timeline(s: &State, view: &RoomView, t: &Theme) -> El {
     let rows = col()
         .key("timeline-rows")
         .w_full()
@@ -189,7 +189,7 @@ fn timeline(view: &RoomView, t: &Theme) -> El {
                 }
             },
         )
-        .virtual_rows_version((view.version, view.hover.clone(), t.dark));
+        .virtual_rows_version((view.version, view.hover.clone(), t.dark, s.desktop.revision));
     let mut header = col().w_full();
     if view.pagination == Pagination::Loading {
         header = header.child(row().h(40.0).center().child(text("Loading older messages…").font(font::BODY_SM).color(t.text_secondary)));
