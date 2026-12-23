@@ -31,6 +31,22 @@ pub const DEFAULT_FONT_SIZE: u8 = 15;
 
 const THEME: &str = "appearance.theme";
 const FONT_SIZE: &str = "appearance.font_size";
+const MESSAGE_LAYOUT: &str = "appearance.message_layout";
+const COMPACT_MESSAGES: &str = "appearance.compact_messages";
+const SHOW_AVATARS: &str = "appearance.show_avatars";
+const SHOW_READ_RECEIPTS: &str = "appearance.show_read_receipts";
+const SHOW_TYPING: &str = "appearance.show_typing";
+const SHOW_JOIN_LEAVE: &str = "appearance.show_join_leave";
+const SHOW_AVATAR_CHANGES: &str = "appearance.show_avatar_changes";
+const SHOW_NAME_CHANGES: &str = "appearance.show_name_changes";
+const ALWAYS_TIMESTAMPS: &str = "appearance.always_show_timestamps";
+const TIME_FORMAT: &str = "appearance.time_format";
+const USE_SYSTEM_FONT: &str = "appearance.use_system_font";
+const SYSTEM_FONT: &str = "appearance.system_font";
+const CUSTOM_MONOSPACE: &str = "appearance.custom_monospace";
+const MONOSPACE_FONT: &str = "appearance.monospace_font";
+const SEND_READ_RECEIPTS: &str = "privacy.send_read_receipts";
+const SEND_TYPING: &str = "privacy.send_typing_notifications";
 const NOTIFY: &str = "notifications.desktop";
 const SOUND: &str = "notifications.sound";
 const PREVIEWS: &str = "notifications.previews";
@@ -76,6 +92,57 @@ impl ThemeChoice {
     }
 }
 
+/// Element's timeline layouts: the default, IRC's compact columns, and chat bubbles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageLayout {
+    Modern,
+    Irc,
+    Bubbles,
+}
+
+impl MessageLayout {
+    pub const ALL: [(MessageLayout, &'static str); 3] =
+        [(Self::Modern, "Modern"), (Self::Irc, "IRC"), (Self::Bubbles, "Message bubbles")];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Modern => "modern",
+            Self::Irc => "irc",
+            Self::Bubbles => "bubbles",
+        }
+    }
+}
+
+/// 12- or 24-hour clocks; `System` follows the system's own time format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimeFormatChoice {
+    System,
+    Hour12,
+    Hour24,
+}
+
+impl TimeFormatChoice {
+    pub const ALL: [(TimeFormatChoice, &'static str); 3] =
+        [(Self::System, "Match system"), (Self::Hour12, "12-hour"), (Self::Hour24, "24-hour")];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Hour12 => "12h",
+            Self::Hour24 => "24h",
+        }
+    }
+
+    /// Whether clocks are written in 24-hour time, given the system's preference.
+    pub fn uses_24_hour(self, system_24_hour: bool) -> bool {
+        match self {
+            Self::System => system_24_hour,
+            Self::Hour12 => false,
+            Self::Hour24 => true,
+        }
+    }
+}
+
 /// Settings kept on this computer rather than in the Matrix account.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Preferences {
@@ -88,6 +155,31 @@ pub struct Preferences {
     pub previews: bool,
     /// Closing the window keeps Ferrune running in the tray.
     pub close_to_tray: bool,
+    pub message_layout: MessageLayout,
+    /// Modern layout with tighter spacing and smaller message text.
+    pub compact_messages: bool,
+    /// Show user avatars in chat.
+    pub show_avatars: bool,
+    /// Show read receipts sent by other users.
+    pub show_read_receipts: bool,
+    /// Show when other people are typing.
+    pub show_typing: bool,
+    pub show_join_leave: bool,
+    pub show_avatar_changes: bool,
+    pub show_name_changes: bool,
+    /// Show every message's timestamp, not just on hover.
+    pub always_show_timestamps: bool,
+    pub time_format: TimeFormatChoice,
+    /// Replace the bundled interface font with a system family.
+    pub use_system_font: bool,
+    pub system_font: String,
+    /// Replace the default monospace family with a system one.
+    pub custom_monospace: bool,
+    pub monospace_font: String,
+    /// Send public read receipts; off sends private ones.
+    pub send_read_receipts: bool,
+    /// Send typing notices.
+    pub send_typing_notifications: bool,
 }
 
 impl Default for Preferences {
@@ -99,12 +191,70 @@ impl Default for Preferences {
             sound: true,
             previews: true,
             close_to_tray: false,
+            message_layout: MessageLayout::Modern,
+            compact_messages: false,
+            show_avatars: true,
+            show_read_receipts: true,
+            show_typing: true,
+            show_join_leave: true,
+            show_avatar_changes: true,
+            show_name_changes: true,
+            always_show_timestamps: false,
+            time_format: TimeFormatChoice::System,
+            use_system_font: false,
+            system_font: String::new(),
+            custom_monospace: false,
+            monospace_font: String::new(),
+            send_read_receipts: true,
+            send_typing_notifications: true,
         }
     }
 }
 
+impl Preferences {
+    /// What the engine should send about this account's activity.
+    pub fn privacy(&self) -> ferrune_core::Privacy {
+        ferrune_core::Privacy {
+            read_receipts: self.send_read_receipts,
+            typing_notifications: self.send_typing_notifications,
+        }
+    }
+
+    /// The interface font as Rune's CSS family list; an unknown name falls back to Inter.
+    fn sans_families(&self) -> String {
+        if self.use_system_font { family_list(&self.system_font, "Inter") } else { "Inter".into() }
+    }
+
+    /// The monospace font as Rune's CSS family list; an unknown name falls back to the default.
+    fn mono_families(&self) -> String {
+        if self.custom_monospace { family_list(&self.monospace_font, "ui-monospace") } else { "ui-monospace".into() }
+    }
+}
+
+/// Quotes `name` for a CSS family list and appends `fallback`, which Rune uses when the name
+/// isn't an installed or registered family.
+fn family_list(name: &str, fallback: &str) -> String {
+    let name = name.trim();
+    if name.is_empty() {
+        return fallback.to_owned();
+    }
+    let mut out = String::with_capacity(name.len() + fallback.len() + 5);
+    out.push('"');
+    for ch in name.chars() {
+        if matches!(ch, '\\' | '"') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push_str("\", ");
+    out.push_str(fallback);
+    out
+}
+
 pub struct Desktop {
     pub prefs: Preferences,
+    /// Bumped on every preference change, so cached virtual rows rebuild in the new style.
+    pub revision: u64,
     store: Arc<Mutex<Prefs>>,
     placement: Option<WindowPlacement>,
     /// Where the logs are written, for Help & About.
@@ -129,6 +279,30 @@ impl Desktop {
                 _ => ThemeChoice::System,
             },
             font_size: store.get::<u8>(FONT_SIZE).filter(|size| FONT_SIZES.contains(size)).unwrap_or(defaults.font_size),
+            message_layout: match store.get::<String>(MESSAGE_LAYOUT).as_deref() {
+                Some("irc") => MessageLayout::Irc,
+                Some("bubbles") => MessageLayout::Bubbles,
+                _ => MessageLayout::Modern,
+            },
+            compact_messages: store.get(COMPACT_MESSAGES).unwrap_or(defaults.compact_messages),
+            show_avatars: store.get(SHOW_AVATARS).unwrap_or(defaults.show_avatars),
+            show_read_receipts: store.get(SHOW_READ_RECEIPTS).unwrap_or(defaults.show_read_receipts),
+            show_typing: store.get(SHOW_TYPING).unwrap_or(defaults.show_typing),
+            show_join_leave: store.get(SHOW_JOIN_LEAVE).unwrap_or(defaults.show_join_leave),
+            show_avatar_changes: store.get(SHOW_AVATAR_CHANGES).unwrap_or(defaults.show_avatar_changes),
+            show_name_changes: store.get(SHOW_NAME_CHANGES).unwrap_or(defaults.show_name_changes),
+            always_show_timestamps: store.get(ALWAYS_TIMESTAMPS).unwrap_or(defaults.always_show_timestamps),
+            time_format: match store.get::<String>(TIME_FORMAT).as_deref() {
+                Some("12h") => TimeFormatChoice::Hour12,
+                Some("24h") => TimeFormatChoice::Hour24,
+                _ => TimeFormatChoice::System,
+            },
+            use_system_font: store.get(USE_SYSTEM_FONT).unwrap_or(defaults.use_system_font),
+            system_font: store.get::<String>(SYSTEM_FONT).unwrap_or(defaults.system_font),
+            custom_monospace: store.get(CUSTOM_MONOSPACE).unwrap_or(defaults.custom_monospace),
+            monospace_font: store.get::<String>(MONOSPACE_FONT).unwrap_or(defaults.monospace_font),
+            send_read_receipts: store.get(SEND_READ_RECEIPTS).unwrap_or(defaults.send_read_receipts),
+            send_typing_notifications: store.get(SEND_TYPING).unwrap_or(defaults.send_typing_notifications),
             notifications: store.get(NOTIFY).unwrap_or(defaults.notifications),
             sound: store.get(SOUND).unwrap_or(defaults.sound),
             previews: store.get(PREVIEWS).unwrap_or(defaults.previews),
@@ -145,6 +319,7 @@ impl Desktop {
         });
         Self {
             prefs,
+            revision: 0,
             store: Arc::new(Mutex::new(store)),
             placement,
             logs,
@@ -166,13 +341,26 @@ impl Desktop {
         self.placement
     }
 
+    /// Puts the saved font choices behind Rune's sans and monospace slots.
+    pub fn apply_fonts(&self, tx: &mut Tx) {
+        tx.set_font_families(self.prefs.sans_families(), self.prefs.mono_families());
+    }
+
     /// Changes the preferences and saves the keys that changed, off the UI thread.
     pub fn update(&mut self, change: impl FnOnce(&mut Preferences), tx: &mut Tx) {
         let old = self.prefs.clone();
         change(&mut self.prefs);
+        self.revision = self.revision.wrapping_add(1);
         let new = &self.prefs;
         if old.theme != new.theme {
             tx.set_color_scheme(new.theme.scheme());
+        }
+        let fonts_changed = old.use_system_font != new.use_system_font
+            || old.system_font != new.system_font
+            || old.custom_monospace != new.custom_monospace
+            || old.monospace_font != new.monospace_font;
+        if fonts_changed {
+            tx.set_font_families(new.sans_families(), new.mono_families());
         }
         let mut writes: Vec<(&'static str, Saved)> = Vec::new();
         if old.theme != new.theme {
@@ -181,7 +369,35 @@ impl Desktop {
         if old.font_size != new.font_size {
             writes.push((FONT_SIZE, Saved::Size(new.font_size)));
         }
+        if old.message_layout != new.message_layout {
+            writes.push((MESSAGE_LAYOUT, Saved::Text(new.message_layout.name())));
+        }
+        if old.time_format != new.time_format {
+            writes.push((TIME_FORMAT, Saved::Text(new.time_format.name())));
+        }
+        if old.use_system_font != new.use_system_font {
+            writes.push((USE_SYSTEM_FONT, Saved::Flag(new.use_system_font)));
+        }
+        if old.system_font != new.system_font {
+            writes.push((SYSTEM_FONT, Saved::Owned(new.system_font.clone())));
+        }
+        if old.custom_monospace != new.custom_monospace {
+            writes.push((CUSTOM_MONOSPACE, Saved::Flag(new.custom_monospace)));
+        }
+        if old.monospace_font != new.monospace_font {
+            writes.push((MONOSPACE_FONT, Saved::Owned(new.monospace_font.clone())));
+        }
         for (key, old, new) in [
+            (COMPACT_MESSAGES, old.compact_messages, new.compact_messages),
+            (SHOW_AVATARS, old.show_avatars, new.show_avatars),
+            (SHOW_READ_RECEIPTS, old.show_read_receipts, new.show_read_receipts),
+            (SHOW_TYPING, old.show_typing, new.show_typing),
+            (SHOW_JOIN_LEAVE, old.show_join_leave, new.show_join_leave),
+            (SHOW_AVATAR_CHANGES, old.show_avatar_changes, new.show_avatar_changes),
+            (SHOW_NAME_CHANGES, old.show_name_changes, new.show_name_changes),
+            (ALWAYS_TIMESTAMPS, old.always_show_timestamps, new.always_show_timestamps),
+            (SEND_READ_RECEIPTS, old.send_read_receipts, new.send_read_receipts),
+            (SEND_TYPING, old.send_typing_notifications, new.send_typing_notifications),
             (NOTIFY, old.notifications, new.notifications),
             (SOUND, old.sound, new.sound),
             (PREVIEWS, old.previews, new.previews),
@@ -202,6 +418,7 @@ impl Desktop {
                     Saved::Text(text) => store.set(key, text),
                     Saved::Size(size) => store.set(key, &size),
                     Saved::Flag(flag) => store.set(key, &flag),
+                    Saved::Owned(text) => store.set(key, &text),
                 };
                 if let Err(err) = saved {
                     warn!("couldn't save the {key} preference: {err}");
@@ -306,6 +523,7 @@ enum Saved {
     Text(&'static str),
     Size(u8),
     Flag(bool),
+    Owned(String),
 }
 
 /// Gives the process its notification identity; call before any window opens.

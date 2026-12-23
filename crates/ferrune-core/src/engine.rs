@@ -3,7 +3,13 @@
 //! Slow work (logins, network requests, pagination) runs in spawned tasks so the actor keeps
 //! answering; results that change the session come back through the internal channel.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use matrix_sdk::{
     Client,
@@ -18,7 +24,7 @@ use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tracing::{error, warn};
 
 use crate::{
-    Command, Config, Event, Sink, SyncStatus, auth, crypto::Crypto, media, rooms::RoomList, secrets::Paths,
+    Command, Config, Event, Privacy, Sink, SyncStatus, auth, crypto::Crypto, media, rooms::RoomList, secrets::Paths,
     settings::Settings, timeline::OpenRoom, vm::Account,
     directory, room_admin,
     history::History,
@@ -40,6 +46,8 @@ pub(crate) struct Ctx {
     pub paths: Arc<Paths>,
     internal: mpsc::UnboundedSender<Internal>,
     tasks: Tasks,
+    /// Shared by every session of this engine, so a re-login keeps the person's choice.
+    privacy: Arc<PrivacyState>,
 }
 
 impl Ctx {
@@ -51,7 +59,17 @@ impl Ctx {
             paths: self.paths.clone(),
             internal: self.internal.clone(),
             tasks: Tasks::default(),
+            privacy: self.privacy.clone(),
         })
+    }
+
+    /// What this account sends about its activity.
+    pub fn privacy(&self) -> Privacy {
+        self.privacy.get()
+    }
+
+    fn set_privacy(&self, privacy: Privacy) {
+        self.privacy.set(privacy);
     }
 
     /// Where to spawn work. Returns an owned handle, so the spawned future can take `ctx`.
@@ -70,6 +88,30 @@ impl Ctx {
 
     pub fn internal(&self, message: Internal) {
         self.internal.send(message).ok();
+    }
+}
+
+/// The account's privacy switches, readable from every task of the engine.
+pub(crate) struct PrivacyState {
+    read_receipts: AtomicBool,
+    typing_notifications: AtomicBool,
+}
+
+impl PrivacyState {
+    fn new() -> Self {
+        Self { read_receipts: AtomicBool::new(true), typing_notifications: AtomicBool::new(true) }
+    }
+
+    pub fn get(&self) -> Privacy {
+        Privacy {
+            read_receipts: self.read_receipts.load(Ordering::Relaxed),
+            typing_notifications: self.typing_notifications.load(Ordering::Relaxed),
+        }
+    }
+
+    fn set(&self, privacy: Privacy) {
+        self.read_receipts.store(privacy.read_receipts, Ordering::Relaxed);
+        self.typing_notifications.store(privacy.typing_notifications, Ordering::Relaxed);
     }
 }
 
@@ -185,7 +227,14 @@ enum Phase {
 pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedReceiver<Command>) {
     let (internal, mut internal_rx) = mpsc::unbounded_channel();
     let paths = Arc::new(Paths { data: config.data_dir.clone(), cache: config.cache_dir.clone() });
-    let ctx = Arc::new(Ctx { sink, config: Arc::new(config), paths, internal, tasks: Tasks::default() });
+    let ctx = Arc::new(Ctx {
+        sink,
+        config: Arc::new(config),
+        paths,
+        internal,
+        tasks: Tasks::default(),
+        privacy: Arc::new(PrivacyState::new()),
+    });
     let mut phase = Phase::LoggedOut;
     loop {
         tokio::select! {
@@ -263,6 +312,14 @@ async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, command: Command) {
                 let client = session.end().await;
                 auth::logout(ctx, &client).await;
                 ctx.emit(Event::LoggedOut { reason: None });
+            }
+        }
+        Command::SetPrivacy(privacy) => {
+            ctx.set_privacy(privacy);
+            if let Phase::Active(session) = phase
+                && let Some(open) = &mut session.open
+            {
+                open.privacy_changed();
             }
         }
         command => {

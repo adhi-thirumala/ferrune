@@ -239,7 +239,7 @@ pub struct EventRow {
 impl EventRow {
     /// State and membership events draw as small centred lines, not message bubbles.
     pub fn is_message(&self) -> bool {
-        !matches!(self.content, Content::State(_))
+        !matches!(self.content, Content::State { .. })
     }
 }
 
@@ -255,7 +255,8 @@ pub enum Content {
     Poll { question: Arc<str>, answers: Box<[Arc<str>]> },
     Redacted,
     Undecryptable { reason: &'static str },
-    State(Arc<str>),
+    /// A room state change, such as a membership or profile change.
+    State { kind: StateKind, text: Arc<str> },
     Call(Arc<str>),
     Unsupported(Arc<str>),
 }
@@ -275,9 +276,21 @@ impl Content {
             Content::Poll { question, .. } => format!("Poll: {question}").into(),
             Content::Redacted => "Message deleted".into(),
             Content::Undecryptable { .. } => "Unable to decrypt message".into(),
-            Content::State(text) | Content::Call(text) | Content::Unsupported(text) => text.clone(),
+            Content::State { text, .. } | Content::Call(text) | Content::Unsupported(text) => text.clone(),
         }
     }
+}
+
+/// What a [`Content::State`] row reports, so the UI can hide membership and profile changes
+/// without reading their text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StateKind {
+    /// Someone joined, left, was invited, removed or banned.
+    Membership,
+    Avatar,
+    DisplayName,
+    /// Any other room state change, always shown.
+    Other,
 }
 
 fn caption_or(media: &Media, fallback: &str) -> Arc<str> {
