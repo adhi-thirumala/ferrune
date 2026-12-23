@@ -234,9 +234,16 @@ jobs:
           APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
+          # nix develop looks up bashInteractive through the flake's `nixpkgs`
+          # input. On x86_64-darwin that input (unstable) lacks support, so
+          # point it at the darwin branch to avoid falling back to macOS bash 3.2.
+          nix_args=()
+          if [ "$(uname -m)" = "x86_64" ]; then
+            nix_args+=(--override-input nixpkgs github:NixOS/nixpkgs/nixpkgs-26.05-darwin)
+          fi
           # Variables inside the single-quoted script are expanded by the inner bash.
           # shellcheck disable=SC2016
-          nix develop --command bash -euo pipefail -c '
+          nix develop "${nix_args[@]}" --command bash -euo pipefail -c '
             export PATH="$HOME/.cargo/bin:/usr/bin:/bin:$PATH"
             args=(-p ferrune --format dmg --out-dir dist)
             if [ -n "${APPLE_NOTARY_PROFILE:-}" ] || \
