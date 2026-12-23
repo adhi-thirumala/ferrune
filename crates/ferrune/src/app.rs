@@ -42,6 +42,7 @@ pub struct State {
     next_toast: u64,
     pub desktop: Desktop,
     pub calls: crate::ui::call::Calls,
+    pub sounds: crate::sounds::Sounds,
 }
 
 pub enum Phase {
@@ -213,6 +214,7 @@ impl State {
             next_toast: 0,
             desktop,
             calls: crate::ui::call::Calls::default(),
+            sounds: crate::sounds::Sounds::default(),
         }
     }
 
@@ -288,6 +290,7 @@ impl State {
             Event::LoggedOut { reason } => {
                 self.images.clear();
                 self.calls.end();
+                self.sounds.stop();
                 self.desktop.set_badge(0);
                 self.phase = Phase::Login(Box::new(Login::new(reason)));
                 tx.set_title("Ferrune");
@@ -373,6 +376,8 @@ impl State {
                         self.send(command);
                     }
                 }
+                // A room may have been muted or unmuted while it rings.
+                crate::sounds::refresh(self);
             }
             Event::SwitcherRooms { query, rooms } => crate::ui::switcher::apply(self, &query, rooms),
             Event::RoomCount(count) => {

@@ -34,6 +34,8 @@ const FONT_SIZE: &str = "appearance.font_size";
 const NOTIFY: &str = "notifications.desktop";
 const SOUND: &str = "notifications.sound";
 const PREVIEWS: &str = "notifications.previews";
+const RINGTONE: &str = "notifications.ringtone";
+const RINGTONE_VOLUME: &str = "notifications.ringtone_volume";
 const CLOSE_TO_TRAY: &str = "window.close_to_tray";
 const PLACEMENT: &str = "window.placement";
 
@@ -84,6 +86,10 @@ pub struct Preferences {
     /// Show OS notifications for new messages.
     pub notifications: bool,
     pub sound: bool,
+    /// Play a ringtone for incoming calls.
+    pub ringtone: bool,
+    /// Ringtone volume, `0..=100`.
+    pub ringtone_volume: u8,
     /// Show what a message says in its notification.
     pub previews: bool,
     /// Closing the window keeps Ferrune running in the tray.
@@ -97,6 +103,8 @@ impl Default for Preferences {
             font_size: DEFAULT_FONT_SIZE,
             notifications: true,
             sound: true,
+            ringtone: true,
+            ringtone_volume: 70,
             previews: true,
             close_to_tray: false,
         }
@@ -131,6 +139,8 @@ impl Desktop {
             font_size: store.get::<u8>(FONT_SIZE).filter(|size| FONT_SIZES.contains(size)).unwrap_or(defaults.font_size),
             notifications: store.get(NOTIFY).unwrap_or(defaults.notifications),
             sound: store.get(SOUND).unwrap_or(defaults.sound),
+            ringtone: store.get(RINGTONE).unwrap_or(defaults.ringtone),
+            ringtone_volume: store.get::<u8>(RINGTONE_VOLUME).map(|v| v.min(100)).unwrap_or(defaults.ringtone_volume),
             previews: store.get(PREVIEWS).unwrap_or(defaults.previews),
             close_to_tray: store.get(CLOSE_TO_TRAY).unwrap_or(defaults.close_to_tray),
         };
@@ -184,6 +194,7 @@ impl Desktop {
         for (key, old, new) in [
             (NOTIFY, old.notifications, new.notifications),
             (SOUND, old.sound, new.sound),
+            (RINGTONE, old.ringtone, new.ringtone),
             (PREVIEWS, old.previews, new.previews),
             (CLOSE_TO_TRAY, old.close_to_tray, new.close_to_tray),
         ] {
@@ -206,6 +217,21 @@ impl Desktop {
                 if let Err(err) = saved {
                     warn!("couldn't save the {key} preference: {err}");
                 }
+            }
+        });
+        if let Err(err) = spawned {
+            warn!("couldn't save preferences: {err}");
+        }
+    }
+
+    /// Saves the ringtone volume after a slider drag; the value itself is already in `prefs`.
+    pub fn save_ringtone_volume(&mut self) {
+        let volume = self.prefs.ringtone_volume;
+        let store = self.store.clone();
+        let spawned = rune::task::spawn("ferrune save preferences", move || {
+            let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
+            if let Err(err) = store.set(RINGTONE_VOLUME, &volume) {
+                warn!("couldn't save the {RINGTONE_VOLUME} preference: {err}");
             }
         });
         if let Err(err) = spawned {
@@ -366,6 +392,7 @@ pub fn on_placement(s: &mut State, placement: WindowPlacement, _: &mut Tx) -> bo
 
 /// Saves where the window is, so the next launch reopens it there.
 pub fn on_quit(s: &mut State, _: &mut Tx) {
+    s.sounds.stop();
     let Some(p) = s.desktop.placement else { return };
     let saved: SavedPlacement = (p.position, p.content_size, p.scale, p.maximized, p.full_screen, p.restore);
     let mut store = s.desktop.store.lock().unwrap_or_else(|e| e.into_inner());
