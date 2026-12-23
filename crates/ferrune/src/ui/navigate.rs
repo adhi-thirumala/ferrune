@@ -204,7 +204,13 @@ pub fn apply(s: &mut State, event: Event, tx: &mut Tx) {
                     }
                     settle_thread(s, tx);
                 }
-                Jump::Failed(why) => s.toast(format!("Couldn't show the message: {why}"), true),
+                Jump::Failed(why) => {
+                    if view.nav.newer == Pagination::Loading {
+                        // Reading on from the end of history failed; scrolling there tries again.
+                        view.nav.newer = Pagination::Idle;
+                    }
+                    s.toast(format!("Couldn't show the message: {why}"), true);
+                }
             }
         }
         _ => {}
@@ -781,7 +787,8 @@ mod tests {
         arrive(&mut rt, 1, 60..100, None);
         let after = span(&rt, "m40").expect("the event is still on screen");
         assert!((before.0 - after.0).abs() < 1.0, "{before:?} became {after:?}");
-        assert_eq!(view(&rt).nav.marked, None, "history isn't what makes the room read");
+        let marked = view(&rt).nav.marked.as_ref().map(|(event, _)| &**event);
+        assert_eq!(marked, Some("$e5"), "reading history doesn't mark anything read");
     }
 
     #[test]
