@@ -97,7 +97,7 @@ impl OpenThread {
             Command::Paginate => self.paginate(),
             Command::MarkRead => {
                 let timeline = self.timeline.clone();
-                tokio::spawn(async move {
+                self.ctx.tasks().spawn(async move {
                     if let Err(err) = timeline.mark_as_read(ReceiptType::Read).await {
                         warn!("couldn't send thread read receipt: {err}");
                     }
@@ -117,7 +117,7 @@ impl OpenThread {
         }
         let (ctx, timeline, root, flag) = (self.ctx.clone(), self.timeline.clone(), self.root.clone(), self.paginating.clone());
         ctx.emit(Event::ThreadPagination { root: root.clone(), state: Pagination::Loading });
-        tokio::spawn(async move {
+        ctx.tasks().spawn(async move {
             let state = match timeline.paginate_backwards(PAGE).await {
                 Ok(true) => Pagination::ReachedStart,
                 Ok(false) => Pagination::Idle,
@@ -143,7 +143,7 @@ impl ThreadList {
     pub fn open(ctx: Arc<Ctx>, room: Room) -> Self {
         let id: Arc<str> = Arc::from(room.room_id().as_str());
         let service = Arc::new(ThreadListService::new(room));
-        let task = Task::spawn(watch_list(ctx.clone(), id, service.clone()));
+        let task = ctx.tasks().task(watch_list(ctx.clone(), id, service.clone()));
         let list = Self { ctx, service, _task: task };
         list.paginate();
         list
@@ -151,7 +151,7 @@ impl ThreadList {
 
     pub fn paginate(&self) {
         let (ctx, service) = (self.ctx.clone(), self.service.clone());
-        tokio::spawn(async move {
+        ctx.tasks().spawn(async move {
             if let Err(err) = service.paginate().await {
                 ctx.error("Couldn't load the threads", err);
             }

@@ -194,10 +194,11 @@ impl Calls {
                     self.ctx.error("Couldn't join the call", "unknown room");
                     return;
                 };
-                // Leaving the previous call runs on in its own task.
+                // Leaving the previous call runs on in its own task. A call always runs to its
+                // hang-up, which ending the session waits for.
                 self.active.take().map(|old| old.send(Control::Leave));
                 let (control, inbox) = mpsc::unbounded_channel();
-                tokio::spawn(run(self.ctx.clone(), self.client.clone(), room, camera, inbox));
+                self.ctx.tasks().spawn_to_end(run(self.ctx.clone(), self.client.clone(), room, camera, inbox));
                 self.active = Some(control);
                 return;
             }
@@ -207,7 +208,7 @@ impl Calls {
             }
             Command::DeclineCall { room, notification } => {
                 let (ctx, client) = (self.ctx.clone(), self.client.clone());
-                tokio::spawn(async move {
+                ctx.tasks().spawn(async move {
                     let Some(room) = client.get_room(&crate::engine::room_id(&room)) else { return };
                     let Ok(event_id) = OwnedEventId::try_from(&*notification) else { return };
                     if let Err(err) = room.send(RtcDeclineEventContent::new(event_id)).await {
@@ -219,7 +220,12 @@ impl Calls {
             }
             Command::ListScreenSources => {
                 let ctx = self.ctx.clone();
-                tokio::task::spawn_blocking(move || ctx.emit(Event::ScreenSources(ferrune_call::screen_sources())));
+                ctx.tasks().spawn(async move {
+                    // The platform listing blocks.
+                    if let Ok(sources) = tokio::task::spawn_blocking(ferrune_call::screen_sources).await {
+                        ctx.emit(Event::ScreenSources(sources));
+                    }
+                });
                 return;
             }
             Command::CallMicrophone(on) => Control::Microphone(on),
@@ -976,11 +982,11 @@ impl Call {
                 }));
             }
             Control::Select(kind, id) => match kind {
-                DeviceKind::Microphone => match self.media.select_microphone(&id) {
+                DeviceKind::Microphone => match self.media.select_microphone(id.clone()).await {
                     Ok(()) => self.microphone_device = Some(id),
                     Err(err) => self.ctx.error("Couldn't switch the microphone", err),
                 },
-                DeviceKind::Speaker => match self.media.select_speaker(&id) {
+                DeviceKind::Speaker => match self.media.select_speaker(id.clone()).await {
                     Ok(()) => self.speaker_device = Some(id),
                     Err(err) => self.ctx.error("Couldn't switch the speaker", err),
                 },
@@ -1018,7 +1024,7 @@ impl Call {
         let request = self.requests;
         let publishing = self.media.publish(source);
         let done = self.video_done.clone();
-        let task = Task::spawn(async move {
+        let task = self.ctx.tasks().task(async move {
             done.send((kind, request, publishing.await)).ok();
         });
         self.starting.insert(kind, (request, task));

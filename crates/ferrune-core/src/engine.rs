@@ -3,7 +3,7 @@
 //! Slow work (logins, network requests, pagination) runs in spawned tasks so the actor keeps
 //! answering; results that change the session come back through the internal channel.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use matrix_sdk::{
     Client,
@@ -13,7 +13,8 @@ use matrix_sdk::{
     },
 };
 use matrix_sdk_ui::sync_service::{self, SyncService};
-use tokio::{sync::mpsc, task::JoinHandle};
+use tokio::{sync::mpsc, task::AbortHandle};
+use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tracing::{error, warn};
 
 use crate::{
@@ -24,15 +25,35 @@ use crate::{
     call::Calls,
 };
 
-/// Shared, immutable engine context handed to every task.
+/// How long ending a session waits for its tasks, a call's hang-up included.
+const WIND_DOWN: Duration = Duration::from_secs(5);
+
+/// Engine context handed to every task. Each session gets its own, whose [`Tasks`] end with it.
 pub(crate) struct Ctx {
     sink: Sink,
-    pub config: Config,
-    pub paths: Paths,
+    pub config: Arc<Config>,
+    pub paths: Arc<Paths>,
     internal: mpsc::UnboundedSender<Internal>,
+    tasks: Tasks,
 }
 
 impl Ctx {
+    /// The same context with its own tasks, for one session.
+    fn for_session(&self) -> Arc<Self> {
+        Arc::new(Self {
+            sink: self.sink.clone(),
+            config: self.config.clone(),
+            paths: self.paths.clone(),
+            internal: self.internal.clone(),
+            tasks: Tasks::default(),
+        })
+    }
+
+    /// Where to spawn work. Returns an owned handle, so the spawned future can take `ctx`.
+    pub fn tasks(&self) -> Tasks {
+        self.tasks.clone()
+    }
+
     pub fn emit(&self, event: Event) {
         (self.sink)(event);
     }
@@ -57,14 +78,42 @@ pub(crate) enum Internal {
     SpaceRooms(Option<SpaceRooms>),
 }
 
-/// A spawned task aborted when its owner drops it.
-pub(crate) struct Task(JoinHandle<()>);
+/// The work of one context: cancelled, and waited for, when its session ends.
+#[derive(Clone, Default)]
+pub(crate) struct Tasks {
+    tracker: TaskTracker,
+    cancel: CancellationToken,
+}
 
-impl Task {
-    pub fn spawn(future: impl Future<Output = ()> + Send + 'static) -> Self {
-        Self(tokio::spawn(future))
+impl Tasks {
+    /// Runs `future` until it finishes or the session ends.
+    pub fn spawn(&self, future: impl Future<Output = ()> + Send + 'static) {
+        self.tracker.spawn(self.cancel.clone().run_until_cancelled_owned(future));
+    }
+
+    /// Runs `future` until it finishes, the session ends or the returned [`Task`] drops.
+    pub fn task(&self, future: impl Future<Output = ()> + Send + 'static) -> Task {
+        Task(self.tracker.spawn(self.cancel.clone().run_until_cancelled_owned(future)).abort_handle())
+    }
+
+    /// Runs `future` to completion even past the session's end, which waits for it: for work
+    /// that must finish, such as hanging up a call.
+    pub fn spawn_to_end(&self, future: impl Future<Output = ()> + Send + 'static) {
+        self.tracker.spawn(future);
+    }
+
+    /// Cancels the work and waits for it to wind down.
+    async fn end(&self) {
+        self.cancel.cancel();
+        self.tracker.close();
+        if tokio::time::timeout(WIND_DOWN, self.tracker.wait()).await.is_err() {
+            warn!("{} session tasks still running after {WIND_DOWN:?}", self.tracker.len());
+        }
     }
 }
+
+/// A spawned task aborted when its owner drops it.
+pub(crate) struct Task(AbortHandle);
 
 impl Drop for Task {
     fn drop(&mut self) {
@@ -73,6 +122,8 @@ impl Drop for Task {
 }
 
 struct Session {
+    /// This session's context: its tasks end with it.
+    ctx: Arc<Ctx>,
     client: Client,
     sync: Arc<SyncService>,
     rooms: RoomList,
@@ -84,6 +135,19 @@ struct Session {
     _watchers: Vec<Task>,
 }
 
+impl Session {
+    /// Ends the session and hands back its client: hangs up a call, stops syncing and lets
+    /// every task of the session wind down, so nothing uses the client or its stores after.
+    async fn end(self) -> Client {
+        let Self { ctx, client, sync, rooms, open, crypto, settings, spaces, calls, _watchers } = self;
+        // Dropping the parts aborts their watchers; a call sees its controls close and hangs up.
+        drop((rooms, open, crypto, settings, spaces, calls, _watchers));
+        sync.stop().await;
+        ctx.tasks.end().await;
+        client
+    }
+}
+
 enum Phase {
     LoggedOut,
     /// A login or restore task is running.
@@ -93,8 +157,8 @@ enum Phase {
 
 pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedReceiver<Command>) {
     let (internal, mut internal_rx) = mpsc::unbounded_channel();
-    let paths = Paths { data: config.data_dir.clone(), cache: config.cache_dir.clone() };
-    let ctx = Arc::new(Ctx { sink, config, paths, internal });
+    let paths = Arc::new(Paths { data: config.data_dir.clone(), cache: config.cache_dir.clone() });
+    let ctx = Arc::new(Ctx { sink, config: Arc::new(config), paths, internal, tasks: Tasks::default() });
     let mut phase = Phase::LoggedOut;
     loop {
         tokio::select! {
@@ -114,7 +178,7 @@ pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedRe
                 }
                 Internal::SessionRevoked(reason) => {
                     if let Phase::Active(session) = std::mem::replace(&mut phase, Phase::LoggedOut) {
-                        session.sync.stop().await;
+                        session.end().await;
                         auth::forget(&ctx).await;
                     }
                     ctx.emit(Event::LoggedOut { reason: Some(reason) });
@@ -128,7 +192,7 @@ pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedRe
         }
     }
     if let Phase::Active(session) = phase {
-        session.sync.stop().await;
+        session.end().await;
     }
 }
 
@@ -137,24 +201,24 @@ async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, command: Command) {
         Command::Restore => {
             if !matches!(phase, Phase::Active(_)) {
                 ctx.emit(Event::Restoring);
-                *phase = Phase::Pending { _login: Task::spawn(auth::restore(ctx.clone())) };
+                *phase = Phase::Pending { _login: ctx.tasks().task(auth::restore(ctx.clone())) };
             }
         }
         Command::ResolveServer(server) => {
             let ctx = ctx.clone();
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 let result = auth::resolve_server(&server).await;
                 ctx.emit(Event::Server(result));
             });
         }
         Command::LoginPassword { server, user, password } => {
             if !matches!(phase, Phase::Active(_)) {
-                *phase = Phase::Pending { _login: Task::spawn(auth::login_password(ctx.clone(), server, user, password)) };
+                *phase = Phase::Pending { _login: ctx.tasks().task(auth::login_password(ctx.clone(), server, user, password)) };
             }
         }
         Command::LoginOAuth { server } => {
             if !matches!(phase, Phase::Active(_)) {
-                *phase = Phase::Pending { _login: Task::spawn(auth::login_oauth(ctx.clone(), server)) };
+                *phase = Phase::Pending { _login: ctx.tasks().task(auth::login_oauth(ctx.clone(), server)) };
             }
         }
         Command::CancelLogin => {
@@ -164,8 +228,8 @@ async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, command: Command) {
         }
         Command::Logout => {
             if let Phase::Active(session) = std::mem::replace(phase, Phase::LoggedOut) {
-                session.sync.stop().await;
-                auth::logout(ctx, &session.client).await;
+                let client = session.end().await;
+                auth::logout(ctx, &client).await;
                 ctx.emit(Event::LoggedOut { reason: None });
             }
         }
@@ -174,7 +238,8 @@ async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, command: Command) {
                 warn!("dropping {command:?}: no active session");
                 return;
             };
-            session_command(ctx, session, command).await;
+            let ctx = session.ctx.clone();
+            session_command(&ctx, session, command).await;
         }
     }
 }
@@ -184,6 +249,13 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         Command::SetRoomFilter(filter) => session.rooms.set_filter(filter),
         Command::SetRoomSearch(query) => session.rooms.set_search(query),
         Command::LoadMoreRooms => session.rooms.load_more(),
+        Command::SearchAllRooms(query) => {
+            let (ctx, client) = (ctx.clone(), session.client.clone());
+            ctx.tasks().spawn(async move {
+                let rooms = crate::rooms::search_all(&client, &query).await;
+                ctx.emit(Event::SwitcherRooms { query, rooms });
+            });
+        }
         Command::VisibleRooms(ids) => session.rooms.set_visible(&session.sync, ids),
         Command::OpenRoom(id) => {
             session.open = None;
@@ -209,7 +281,7 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         Command::JoinRoom(id) => {
             let room = session.client.get_room(&room_id(&id)).expect("checked above");
             let ctx = ctx.clone();
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 if let Err(err) = room.join().await {
                     ctx.error("Couldn't join the room", err);
                 }
@@ -222,7 +294,7 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
                 ctx.emit(Event::Room(None));
             }
             let ctx = ctx.clone();
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 if let Err(err) = room.leave().await {
                     ctx.error("Couldn't leave the room", err);
                 }
@@ -231,7 +303,7 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         Command::SetFavourite { room, favourite } => {
             let room = session.client.get_room(&room_id(&room)).expect("checked above");
             let ctx = ctx.clone();
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 if let Err(err) = room.set_is_favourite(favourite, None).await {
                     ctx.error("Couldn't update favourites", err);
                 }
@@ -240,7 +312,7 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         Command::SetMarkedUnread { room, unread } => {
             let room = session.client.get_room(&room_id(&room)).expect("checked above");
             let ctx = ctx.clone();
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 if let Err(err) = room.set_unread_flag(unread).await {
                     ctx.error("Couldn't mark the room", err);
                 }
@@ -287,6 +359,7 @@ pub(crate) fn room_id(id: &str) -> OwnedRoomId {
 }
 
 async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_service::Error> {
+    let ctx = &ctx.for_session();
     let account = Account {
         user_id: client.user_id().map(|u| Arc::from(u.as_str())).unwrap_or_else(|| Arc::from("")),
         device_id: client.device_id().map(|d| Arc::from(d.as_str())).unwrap_or_else(|| Arc::from("")),
@@ -306,15 +379,15 @@ async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_s
     let watchers = vec![
         watch_sync(ctx.clone(), sync.clone()),
         auth::watch_session(ctx.clone(), client.clone()),
-        Task::spawn(load_profile(ctx.clone(), client.clone(), account)),
+        ctx.tasks().task(load_profile(ctx.clone(), client.clone(), account)),
     ];
     let crypto = Crypto::start(ctx.clone(), client.clone());
     let spaces = Spaces::start(ctx.clone(), client.clone()).await;
-    Ok(Session { client, sync, rooms, open: None, crypto, settings, spaces, calls, _watchers: watchers })
+    Ok(Session { ctx: ctx.clone(), client, sync, rooms, open: None, crypto, settings, spaces, calls, _watchers: watchers })
 }
 
 fn watch_sync(ctx: Arc<Ctx>, sync: Arc<SyncService>) -> Task {
-    Task::spawn(async move {
+    ctx.tasks().task(async move {
         let mut states = sync.state();
         // The service was started before this subscription; report where it already is.
         states.reset();
@@ -348,5 +421,25 @@ pub(crate) async fn load_profile(ctx: Arc<Ctx>, client: Client, mut account: Acc
             ctx.emit(Event::Profile(account));
         }
         Err(err) => warn!("couldn't load own profile: {err}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn ending_cancels_session_work_but_lets_a_hang_up_finish() {
+        let tasks = Tasks::default();
+        tasks.spawn(std::future::pending());
+        let _watcher = tasks.task(std::future::pending());
+        let (hung_up, hang_up) = tokio::sync::oneshot::channel();
+        tasks.spawn_to_end(async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            hung_up.send(()).ok();
+        });
+        tokio::time::timeout(Duration::from_secs(1), tasks.end()).await.expect("cancelled work stops at once");
+        assert!(hang_up.await.is_ok(), "the hang-up ran to completion");
+        assert!(tasks.tracker.is_empty(), "nothing outlives the session");
     }
 }

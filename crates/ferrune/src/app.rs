@@ -1,13 +1,17 @@
 //! UI state and how engine events change it. Everything here runs on the UI thread and only
 //! applies ready-made view models; the engine does all I/O.
 
-use std::{cell::Cell, collections::VecDeque, sync::Arc};
+use std::{
+    cell::Cell,
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+};
 
 use ferrune_core::{
     Command, Engine, Event, ServerInfo, SpaceHome, SpaceSummary, SyncStatus, Zeroizing,
     vm::{
-        Account, DeviceTrust, EventRow, ItemKey, Pagination, Recovery, RoomDetails, RoomFilter, RoomSummary, Security,
-        TimelineRow, Typing, Verification,
+        Account, DeviceTrust, EventRow, ItemKey, Member, Pagination, ReadReceipt, Recovery, RoomDetails, RoomFilter,
+        RoomSummary, Security, TimelineRow, Typing, Verification,
     },
 };
 use imbl::Vector;
@@ -23,6 +27,7 @@ use crate::{
         lightbox::Lightbox,
         room_info::RightPanel,
         settings::{SettingsData, SettingsView},
+        switcher::Switcher,
     },
 };
 
@@ -111,6 +116,8 @@ pub struct Session {
     /// The "+" menu above the room list.
     pub compose_menu: bool,
     pub room_dialog: Option<RoomDialog>,
+    /// The ⌘/Ctrl+K quick switcher.
+    pub switcher: Option<Switcher>,
 }
 
 /// Modal flows layered over the session.
@@ -138,6 +145,13 @@ pub struct RoomView {
     pub hover: Option<Arc<str>>,
     /// The row whose message action menu is open.
     pub menu: Option<Arc<str>>,
+    /// The row whose read receipts are under the pointer, which shows who has seen it.
+    pub receipts_hover: Option<Arc<str>>,
+    /// Everyone who has seen a message, listed in a dialog. Kept on the room's view only.
+    pub receipts_dialog: Option<Arc<[ReadReceipt]>>,
+    /// Names and avatars of receipt senders by user ID; `None` while the lookup runs. Kept
+    /// on the room's view only, shared by its thread.
+    pub profiles: HashMap<Arc<str>, Option<Member>>,
     pub typing_sent: bool,
     pub autocomplete: Option<Autocomplete>,
     /// A file drag is over the room.
@@ -162,6 +176,9 @@ impl RoomView {
             at_bottom: true,
             hover: None,
             menu: None,
+            receipts_hover: None,
+            receipts_dialog: None,
+            profiles: HashMap::new(),
             typing_sent: false,
             autocomplete: None,
             drop_hover: false,
@@ -238,8 +255,10 @@ impl State {
         self.toasts.retain(|t| t.id != id);
     }
 
-    pub fn open_room(&mut self, id: Arc<str>) {
+    /// Opens room `id` and puts the caret in its composer, so the user can start typing.
+    pub fn open_room(&mut self, id: Arc<str>, tx: &mut Tx) {
         let Some(session) = self.session_mut() else { return };
+        tx.focus("composer", false);
         if session.selected.as_deref() == Some(&*id) {
             return;
         }
@@ -327,6 +346,7 @@ impl State {
                     space_home: None,
                     compose_menu: false,
                     room_dialog: None,
+                    switcher: None,
                 }));
                 tx.instant();
             }
@@ -351,6 +371,7 @@ impl State {
                     }
                 }
             }
+            Event::SwitcherRooms { query, rooms } => crate::ui::switcher::apply(self, &query, rooms),
             Event::RoomCount(count) => {
                 if let Some(session) = self.session_mut() {
                     session.room_count = count;
@@ -431,6 +452,11 @@ impl State {
                     crate::ui::autocomplete::members(view, &query, members);
                 }
             }
+            Event::Profiles { room, members } => {
+                if let Some(view) = self.room_mut().filter(|view| view.id == room) {
+                    view.profiles.extend(members.into_vec().into_iter().map(|m| (m.user_id.clone(), Some(m))));
+                }
+            }
             Event::Settings(update) => crate::ui::settings::apply(self, update),
             Event::Notify(notify) => {
                 let open = self.session().and_then(|s| s.selected.as_deref());
@@ -438,7 +464,7 @@ impl State {
             }
             Event::Navigate(room) => {
                 crate::ui::create_room::navigated(self);
-                self.open_room(room);
+                self.open_room(room, tx);
             }
             event @ (Event::Spaces(_) | Event::SpaceHome(_)) => crate::ui::spaces::apply(self, event),
             event @ (Event::ThreadTimeline { .. }

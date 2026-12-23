@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use ferrune_core::{Command, Event, SpaceChild, SpaceHome};
-use rune::{Color, Cursor, El, ScrollSpec, col, el, icon, row, text};
+use rune::{Color, Cursor, El, ScrollSpec, Tx, col, el, icon, row, text};
 
 use crate::{
     app::{Session, State},
@@ -208,7 +208,7 @@ fn child_row(s: &State, t: &Theme, child: &SpaceChild) -> El {
         if child.is_space {
             line.on_press(move |s: &mut State| select(s, Some(id.clone())))
         } else {
-            line.on_press(move |s: &mut State| s.open_room(id.clone()))
+            line.on_press(move |s: &mut State, tx: &mut Tx| s.open_room(id.clone(), tx))
         }
     } else {
         let via = child.via.clone();

@@ -1,8 +1,8 @@
-//! Room member lookup for the composer's `@` autocomplete.
+//! Room member lookup for the composer's `@` autocomplete and read receipts.
 
 use std::sync::Arc;
 
-use matrix_sdk::{Room, RoomMemberships};
+use matrix_sdk::{Room, RoomMemberships, ruma::UserId};
 
 use crate::{
     Event,
@@ -47,4 +47,21 @@ pub(crate) async fn search(ctx: Arc<Ctx>, room: Room, id: Arc<str>, query: Strin
         })
         .collect();
     ctx.emit(Event::Members { room: id, query, members });
+}
+
+/// Looks up `users` in `room`'s local member store and emits them as [`Event::Profiles`]; a
+/// user the store doesn't know is named by their localpart.
+pub(crate) async fn profiles(ctx: Arc<Ctx>, room: Room, id: Arc<str>, users: Box<[Arc<str>]>) {
+    let mut members = Vec::with_capacity(users.len());
+    for user_id in users {
+        let Ok(user) = <&UserId>::try_from(&*user_id) else { continue };
+        let member = match room.get_member_no_sync(user).await {
+            Ok(Some(member)) => {
+                Member { user_id, name: Arc::from(member.name()), avatar: member.avatar_url().map(MediaRef::plain) }
+            }
+            _ => Member { name: Arc::from(user.localpart()), user_id, avatar: None },
+        };
+        members.push(member);
+    }
+    ctx.emit(Event::Profiles { room: id, members: members.into() });
 }

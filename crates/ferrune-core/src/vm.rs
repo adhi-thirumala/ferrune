@@ -227,7 +227,8 @@ pub struct EventRow {
     pub reply: Option<ReplyPreview>,
     pub thread: Option<ThreadInfo>,
     pub reactions: Box<[Reaction]>,
-    pub receipts: Box<[Arc<str>]>,
+    /// Users whose latest read receipt is on this event, most recent first.
+    pub receipts: Arc<[ReadReceipt]>,
     pub edited: bool,
     pub send: SendState,
     pub shield: Shield,
@@ -325,11 +326,19 @@ pub struct Reaction {
     pub senders: Box<[Arc<str>]>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadReceipt {
+    pub user: Arc<str>,
+    /// When the receipt was sent, in milliseconds since the epoch; servers may omit it.
+    pub ts: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SendState {
     Remote,
     Sending,
-    Failed { recoverable: bool },
+    /// `reason` is the send queue's error, shown when hovering the failure.
+    Failed { recoverable: bool, reason: Arc<str> },
     Sent,
 }
 

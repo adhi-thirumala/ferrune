@@ -8,7 +8,7 @@ use ferrune_core::{
     vm::{
         Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, Member, NotifyMode, Pagination, Reaction,
         ReplyPreview, RichText,
-        RoomDetails, RoomFilter, RoomSummary, Security, SendState, Shield, TextKind, TimelineRow, Typing, Verification,
+        ReadReceipt, RoomDetails, RoomFilter, RoomSummary, Security, SendState, Shield, TextKind, TimelineRow, Typing, Verification,
         DeviceTrust, Permissions, Recovery, ThreadInfo,
     },
 };
@@ -31,6 +31,7 @@ use crate::{
         create_room::{CreateForm, Explore, RoomDialog, UserSearch},
         room_info::{Panel, RightPanel},
         settings::{Form, SettingsData, SettingsView, Tab},
+        switcher::Switcher,
     },
 };
 
@@ -55,6 +56,18 @@ pub const SCENES: &[Scene] = &[
                 .map(|(a, b)| (Arc::from(a), Arc::from(b)))
                 .collect(),
         ));
+    }),
+    ("receipts", |s| {
+        home(s);
+        let room = session(s).room.as_mut().expect("home opens a room");
+        room.hover = Some("e5".into());
+        room.receipts_hover = Some("e5".into());
+    }),
+    ("receipts-dialog", |s| {
+        home(s);
+        let room = session(s).room.as_mut().expect("home opens a room");
+        let receipts = crate::app::event(&room.items[6]).expect("e5 is an event").receipts.clone();
+        room.receipts_dialog = Some(receipts);
     }),
     ("reply", |s| {
         home(s);
@@ -101,6 +114,12 @@ pub const SCENES: &[Scene] = &[
         let view = session(s).settings.as_mut().expect("settings scene");
         view.form = Some(Form::Password { old: TextEdit::default().secure(), new: TextEdit::default().secure(), confirm: TextEdit::default().secure() });
         view.error = Some("Your current password is incorrect".into());
+    }),
+    ("switcher", |s| {
+        home(s);
+        let session = session(s);
+        let rooms = session.rooms.iter().filter(|room| room.name.to_lowercase().contains('o')).cloned().collect();
+        session.switcher = Some(Switcher { query: TextEdit::new("o"), rooms, selected: 1 });
     }),
     ("autocomplete", |s| {
         home(s);
@@ -496,7 +515,7 @@ fn message(id: &str, sender: &str, name: &str, minutes_ago: i64, body: &str) -> 
         reply: None,
         thread: None,
         reactions: Box::new([]),
-        receipts: Box::new([]),
+        receipts: Arc::new([]),
         edited: false,
         send: SendState::Remote,
         shield: Shield::None,
@@ -529,6 +548,10 @@ fn home(s: &mut State) {
     reacted.reactions = Box::new([
         Reaction { key: "🎉".into(), count: 3, mine: true, senders: Box::new(["@alice:example.org".into()]) },
         Reaction { key: "👍".into(), count: 1, mine: false, senders: Box::new(["@carol:example.org".into()]) },
+    ]);
+    reacted.receipts = Arc::new([
+        ReadReceipt { user: "@carol:example.org".into(), ts: Some(now() - 60_000) },
+        ReadReceipt { user: "@dave:example.org".into(), ts: None },
     ]);
     let items: Vector<Arc<TimelineRow>> = [
         TimelineRow::Start,
@@ -591,6 +614,15 @@ fn home(s: &mut State) {
             at_bottom: true,
             hover: None,
             menu: None,
+            receipts_hover: None,
+            receipts_dialog: None,
+            profiles: [
+                ("@carol:example.org", "Carol"),
+                ("@dave:example.org", "Dave"),
+            ]
+            .into_iter()
+            .map(|(id, name)| (Arc::from(id), Some(Member { user_id: id.into(), name: name.into(), avatar: None })))
+            .collect(),
             typing_sent: false,
             autocomplete: None,
             drop_hover: false,
@@ -610,6 +642,7 @@ fn home(s: &mut State) {
         space_home: None,
         compose_menu: false,
         room_dialog: None,
+        switcher: None,
     }));
 }
 

@@ -82,6 +82,10 @@ pub enum Command {
     SetRoomFilter(RoomFilter),
     SetRoomSearch(String),
     LoadMoreRooms,
+    /// Every room whose name matches, regardless of the room list's filter and space, most
+    /// recent first (the most recent rooms for an empty query); answered with
+    /// [`Event::SwitcherRooms`].
+    SearchAllRooms(String),
     /// Rooms currently on screen, so the engine keeps their previews fresh.
     VisibleRooms(Vec<Arc<str>>),
     OpenRoom(Arc<str>),
@@ -120,6 +124,8 @@ pub enum Command {
     // Composer and media UX
     /// Joined members of the open room matching a query; answered with [`Event::Members`].
     SearchMembers(String),
+    /// Names and avatars of these users in the open room; answered with [`Event::Profiles`].
+    Profiles(Box<[Arc<str>]>),
     /// Upload in-memory file contents (a pasted image, say) to the open room.
     SendData { bytes: Vec<u8>, name: String },
 
@@ -218,6 +224,7 @@ pub enum Event {
 
     RoomList(Vec<VectorDiff<Arc<RoomSummary>>>),
     RoomCount(Option<u32>),
+    SwitcherRooms { query: String, rooms: Box<[Arc<RoomSummary>]> },
     Room(Option<RoomDetails>),
     Timeline { room: Arc<str>, diffs: Vec<VectorDiff<Arc<TimelineRow>>> },
     Pagination { room: Arc<str>, state: Pagination },
@@ -235,6 +242,8 @@ pub enum Event {
     // Composer and media UX
     /// Members of `room` matching `query`, best matches first.
     Members { room: Arc<str>, query: String, members: Box<[Member]> },
+    /// The users a [`Command::Profiles`] asked for, as members of `room`.
+    Profiles { room: Arc<str>, members: Box<[Member]> },
 
     // Settings, notifications and desktop integration
     Settings(SettingsUpdate),

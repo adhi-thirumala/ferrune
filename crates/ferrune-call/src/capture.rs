@@ -6,7 +6,6 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    thread::JoinHandle,
     time::Instant,
 };
 
@@ -64,7 +63,8 @@ impl FrameOut {
 /// waits for the device to be released.
 pub(crate) struct Capturing {
     stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
+    /// Closes when the capture thread is done with the device: it returned, failed or panicked.
+    exited: oneshot::Receiver<()>,
 }
 
 impl Capturing {
@@ -78,6 +78,7 @@ impl Capturing {
         let error = |message: String| if screencast { CallError::Screen(message) } else { CallError::Camera(message) };
         let (ready, first) = oneshot::channel();
         let (failed, failure) = oneshot::channel();
+        let (exiting, exited) = oneshot::channel::<()>();
         let stop = Arc::new(AtomicBool::new(false));
         let out = FrameOut {
             frame: VideoFrame {
@@ -93,11 +94,13 @@ impl Capturing {
         };
         // WebRTC's video source runs a task of its own when the first picture creates it.
         let runtime = tokio::runtime::Handle::current();
-        let thread = std::thread::Builder::new()
+        std::thread::Builder::new()
             .name(if screencast { "ferrune-screen" } else { "ferrune-camera" }.into())
             .spawn({
                 let stop = stop.clone();
                 move || {
+                    // Dropped last, after `capture` released the device, so `stop` resolves then.
+                    let _exiting = exiting;
                     let _runtime = runtime.enter();
                     if let Err(err) = capture.run(out, &stop) {
                         // Before the first picture the starter reports the error; after it, the
@@ -110,7 +113,7 @@ impl Capturing {
                 }
             })
             .map_err(|err| error(err.to_string()))?;
-        let capturing = Self { stop, thread: Some(thread) };
+        let capturing = Self { stop, exited };
         tokio::select! {
             Ok(source) = first => Ok((capturing, source)),
             Ok(err) = failure => Err(err),
@@ -120,9 +123,8 @@ impl Capturing {
 
     pub async fn stop(mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(thread) = self.thread.take() {
-            tokio::task::spawn_blocking(move || thread.join().ok()).await.ok();
-        }
+        // Never sent: the sender closing is the signal.
+        (&mut self.exited).await.ok();
     }
 }
 

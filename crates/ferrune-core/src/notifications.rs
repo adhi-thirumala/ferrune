@@ -118,7 +118,7 @@ pub(crate) async fn apply(settings: &NotificationSettings, change: PushChange) -
 
 /// Re-reads the settings whenever the push rules change, locally or from another session.
 pub(crate) fn watch(ctx: Arc<Ctx>, settings: NotificationSettings) -> Task {
-    Task::spawn(async move {
+    ctx.tasks().task(async move {
         let mut changes = settings.subscribe_to_changes();
         let mut last = None;
         loop {
@@ -138,7 +138,7 @@ pub(crate) fn watch(ctx: Arc<Ctx>, settings: NotificationSettings) -> Task {
 /// Emits [`Event::Badge`] with the number of notifying unread messages across joined rooms
 /// whenever it changes. Muted rooms don't count: the SDK counts by the push rules.
 pub(crate) fn watch_badge(ctx: Arc<Ctx>, client: Client) -> Task {
-    Task::spawn(async move {
+    ctx.tasks().task(async move {
         let mut updates = client.room_info_notable_update_receiver();
         let mut last = None;
         loop {

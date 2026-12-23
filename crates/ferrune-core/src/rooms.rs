@@ -5,11 +5,15 @@ use std::sync::Arc;
 
 use eyeball_im::VectorDiff;
 use futures_util::{StreamExt, future::join_all};
-use matrix_sdk::ruma::{OwnedRoomId, RoomId};
+use matrix_sdk::{
+    Client,
+    ruma::{OwnedRoomId, RoomId},
+};
 use matrix_sdk_ui::{
     RoomListService,
     room_list_service::{
         RoomListItem, RoomListLoadingState,
+        sorters::new_sorter_recency,
         filters::{
             BoxedFilterFn, ReadReceiptsCategory, RoomCategory, new_filter_all, new_filter_category,
             new_filter_deduplicate_versions, new_filter_favourite, new_filter_identifiers, new_filter_invite,
@@ -25,13 +29,15 @@ use tracing::warn;
 use crate::{
     Event,
     convert::room_summary,
-    engine::{Ctx, Task},
+    engine::{Ctx, Task, Tasks},
     spaces::SpaceRooms,
     vm::{RoomFilter, RoomSummary},
 };
 
 /// Rooms loaded per page; more pages load as the user scrolls.
 const PAGE: usize = 100;
+/// Most rooms one switcher search answers with.
+const SEARCH_LIMIT: usize = 50;
 
 enum ListOp {
     Filter(BoxedFilterFn),
@@ -48,6 +54,7 @@ pub(crate) struct RoomList {
     /// The open room, subscribed whether or not its row is on screen, so its full state (pins
     /// included) stays live.
     open: Option<Arc<str>>,
+    tasks: Tasks,
     _task: Task,
 }
 
@@ -61,7 +68,8 @@ impl RoomList {
             space: None,
             visible: Vec::new(),
             open: None,
-            _task: Task::spawn(run(ctx, service, rx)),
+            tasks: ctx.tasks(),
+            _task: ctx.tasks().task(run(ctx, service, rx)),
         };
         list.apply_filter();
         list
@@ -109,7 +117,7 @@ impl RoomList {
         let ids: Vec<OwnedRoomId> =
             self.visible.iter().chain(&self.open).filter_map(|id| RoomId::parse(&**id).ok()).collect();
         let service = sync.room_list_service();
-        tokio::spawn(async move {
+        self.tasks.spawn(async move {
             let refs: Vec<&RoomId> = ids.iter().map(|id| &**id).collect();
             service.set_room_subscriptions(&refs).await;
         });
@@ -175,6 +183,25 @@ async fn run(ctx: Arc<Ctx>, service: Arc<RoomListService>, mut ops: mpsc::Unboun
             },
         }
     }
+}
+
+/// The quick switcher's search: joined and invited rooms (no spaces) whose name matches
+/// `query`, most recent first, whatever the room list is narrowed to.
+pub(crate) async fn search_all(client: &Client, query: &str) -> Box<[Arc<RoomSummary>]> {
+    let mut all: Vec<BoxedFilterFn> = vec![
+        Box::new(new_filter_non_left()),
+        Box::new(new_filter_deduplicate_versions()),
+        Box::new(new_filter_not(Box::new(new_filter_space()))),
+    ];
+    let query = query.trim();
+    if !query.is_empty() {
+        all.push(Box::new(new_filter_normalized_match_room_name(query)));
+    }
+    let filter = new_filter_all(all);
+    let mut items: Vec<RoomListItem> = client.rooms().into_iter().map(RoomListItem::from).filter(|item| filter(item)).collect();
+    items.sort_by(new_sorter_recency());
+    items.truncate(SEARCH_LIMIT);
+    join_all(items.into_iter().map(summary)).await.into()
 }
 
 async fn summary(item: RoomListItem) -> Arc<RoomSummary> {

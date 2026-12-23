@@ -63,7 +63,7 @@ impl Crypto {
         let client = self.client.clone();
         let flow = self.flow.clone();
         let setup = self.setup.clone();
-        tokio::spawn(async move {
+        ctx.tasks().spawn(async move {
             setup.await;
             if let Err(err) = run(&ctx, &client, &flow, command).await {
                 ctx.error("Encryption", err);
@@ -185,7 +185,7 @@ fn track_request(ctx: Arc<Ctx>, flow: Arc<Mutex<Flow>>, request: VerificationReq
         guard.request = Some(request.clone());
         guard.sas = None;
     }
-    tokio::spawn(async move {
+    ctx.tasks().spawn(async move {
         let mut changes = request.changes();
         while let Some(state) = changes.next().await {
             match state {
@@ -217,7 +217,7 @@ fn track_request(ctx: Arc<Ctx>, flow: Arc<Mutex<Flow>>, request: VerificationReq
 
 fn track_sas(ctx: Arc<Ctx>, flow: Arc<Mutex<Flow>>, sas: SasVerification) {
     flow.lock().unwrap_or_else(|e| e.into_inner()).sas = Some(sas.clone());
-    tokio::spawn(async move {
+    ctx.tasks().spawn(async move {
         let mut changes = sas.changes();
         while let Some(state) = changes.next().await {
             let update = match state {
@@ -242,7 +242,7 @@ fn track_sas(ctx: Arc<Ctx>, flow: Arc<Mutex<Flow>>, sas: SasVerification) {
 }
 
 fn watch_security(ctx: Arc<Ctx>, client: Client) -> Task {
-    Task::spawn(async move {
+    ctx.tasks().task(async move {
         let encryption = client.encryption();
         let mut trust = encryption.verification_state();
         let mut recovery = std::pin::pin!(encryption.recovery().state_stream());

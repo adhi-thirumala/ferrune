@@ -25,6 +25,18 @@ pub fn clock(ms: i64) -> String {
     zoned(ms).map(|at| at.strftime("%H:%M").to_string()).unwrap_or_default()
 }
 
+/// Read receipts: time today, else the day and time.
+pub fn seen(ms: i64) -> String {
+    let Some(at) = zoned(ms) else { return String::new() };
+    let now = ZonedDateTime::now();
+    match (now.date() - at.date()).get_days() {
+        ..=0 => at.strftime("%H:%M").to_string(),
+        1 => at.strftime("Yesterday, %H:%M").to_string(),
+        _ if at.year() == now.year() => at.strftime("%-d %b, %H:%M").to_string(),
+        _ => at.strftime("%-d %b %Y, %H:%M").to_string(),
+    }
+}
+
 /// Date dividers: "Today", "Yesterday", or the full date.
 pub fn divider(ms: i64) -> String {
     let Some(at) = zoned(ms) else { return String::new() };

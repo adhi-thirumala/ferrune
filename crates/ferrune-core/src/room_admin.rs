@@ -107,11 +107,11 @@ pub(crate) fn room_command(ctx: &Arc<Ctx>, room: &Room, command: Command) -> Opt
     match command {
         Command::LoadUser(user) => {
             let user = parse_user(&ctx, &user)?;
-            tokio::spawn(async move { user_info(&ctx, &room, user).await });
+            ctx.tasks().spawn(async move { user_info(&ctx, &room, user).await });
         }
         Command::Moderate { user, action, reason } => {
             let user = parse_user(&ctx, &user)?;
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 let reason = reason.as_deref().filter(|r| !r.trim().is_empty());
                 // The member watch reports the outcome once the membership change syncs back.
                 let (result, failed) = match action {
@@ -125,7 +125,7 @@ pub(crate) fn room_command(ctx: &Arc<Ctx>, room: &Room, command: Command) -> Opt
             });
         }
         Command::EditRoom(edit) => {
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 let result = match edit {
                     RoomEdit::Name(name) => room.set_name(name.trim().to_owned()).await.map(drop),
                     RoomEdit::Topic(topic) => room.set_room_topic(topic.trim()).await.map(drop),
@@ -151,7 +151,7 @@ pub(crate) fn room_command(ctx: &Arc<Ctx>, room: &Room, command: Command) -> Opt
                     return None;
                 }
             };
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 let result = if pinned { room.pin_event(&event).await } else { room.unpin_event(&event).await };
                 if let Err(err) = result {
                     ctx.error(if pinned { "Couldn't pin the message" } else { "Couldn't unpin the message" }, err);
@@ -169,7 +169,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
     match command {
         Command::SetNotifyMode { room, mode } => {
             let room = joined(&ctx, &client, &room)?;
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 let settings = client.notification_settings().await;
                 let result = match mode {
                     NotifyMode::Default => settings.delete_user_defined_room_rules(room.room_id()).await,
@@ -193,7 +193,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
         }
         Command::SetLowPriority { room, low_priority } => {
             let room = joined(&ctx, &client, &room)?;
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 if let Err(err) = room.set_is_low_priority(low_priority, None).await {
                     ctx.error("Couldn't update low priority", err);
                 }
@@ -201,7 +201,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
         }
         Command::Invite { room, user } => {
             let (Some(room), Some(user)) = (joined(&ctx, &client, &room), parse_user(&ctx, &user)) else { return None };
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 match room.invite_user_by_id(&user).await {
                     Ok(()) => ctx.emit(Event::Notice(format!("Invited {user}"))),
                     Err(err) => ctx.error(&format!("Couldn't invite {user}"), err),
@@ -210,7 +210,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
         }
         Command::IgnoreUser { user, ignore } => {
             let user = parse_user(&ctx, &user)?;
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 let account = client.account();
                 let result = if ignore { account.ignore_user(&user).await } else { account.unignore_user(&user).await };
                 if let Err(err) = result {
@@ -250,7 +250,7 @@ pub(crate) fn watch_members(ctx: Arc<Ctx>, room: &Room) -> EventHandlerDropGuard
     };
     let guard = room.client().event_handler_drop_guard(handler);
     let room = room.clone();
-    tokio::spawn(async move { members(&ctx, &room).await });
+    ctx.tasks().spawn(async move { members(&ctx, &room).await });
     guard
 }
 

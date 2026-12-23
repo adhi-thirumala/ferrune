@@ -15,6 +15,7 @@ pub mod scenes;
 mod security;
 pub mod settings;
 pub mod spaces;
+pub mod switcher;
 pub mod threads;
 mod time;
 mod widgets;
@@ -74,6 +75,9 @@ fn shell(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) -> El {
     if let Some(panel) = room_info::panel(s, session, t) {
         shell = shell.child(panel);
     }
+    if let Some(room) = &session.room {
+        message::receipts_layer(s, t, room, layer);
+    }
     if let Some(card) = call::return_card(s, session, t) {
         shell = shell.child(card);
     }
@@ -89,6 +93,9 @@ fn shell(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) -> El {
     }
     if session.account_menu {
         account_menu(s, t, session, layer);
+    }
+    if let Some(view) = &session.switcher {
+        switcher::view(s, t, view, layer);
     }
     if let Some(room) = session.room_menu.as_ref().and_then(|id| session.rooms.iter().find(|r| r.id == *id)) {
         rooms::room_menu(t, room, layer);
@@ -193,11 +200,11 @@ fn toasts(s: &State, t: &Theme) -> El {
     region.build(&kit)
 }
 
-/// Window-wide shortcuts, as in Element: ⌘/Ctrl+K searches rooms, Escape backs out of
-/// replies, edits and menus.
+/// Window-wide shortcuts, as in Element: ⌘/Ctrl+K opens the quick switcher, Escape backs out
+/// of replies, edits and menus.
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     if key.is_command('k') {
-        tx.focus("room-search", true);
+        switcher::toggle(s);
         return true;
     }
     match &key.key {

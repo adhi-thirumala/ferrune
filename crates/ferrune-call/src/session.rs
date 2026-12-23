@@ -138,7 +138,7 @@ impl MediaSession {
         options.encryption =
             keys.clone().map(|key_provider| E2eeOptions { encryption_type: EncryptionType::Gcm, key_provider });
         let (room, room_events) = Room::connect(url, token, options).await?;
-        let audio = PlatformAudio::new().inspect_err(|err| warn!("no call audio: {err}")).ok();
+        let audio = audio_call(PlatformAudio::new).await.inspect_err(|err| warn!("no call audio: {err}")).ok();
         let (events, receiver) = mpsc::unbounded_channel();
         for identity in room.remote_participants().into_keys() {
             events.send(MediaEvent::Joined(identity.0)).ok();
@@ -170,7 +170,7 @@ impl MediaSession {
             (None, true) => {
                 let audio = match &self.audio {
                     Some(audio) => audio,
-                    None => self.audio.insert(PlatformAudio::new()?),
+                    None => self.audio.insert(audio_call(PlatformAudio::new).await?),
                 };
                 let track = LocalAudioTrack::create_audio_track("microphone", audio.rtc_source());
                 let options =
@@ -255,14 +255,14 @@ impl MediaSession {
         tokio::task::spawn_blocking(move || devices::list(audio.as_ref())).await.unwrap_or_default()
     }
 
-    pub fn select_microphone(&self, id: &str) -> Result<(), CallError> {
-        let audio = self.audio.as_ref().ok_or(livekit::AudioError::PlatformInitFailed)?;
-        Ok(audio.switch_recording_device(&RecordingDeviceId::from_unchecked_guid(id))?)
+    pub async fn select_microphone(&self, id: String) -> Result<(), CallError> {
+        let audio = self.audio.clone().ok_or(livekit::AudioError::PlatformInitFailed)?;
+        audio_call(move || audio.switch_recording_device(&RecordingDeviceId::from_unchecked_guid(&id))).await
     }
 
-    pub fn select_speaker(&self, id: &str) -> Result<(), CallError> {
-        let audio = self.audio.as_ref().ok_or(livekit::AudioError::PlatformInitFailed)?;
-        Ok(audio.switch_playout_device(&PlayoutDeviceId::from_unchecked_guid(id))?)
+    pub async fn select_speaker(&self, id: String) -> Result<(), CallError> {
+        let audio = self.audio.clone().ok_or(livekit::AudioError::PlatformInitFailed)?;
+        audio_call(move || audio.switch_playout_device(&PlayoutDeviceId::from_unchecked_guid(&id))).await
     }
 
     /// Leaves the room and releases the devices.
@@ -273,6 +273,16 @@ impl MediaSession {
         if let Err(err) = self.room.close().await {
             warn!("couldn't leave the media room cleanly: {err}");
         }
+    }
+}
+
+/// Runs a platform audio call off the async threads: these open and switch audio devices.
+async fn audio_call<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, livekit::AudioError> + Send + 'static,
+) -> Result<T, CallError> {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(result) => Ok(result?),
+        Err(err) => std::panic::resume_unwind(err.into_panic()),
     }
 }
 

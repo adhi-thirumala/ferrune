@@ -6,11 +6,12 @@ use std::sync::Arc;
 use ferrune_core::{
     Command,
     vm::{
-        Block, Content, EventRow, Inline, InlineStyle, Media, MediaSize, ReplyPreview, RichText, SendState, Shield,
+        Block, Content, EventRow, Inline, InlineStyle, Media, MediaSize, ReadReceipt, ReplyPreview, RichText, SendState, Shield,
         TextKind, TimelineRow,
     },
 };
-use rune::{Color, Cursor, El, Link, Span, SurfaceFit, Tx, col, el, icon, rich, row, text};
+use rune::{Align, Color, Cursor, El, Link, ScrollSpec, Side, Span, SurfaceFit, Tx, col, el, icon, rich, row, text};
+use rune_kit::Dialog;
 
 use crate::{
     app::{ComposerMode, RoomView, State},
@@ -26,6 +27,8 @@ use crate::{
 /// Messages from one sender closer together than this share a header.
 const GROUP_MS: i64 = 5 * 60 * 1000;
 const GUTTER: f32 = 56.0;
+/// Send state, receipts and the shield, right of the message.
+const TRAILING: f32 = 64.0;
 pub const QUICK_REACTIONS: [&str; 5] = ["👍", "❤️", "😂", "😮", "🎉"];
 
 pub fn row_key(row: &TimelineRow) -> std::borrow::Cow<'_, str> {
@@ -136,32 +139,28 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
         body = body.child(reactions(t, view, event));
     }
 
-    let mut trailing = row().w(64.0).gap(4.0).justify_end().items_start().pt(2.0);
-    match event.send {
+    let mut trailing = row().w(TRAILING).gap(4.0).justify_end().items_start().pt(2.0);
+    match &event.send {
         SendState::Sending => trailing = trailing.child(text("Sending…").font(font::BODY_XS).color(t.text_secondary)),
-        SendState::Failed { recoverable } => {
+        SendState::Failed { recoverable, reason } => {
             let (item, view_id) = (event.item.clone(), view.id.clone());
             trailing = trailing.child(
                 row()
                     .key(format!("{}-retry", event.id))
                     .role("button")
                     .label("Failed to send. Retry")
+                    .help(format!("Failed to send: {reason}"))
                     .focusable(true)
                     .cursor(Cursor::Pointer)
                     .gap(4.0)
                     .center_y()
                     .child(icon(&icons::ERROR, 14.0).color(t.icon_critical))
-                    .child(text(if recoverable { "Retry" } else { "Failed" }).font(font::BODY_XS).color(t.text_critical))
+                    .child(text(if *recoverable { "Retry" } else { "Failed" }).font(font::BODY_XS).color(t.text_critical))
                     .on_press(move |s: &mut State| s.send_in(&view_id, Command::RetrySend(item.clone()))),
             );
         }
-        SendState::Remote | SendState::Sent => {
-            for (i, user) in event.receipts.iter().take(3).enumerate() {
-                trailing = trailing.child(
-                    el().key(format!("{}-receipt-{i}", event.id)).ml(if i == 0 { 0.0 } else { -6.0 }).child(avatar(s, t, user, user.trim_start_matches('@'), None, 14.0)),
-                );
-            }
-        }
+        SendState::Remote | SendState::Sent if !event.receipts.is_empty() => trailing = trailing.child(receipts(s, t, view, event)),
+        SendState::Remote | SendState::Sent => {}
     }
     match event.shield {
         Shield::None => {}
@@ -195,6 +194,142 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
         row_el = row_el.child(action_bar(s, t, view, item, event));
     }
     row_el
+}
+
+/// Receipts listed in the hover card before "and N more".
+const RECEIPTS_SHOWN: usize = 6;
+
+fn receipts_key(id: &str) -> String {
+    format!("{id}-receipts")
+}
+
+fn seen_by(n: usize) -> String {
+    if n == 1 { "Seen by 1 person".into() } else { format!("Seen by {n} people") }
+}
+
+/// The open room's view, whose profile cache its thread shares.
+fn room_view(s: &State) -> Option<&RoomView> {
+    s.session().and_then(|s| s.room.as_ref())
+}
+
+/// A receipt sender's name and avatar, from the profile cache or their user ID.
+fn profile<'a>(room: Option<&'a RoomView>, user: &'a str) -> (&'a str, Option<&'a ferrune_core::vm::MediaRef>) {
+    match room.and_then(|room| room.profiles.get(user)).and_then(Option::as_ref) {
+        Some(member) => (&member.name, member.avatar.as_ref()),
+        None => (user.trim_start_matches('@'), None),
+    }
+}
+
+/// Asks the engine for the names and avatars of receipt senders it hasn't looked up yet.
+fn request_profiles(s: &mut State, receipts: &[ReadReceipt]) {
+    let Some(room) = s.room_mut() else { return };
+    let missing: Box<[Arc<str>]> = receipts.iter().filter(|r| !room.profiles.contains_key(&r.user)).map(|r| r.user.clone()).collect();
+    if missing.is_empty() {
+        return;
+    }
+    room.profiles.extend(missing.iter().map(|user| (user.clone(), None)));
+    s.send(Command::Profiles(missing));
+}
+
+/// Up to three receipt avatars: hovering shows who has seen the message, pressing lists all.
+fn receipts(s: &State, t: &Theme, view: &RoomView, event: &EventRow) -> El {
+    let room = room_view(s);
+    let (id, view_id, hover_receipts, all) = (event.id.clone(), view.id.clone(), event.receipts.clone(), event.receipts.clone());
+    let mut group = row()
+        .key(receipts_key(&event.id))
+        .role("button")
+        .label(seen_by(event.receipts.len()))
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
+            if let Some(view) = s.view_mut(&view_id) {
+                if inside {
+                    view.receipts_hover = Some(id.clone());
+                } else if view.receipts_hover.as_deref() == Some(&*id) {
+                    view.receipts_hover = None;
+                }
+            }
+            if inside {
+                request_profiles(s, &hover_receipts);
+            }
+        })
+        .on_press(move |s: &mut State| {
+            request_profiles(s, &all);
+            if let Some(room) = s.room_mut() {
+                room.receipts_hover = None;
+                if let Some(thread) = room.right.thread.as_deref_mut() {
+                    thread.receipts_hover = None;
+                }
+                room.receipts_dialog = Some(all.clone());
+            }
+        });
+    for (i, receipt) in event.receipts.iter().take(3).enumerate() {
+        let (name, media) = profile(room, &receipt.user);
+        group = group.child(el().ml(if i == 0 { 0.0 } else { -6.0 }).child(avatar(s, t, &receipt.user, name, media, 14.0)));
+    }
+    group
+}
+
+/// One person in the receipts card or dialog: avatar, name and when they read it.
+fn receipt_row(s: &State, t: &Theme, room: Option<&RoomView>, receipt: &ReadReceipt, size: f32) -> El {
+    let (name, media) = profile(room, &receipt.user);
+    let mut who = col().grow(1.0).shrink().child(text(name).font(font::BODY_MD_MEDIUM).color(t.text_primary).truncate());
+    if size > 24.0 {
+        who = who.child(text(receipt.user.as_ref()).font(font::BODY_SM).color(t.text_secondary).truncate());
+    }
+    let mut line = row().gap(8.0).center_y().child(avatar(s, t, &receipt.user, name, media, size)).child(who);
+    if let Some(ts) = receipt.ts {
+        line = line.child(text(time::seen(ts)).font(font::BODY_XS).color(t.text_secondary));
+    }
+    line
+}
+
+/// The hovered message's "Seen by" card and the full receipts dialog.
+pub fn receipts_layer(s: &State, t: &Theme, room: &RoomView, layer: &mut Vec<El>) {
+    for view in std::iter::once(room).chain(room.right.thread.as_deref()) {
+        let Some(id) = &view.receipts_hover else { continue };
+        let Some(event) = view.items.iter().find_map(|row| crate::app::event(row).filter(|e| e.id == *id)) else { continue };
+        let n = event.receipts.len();
+        let mut card = col()
+            .key("receipts-card")
+            .role("tooltip")
+            .anchored(receipts_key(id), Side::Bottom, Align::End, 6.0)
+            .w(260.0)
+            .padding(12.0)
+            .gap(8.0)
+            .radius(12.0)
+            .fill(t.bg_canvas_level1)
+            .border(1.0, t.separator)
+            .shadow(4.0, 24.0, Color::BLACK.alpha(if t.dark { 0.5 } else { 0.15 }))
+            .child(text(seen_by(n)).font(font::BODY_SM_SEMI).color(t.text_secondary))
+            .children(event.receipts.iter().take(RECEIPTS_SHOWN).map(|r| receipt_row(s, t, Some(room), r, 20.0)));
+        if n > RECEIPTS_SHOWN {
+            card = card.child(text(format!("and {} more · click to see all", n - RECEIPTS_SHOWN)).font(font::BODY_XS).color(t.text_secondary));
+        }
+        layer.push(card);
+    }
+    if let Some(receipts) = &room.receipts_dialog {
+        let list = col()
+            .key("receipts-list")
+            .role("list")
+            .gap(12.0)
+            .max_h(420.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .children(receipts.iter().map(|r| receipt_row(s, t, Some(room), r, 32.0).role("listitem")));
+        Dialog::new("receipts", seen_by(receipts.len()))
+            .child(list)
+            .open(true)
+            .body_padded(true)
+            .width(420.0)
+            .fit()
+            .on_close(|s: &mut State| {
+                if let Some(room) = s.room_mut() {
+                    room.receipts_dialog = None;
+                }
+            })
+            .build(&t.kit(), layer);
+    }
 }
 
 fn reply_quote(s: &State, t: &Theme, reply: &ReplyPreview) -> El {
@@ -249,7 +384,8 @@ fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, ev
     let mut bar = row()
         .key(format!("{}-actions", event.id))
         .role("toolbar")
-        .pin(None, Some(-14.0), Some(16.0), None)
+        // Clear of the trailing column, so its tooltips stay reachable while the bar shows.
+        .pin(None, Some(-14.0), Some(16.0 + TRAILING + 8.0), None)
         .h(32.0)
         .px(4.0)
         .gap(2.0)

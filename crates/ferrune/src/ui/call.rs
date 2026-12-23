@@ -20,7 +20,7 @@ use ferrune_core::{
     vm::{RoomDetails, RoomSummary},
 };
 use rune::{
-    Color, Cursor, El, Icon, NativeSurface, SurfaceFit, Waker, col, el, icon,
+    Color, Cursor, El, Icon, NativeSurface, SurfaceFit, Tx, Waker, col, el, icon,
     native_surface::{ByteFrame, ColorInfo, Format, Matrix, PlaneRecycler},
     row, text,
 };
@@ -198,10 +198,10 @@ fn room<'a>(session: &'a Session, id: &str) -> Option<&'a RoomSummary> {
     session.rooms.iter().find(|room| *room.id == *id).map(|room| &**room)
 }
 
-fn join(s: &mut State, room: Arc<str>, camera: bool) {
+fn join(s: &mut State, room: Arc<str>, camera: bool, tx: &mut Tx) {
     s.send(Command::JoinCall { room: room.clone(), camera });
     s.calls.expanded = true;
-    s.open_room(room);
+    s.open_room(room, tx);
 }
 
 /// The call view, when it takes the open room's place.
@@ -405,8 +405,8 @@ pub fn header_buttons(s: &State, t: &Theme, details: &RoomDetails) -> Option<El>
     Some(
         row()
             .gap(4.0)
-            .child(icon_button(t, "room-voice-call", &icons::VOICE_CALL_SOLID, "Voice call", 36.0).on_press(move |s: &mut State| join(s, voice.clone(), false)))
-            .child(icon_button(t, "room-video-call", &icons::VIDEO_CALL_SOLID, "Video call", 36.0).on_press(move |s: &mut State| join(s, video.clone(), true))),
+            .child(icon_button(t, "room-voice-call", &icons::VOICE_CALL_SOLID, "Voice call", 36.0).on_press(move |s: &mut State, tx: &mut Tx| join(s, voice.clone(), false, tx)))
+            .child(icon_button(t, "room-video-call", &icons::VIDEO_CALL_SOLID, "Video call", 36.0).on_press(move |s: &mut State, tx: &mut Tx| join(s, video.clone(), true, tx))),
     )
 }
 
@@ -428,7 +428,7 @@ pub fn banner(s: &State, session: &Session, t: &Theme, details: &RoomDetails) ->
             .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
             .child(icon(&icons::VIDEO_CALL_SOLID, 20.0).color(t.icon_accent))
             .child(text("A call is in progress").font(font::BODY_MD_SEMI).color(t.text_primary).grow(1.0).shrink().truncate())
-            .child(button(t, "call-banner-join", "Join", Kind::Primary, false).on_press(move |s: &mut State| join(s, id.clone(), false))),
+            .child(button(t, "call-banner-join", "Join", Kind::Primary, false).on_press(move |s: &mut State, tx: &mut Tx| join(s, id.clone(), false, tx))),
     )
 }
 
@@ -466,9 +466,9 @@ pub fn return_card(s: &State, session: &Session, t: &Theme) -> Option<El> {
                     .child(text(name).font(font::BODY_MD_SEMI).color(t.text_primary).truncate()),
             )
             .child(icon_button(t, "call-return-mic", glyph, label, 32.0).on_press(move |s: &mut State| s.send(Command::CallMicrophone(!microphone))))
-            .child(icon_button(t, "call-return-show", &icons::ARROW_UP_RIGHT, "Return to call", 32.0).on_press(move |s: &mut State| {
+            .child(icon_button(t, "call-return-show", &icons::ARROW_UP_RIGHT, "Return to call", 32.0).on_press(move |s: &mut State, tx: &mut Tx| {
                 s.calls.expanded = true;
-                s.open_room(back.clone());
+                s.open_room(back.clone(), tx);
             }))
             .child(hang_up(t, "call-return-hangup", 32.0)),
     )
@@ -527,7 +527,7 @@ pub fn rings(s: &State, session: &Session, t: &Theme) -> Option<El> {
                             .child(
                                 button(t, &format!("call-ring-accept-{}", ring.notification), "Accept", Kind::Primary, false)
                                     .grow(1.0)
-                                    .on_press(move |s: &mut State| join(s, accept.room.clone(), accept.video)),
+                                    .on_press(move |s: &mut State, tx: &mut Tx| join(s, accept.room.clone(), accept.video, tx)),
                             ),
                     )
             })),

@@ -25,7 +25,7 @@ use crate::{
     html,
     vm::{
         self, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, NotifyMode, Reaction, ReplyPreview,
-        RichText, RoomSummary, SendState, Shield, TextKind, ThreadInfo, TimelineRow,
+        ReadReceipt, RichText, RoomSummary, SendState, Shield, TextKind, ThreadInfo, TimelineRow,
     },
 };
 
@@ -191,12 +191,12 @@ fn event_row(id: &str, event: &EventTimelineItem, own: &UserId) -> EventRow {
         reply,
         thread,
         reactions,
-        receipts: event.read_receipts().keys().take(8).map(|u| Arc::from(u.as_str())).collect(),
+        receipts: receipts(event),
         send: match event.send_state() {
             None => SendState::Remote,
             Some(EventSendState::NotSentYet { .. }) => SendState::Sending,
-            Some(EventSendState::SendingFailed { is_recoverable, .. }) => {
-                SendState::Failed { recoverable: *is_recoverable }
+            Some(EventSendState::SendingFailed { error, is_recoverable }) => {
+                SendState::Failed { recoverable: *is_recoverable, reason: error.to_string().into() }
             }
             Some(EventSendState::Sent { .. }) => SendState::Sent,
         },
@@ -205,6 +205,16 @@ fn event_row(id: &str, event: &EventTimelineItem, own: &UserId) -> EventRow {
         can_reply: event.can_be_replied_to(),
         content: converted,
     }
+}
+
+fn receipts(event: &EventTimelineItem) -> Arc<[ReadReceipt]> {
+    let mut receipts: Vec<ReadReceipt> = event
+        .read_receipts()
+        .iter()
+        .map(|(user, receipt)| ReadReceipt { user: Arc::from(user.as_str()), ts: receipt.ts.map(|ts| ts.0.into()) })
+        .collect();
+    receipts.sort_by_key(|r| std::cmp::Reverse(r.ts));
+    receipts.into()
 }
 
 fn shield(state: TimelineEventShieldState) -> Shield {

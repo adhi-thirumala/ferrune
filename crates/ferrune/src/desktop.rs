@@ -333,7 +333,7 @@ fn install_tray(app: AppHandle<State>, icon: TrayIcon) -> Option<Tray> {
 fn open_from_notification(app: &AppHandle<State>, click: &Click) {
     if let Some(room) = click.get("room") {
         let room = Arc::from(room);
-        app.update(move |s: &mut State, _| s.open_room(room));
+        app.update(move |s: &mut State, tx: &mut Tx| s.open_room(room, tx));
     }
     match click.activation_token() {
         Some(token) => app.activate(token),

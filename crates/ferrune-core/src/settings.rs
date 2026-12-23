@@ -138,13 +138,13 @@ impl Settings {
 
     pub fn handle(&self, request: SettingsRequest) {
         let (ctx, client, push) = (self.ctx.clone(), self.client.clone(), self.push.clone());
-        tokio::spawn(async move { run(&ctx, &client, &push, request).await });
+        ctx.tasks().spawn(async move { run(&ctx, &client, &push, request).await });
     }
 
     /// Resolves a `matrix:` or matrix.to link to a joined room and asks the UI to open it.
     pub fn open_link(&self, link: String) {
         let (ctx, client) = (self.ctx.clone(), self.client.clone());
-        tokio::spawn(async move {
+        ctx.tasks().spawn(async move {
             match resolve_link(&client, &link).await {
                 Ok(room) => ctx.emit(Event::Navigate(Arc::from(room.as_str()))),
                 Err(err) => ctx.error("Couldn't open the link", err),
@@ -338,7 +338,7 @@ async fn account_page_url(client: &Client, page: &AccountPage) -> Result<String,
 }
 
 fn watch_ignored(ctx: Arc<Ctx>, client: Client) -> Task {
-    Task::spawn(async move {
+    ctx.tasks().task(async move {
         let mut ignored = client.subscribe_to_ignore_user_list_changes();
         let mut users = ignored.next_now();
         loop {
@@ -354,7 +354,7 @@ fn watch_ignored(ctx: Arc<Ctx>, client: Client) -> Task {
 
 /// Re-lists the sessions when one of ours appears, changes name or gets verified.
 fn watch_devices(ctx: Arc<Ctx>, client: Client) -> Task {
-    Task::spawn(async move {
+    ctx.tasks().task(async move {
         let Ok(stream) = client.encryption().devices_stream().await else { return };
         let mut stream = std::pin::pin!(stream);
         while let Some(updates) = stream.next().await {

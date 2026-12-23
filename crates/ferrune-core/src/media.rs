@@ -15,7 +15,7 @@ use crate::{
 };
 
 pub(crate) fn save(ctx: Arc<Ctx>, client: Client, media: MediaRef, path: PathBuf) {
-    tokio::spawn(async move {
+    ctx.tasks().spawn(async move {
         let request = MediaRequestParameters { source: (*media.source).clone(), format: MediaFormat::File };
         let result = match client.media().get_media_content(&request, true).await {
             Ok(bytes) => tokio::fs::write(&path, bytes).await.map_err(|err| err.to_string()),
@@ -29,7 +29,7 @@ pub(crate) fn save(ctx: Arc<Ctx>, client: Client, media: MediaRef, path: PathBuf
 }
 
 pub(crate) fn fetch(ctx: Arc<Ctx>, client: Client, media: MediaRef, size: MediaSize) {
-    tokio::spawn(async move {
+    ctx.tasks().spawn(async move {
         // Encrypted files have no server-side thumbnails; their own thumbnails are separate
         // sources, so asking for one means downloading the whole (small) file.
         let format = match (size, &*media.source) {

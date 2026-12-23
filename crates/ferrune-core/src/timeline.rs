@@ -111,7 +111,7 @@ impl OpenRoom {
                     return;
                 }
                 let flag = self.paginating.clone();
-                tokio::spawn(async move {
+                ctx.tasks().spawn(async move {
                     if let Err(err) = timeline.paginate_backwards(PAGE).await {
                         ctx.error("Couldn't load older messages", err);
                     }
@@ -119,10 +119,13 @@ impl OpenRoom {
                 });
             }
             Command::SearchMembers(query) => {
-                tokio::spawn(members::search(ctx, self.room.clone(), self.id.clone(), query));
+                ctx.tasks().spawn(members::search(ctx, self.room.clone(), self.id.clone(), query));
+            }
+            Command::Profiles(users) => {
+                ctx.tasks().spawn(members::profiles(ctx, self.room.clone(), self.id.clone(), users));
             }
             Command::MarkRead => {
-                tokio::spawn(async move {
+                ctx.tasks().spawn(async move {
                     if let Err(err) = timeline.mark_as_read(ReceiptType::Read).await {
                         warn!("couldn't send read receipt: {err}");
                     }
@@ -172,7 +175,7 @@ impl OpenRoom {
         }
         self.typing = typing;
         let room = self.room.clone();
-        tokio::spawn(async move {
+        self.ctx.tasks().spawn(async move {
             if let Err(err) = room.typing_notice(typing).await {
                 warn!("couldn't send typing notice: {err}");
             }
@@ -205,7 +208,7 @@ async fn open_pinned(ctx: Arc<Ctx>, room: &Room, id: Arc<str>) -> Option<(Arc<Ti
 pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: Command) -> Option<Command> {
     match command {
         Command::Send { body, reply_to, mentions } => {
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 let mentions = Mentions::with_user_ids(mentions.iter().filter_map(|id| UserId::parse(&**id).ok()));
                 let content = RoomMessageEventContentWithoutRelation::text_markdown(body).add_mentions(mentions);
                 let result = match reply_to.as_deref().map(EventId::parse) {
@@ -218,7 +221,7 @@ pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: C
             });
         }
         Command::Edit { item, body } => {
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 let content = EditedContent::RoomMessage(RoomMessageEventContentWithoutRelation::text_markdown(body));
                 if let Err(err) = timeline.edit(&item.0, content).await {
                     ctx.error("Couldn't edit the message", err);
@@ -226,28 +229,28 @@ pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: C
             });
         }
         Command::React { item, key } => {
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 if let Err(err) = timeline.toggle_reaction(&item.0, &key).await {
                     ctx.error("Couldn't react", err);
                 }
             });
         }
         Command::Redact { item, reason } => {
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 if let Err(err) = timeline.redact(&item.0, reason.as_deref()).await {
                     ctx.error("Couldn't delete the message", err);
                 }
             });
         }
         Command::RetrySend(item) => {
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 if let Err(err) = timeline.retry_send(&item.0, SendTarget::Event).await {
                     ctx.error("Couldn't retry sending", err);
                 }
             });
         }
         Command::CancelSend(item) => {
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 if let Err(err) = timeline.abort_send(&item.0, SendTarget::Event).await {
                     ctx.error("Couldn't cancel sending", err);
                 }
@@ -255,21 +258,32 @@ pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: C
         }
         Command::SendFile(path) => {
             let mime = mime_guess::from_path(&path).first_or_octet_stream();
-            tokio::spawn(send_file(ctx, timeline, AttachmentSource::File(path), mime));
+            ctx.tasks().spawn(send_file(ctx, timeline, AttachmentSource::File(path), mime));
         }
         Command::SendData { bytes, name } => {
             let mime = mime_guess::from_path(&name).first_or_octet_stream();
-            tokio::spawn(send_file(ctx, timeline, AttachmentSource::Data { bytes, filename: name }, mime));
+            ctx.tasks().spawn(send_file(ctx, timeline, AttachmentSource::Data { bytes, filename: name }, mime));
         }
         command => return Some(command),
     }
     None
 }
 
-async fn send_file(ctx: Arc<Ctx>, timeline: Arc<Timeline>, source: AttachmentSource, mime: mime_guess::Mime) {
+async fn send_file(ctx: Arc<Ctx>, timeline: Arc<Timeline>, mut source: AttachmentSource, mime: mime_guess::Mime) {
     // The SDK only puts the size into the event when told, in the info variant matching the
     // MIME type; receivers show it next to the file and lay images out at their real aspect
     // ratio before downloading them, so images also carry their dimensions (read from the header).
+    // An image file is read up front: its bytes give the dimensions and are what gets uploaded.
+    let is_image = mime.type_() == mime_guess::mime::IMAGE;
+    if is_image && let AttachmentSource::File(path) = &source {
+        match tokio::fs::read(path).await {
+            Ok(bytes) => {
+                let filename = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                source = AttachmentSource::Data { bytes, filename };
+            }
+            Err(err) => return ctx.error("Couldn't send the file", err),
+        }
+    }
     let size = match &source {
         AttachmentSource::Data { bytes, .. } => Some(bytes.len() as u64),
         AttachmentSource::File(path) => tokio::fs::metadata(path).await.ok().map(|meta| meta.len()),
@@ -279,10 +293,7 @@ async fn send_file(ctx: Arc<Ctx>, timeline: Arc<Timeline>, source: AttachmentSou
         mime_guess::mime::IMAGE => {
             let dimensions = match &source {
                 AttachmentSource::Data { bytes, .. } => imagesize::blob_size(bytes).ok(),
-                AttachmentSource::File(path) => {
-                    let path = path.clone();
-                    tokio::task::spawn_blocking(move || imagesize::size(path).ok()).await.ok().flatten()
-                }
+                AttachmentSource::File(_) => None,
             };
             let (width, height) = dimensions
                 .map_or((None, None), |d| (UInt::new(d.width as u64), UInt::new(d.height as u64)));
@@ -310,7 +321,7 @@ pub(crate) async fn watch_items(
     let convert = move |item: Arc<TimelineItem>| Arc::new(timeline_row(&item, &own));
     let values = items.into_iter().map(&convert).collect();
     ctx.emit(event(id.clone(), vec![VectorDiff::Reset { values }]));
-    Task::spawn(async move {
+    ctx.tasks().task(async move {
         while let Some(diffs) = stream.next().await {
             let diffs: Vec<VectorDiff<Arc<TimelineRow>>> = diffs.into_iter().map(|d| d.map(&convert)).collect();
             ctx.emit(event(id.clone(), diffs));
@@ -326,7 +337,7 @@ async fn watch_pagination(ctx: Arc<Ctx>, room: Arc<str>, timeline: &Timeline) ->
         PaginationStatus::Paginating => Pagination::Loading,
     };
     ctx.emit(Event::Pagination { room: room.clone(), state: convert(initial) });
-    Some(Task::spawn(async move {
+    Some(ctx.tasks().task(async move {
         while let Some(status) = stream.next().await {
             ctx.emit(Event::Pagination { room: room.clone(), state: convert(status) });
         }
@@ -335,7 +346,7 @@ async fn watch_pagination(ctx: Arc<Ctx>, room: Arc<str>, timeline: &Timeline) ->
 
 fn watch_typing(ctx: Arc<Ctx>, id: Arc<str>, room: &Room) -> Task {
     let room = room.clone();
-    Task::spawn(async move {
+    ctx.tasks().task(async move {
         let (_guard, mut users) = room.subscribe_to_typing_notifications();
         while let Ok(users) = users.recv().await {
             let mut names = Vec::with_capacity(users.len());
@@ -353,7 +364,7 @@ fn watch_typing(ctx: Arc<Ctx>, id: Arc<str>, room: &Room) -> Task {
 
 /// Refreshes the header when the room's name, topic, avatar or power levels change.
 fn watch_details(ctx: Arc<Ctx>, room: Room) -> Task {
-    Task::spawn(async move {
+    ctx.tasks().task(async move {
         let mut info = room.subscribe_info();
         let mut last = None;
         while info.next().await.is_some() {

@@ -432,9 +432,9 @@ fn explore_view(s: &State, t: &Theme, explore: &Explore) -> Dialog {
             );
         let id = room.id.clone();
         line = if room.joined {
-            line.child(button(t, &format!("explore-view-{}", room.id), "View", Kind::Secondary, false).on_press(move |s: &mut State| {
+            line.child(button(t, &format!("explore-view-{}", room.id), "View", Kind::Secondary, false).on_press(move |s: &mut State, tx: &mut Tx| {
                 set(s, None);
-                s.open_room(id.clone());
+                s.open_room(id.clone(), tx);
             }))
         } else {
             let address = room.alias.as_deref().unwrap_or(&room.id).to_owned();

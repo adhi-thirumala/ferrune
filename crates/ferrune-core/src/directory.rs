@@ -68,7 +68,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
     let (ctx, client) = (ctx.clone(), client.clone());
     match command {
         Command::CreateRoom(room) => {
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 match create(&client, room).await {
                     Ok(id) => ctx.emit(Event::Navigate(Arc::from(id.as_str()))),
                     Err(err) => ctx.error("Couldn't create the room", err),
@@ -76,7 +76,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
             });
         }
         Command::StartDm(user) => {
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 let user = match UserId::parse(&*user) {
                     Ok(user) => user,
                     Err(err) => return ctx.error(&format!("{user} isn't a user ID"), err),
@@ -92,7 +92,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
             });
         }
         Command::SearchUsers(query) => {
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 let term = query.trim();
                 let found = client.search_users(term, LIMIT.into()).await;
                 let mut users: Vec<Member> = match found {
@@ -118,7 +118,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
             });
         }
         Command::SearchPublicRooms { query, server, since } => {
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 let server = match server.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(ServerName::parse) {
                     Some(Ok(server)) => Some(server),
                     Some(Err(err)) => return ctx.error("That isn't a server name", err),
@@ -158,7 +158,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
             });
         }
         Command::JoinByAddress { address, via } => {
-            tokio::spawn(async move {
+            ctx.tasks().spawn(async move {
                 let (target, mut servers) = match parse_address(address.trim()) {
                     Ok(parsed) => parsed,
                     Err(err) => return ctx.error("Couldn't join", err),

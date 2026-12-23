@@ -25,7 +25,9 @@ eyeball = "0.8"
 eyeball-im = "0.9.1"
 imbl = "7.0.2"
 futures-util = "0.3"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"] }
+rayon = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "fs"] }
+tokio-util = { version = "0.7.20", features = ["rt"] }
 tracing = "0.1"
 tracing-appender = "0.2"
 jiff = "1"
@@ -53,5 +55,5 @@ unused_qualifications = "warn"
 all = { level = "warn", priority = -1 }
 
 [profile.release]
-lto = "thin"
+lto = "fat"
 codegen-units = 1

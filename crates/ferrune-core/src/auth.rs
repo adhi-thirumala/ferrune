@@ -78,9 +78,8 @@ impl NewStore {
 impl Drop for NewStore {
     fn drop(&mut self) {
         if let Some((data, cache)) = self.dirs.take() {
-            tokio::task::spawn_blocking(move || {
-                std::fs::remove_dir_all(data).ok();
-                std::fs::remove_dir_all(cache).ok();
+            tokio::spawn(async move {
+                let _ = tokio::join!(tokio::fs::remove_dir_all(data), tokio::fs::remove_dir_all(cache));
             });
         }
     }
@@ -246,7 +245,7 @@ async fn persist(ctx: &Ctx, client: &Client, store: String, passphrase: &str) ->
 
 /// Keeps the saved tokens current across refreshes and reports revoked sessions.
 pub(crate) fn watch_session(ctx: Arc<Ctx>, client: Client) -> Task {
-    Task::spawn(async move {
+    ctx.tasks().task(async move {
         let mut changes = client.subscribe_to_session_changes();
         loop {
             // A burst of rejected requests can overflow the channel: skip what was lost and
@@ -295,7 +294,9 @@ pub(crate) async fn forget(ctx: &Ctx) {
         warn!("couldn't delete saved credentials: {err}");
     }
     let (data, cache) = ctx.paths.store(&index.store);
-    tokio::fs::remove_file(ctx.paths.index()).await.ok();
-    tokio::fs::remove_dir_all(data).await.ok();
-    tokio::fs::remove_dir_all(cache).await.ok();
+    let _ = tokio::join!(
+        tokio::fs::remove_file(ctx.paths.index()),
+        tokio::fs::remove_dir_all(data),
+        tokio::fs::remove_dir_all(cache),
+    );
 }

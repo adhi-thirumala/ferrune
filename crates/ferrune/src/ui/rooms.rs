@@ -315,7 +315,7 @@ fn room_row(s: &State, session: &Session, room: &Arc<RoomSummary>, t: &Theme) ->
         .hover_fill(if selected { t.bg_tertiary_selected } else { t.bg_tertiary_hovered })
         .child(avatar(s, t, &room.id, &room.name, room.avatar.as_ref(), 32.0))
         .child(col().grow(1.0).shrink().gap(2.0).child(top).child(bottom))
-        .on_press(move |s: &mut State| s.open_room(id.clone()));
+        .on_press(move |s: &mut State, tx: &mut Tx| s.open_room(id.clone(), tx));
     let id = room.id.clone();
     row_el.on_secondary_press(move |s: &mut State, _, _: &mut Tx| {
         if let Some(session) = s.session_mut() {

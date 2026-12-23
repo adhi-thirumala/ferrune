@@ -98,7 +98,7 @@ impl Spaces {
     pub async fn start(ctx: Arc<Ctx>, client: Client) -> Self {
         let service = Arc::new(SpaceService::new(client.clone()).await);
         let shared = Arc::new(Mutex::new(Shared::default()));
-        let watch = Task::spawn(watch(ctx.clone(), client, service.clone(), shared.clone()));
+        let watch = ctx.tasks().task(watch(ctx.clone(), client, service.clone(), shared.clone()));
         Self { ctx, service, shared, home: None, _watch: watch }
     }
 
@@ -113,7 +113,7 @@ impl Spaces {
         match space {
             Some(space) => {
                 let list = Arc::new(self.service.space_room_list(space).await);
-                let task = Task::spawn(watch_home(self.ctx.clone(), list.clone()));
+                let task = self.ctx.tasks().task(watch_home(self.ctx.clone(), list.clone()));
                 self.home = Some((list, task));
             }
             None => self.ctx.emit(Event::SpaceHome(None)),
@@ -123,7 +123,7 @@ impl Spaces {
     pub fn paginate(&self) {
         let Some((list, _)) = &self.home else { return };
         let (ctx, list) = (self.ctx.clone(), list.clone());
-        tokio::spawn(async move {
+        ctx.tasks().spawn(async move {
             if let Err(err) = list.paginate().await {
                 ctx.error("Couldn't load the space's rooms", err);
             }
