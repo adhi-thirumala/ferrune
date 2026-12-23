@@ -169,6 +169,7 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
     }
 
     let (id, hover_view) = (event.id.clone(), view.id.clone());
+    let (menu_view, menu_row) = (view.id.clone(), event.id.clone());
     let mut row_el = row()
         .key(event.id.as_ref())
         .role("article")
@@ -186,6 +187,9 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
                     view.hover = None;
                 }
             }
+        })
+        .on_secondary_press(move |s: &mut State, press: rune::PointerPress, _: &mut Tx| {
+            message_menu::context(s, &menu_view, &menu_row, press);
         })
         .child(gutter)
         .child(body)
@@ -463,9 +467,9 @@ fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, ev
     }
     let can_delete = event.own || details.is_some_and(|d| d.can_redact_others);
     if can_delete && !matches!(event.content, Content::Redacted) {
-        let (key, view_id) = (event.item.clone(), view.id.clone());
+        let (view_id, row_id) = (view.id.clone(), event.id.clone());
         bar = bar.child(action(t, &format!("{}-delete", event.id), &icons::DELETE, "Remove", move |s: &mut State, _: &mut Tx| {
-            s.send_in(&view_id, Command::Redact { item: key.clone(), reason: None });
+            message_menu::open_remove(s, &view_id, &row_id);
         }));
     }
     let copy = event.content.summary();

@@ -196,6 +196,8 @@ pub struct Model {
     pub calls_ended: usize,
     pub rings: Vec<ferrune_core::IncomingCall>,
     pub screen_sources: Option<Vec<ferrune_core::ScreenSource>>,
+    // Message actions
+    pub message_actions: Vec<ferrune_core::ActionUpdate>,
 }
 
 impl Model {
@@ -271,6 +273,7 @@ impl Model {
                 ferrune_core::SettingsUpdate::Done { op, result } => self.settings_done.push((op, result)),
                 _ => {}
             },
+            Event::MessageAction(update) => self.message_actions.push(update),
             #[allow(unreachable_patterns)]
             _ => {}
         }

@@ -71,3 +71,6 @@ pub static VIDEO_CALL_OFF_SOLID: Icon = Icon::svg("video-call-off-solid", includ
 pub static SHARE_SCREEN_SOLID: Icon = Icon::svg("share-screen-solid", include_str!("../../../assets/icons/share-screen-solid.svg"));
 pub static END_CALL: Icon = Icon::svg("end-call", include_str!("../../../assets/icons/end-call.svg"));
 pub static POLLS: Icon = Icon::svg("polls", include_str!("../../../assets/icons/polls.svg"));
+pub static OVERFLOW_HORIZONTAL: Icon = Icon::svg("overflow-horizontal", include_str!("../../../assets/icons/overflow-horizontal.svg"));
+pub static FORWARD: Icon = Icon::svg("forward", include_str!("../../../assets/icons/forward.svg"));
+pub static CODE: Icon = Icon::svg("code", include_str!("../../../assets/icons/code.svg"));

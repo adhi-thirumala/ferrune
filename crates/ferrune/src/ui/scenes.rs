@@ -266,6 +266,20 @@ pub const SCENES: &[Scene] = &[
         home(s);
         session(s).room_menu = Some("!design:example.org".into());
     }),
+    ("message-menu", |s| {
+        home(s);
+        crate::ui::message_menu::open_menu(s, "!design:example.org", "e5", None);
+    }),
+    ("message-forward", message_forward),
+    ("message-source", message_source),
+    ("message-report", |s| {
+        home(s);
+        crate::ui::message_menu::open_report(s, "!design:example.org", "e5");
+        if let Some(report) = session(s).features.message_menu.report.as_mut() {
+            report.reason = TextEdit::new("Spam or scam");
+            report.ignore = true;
+        }
+    }),
     ("create-room", |s| {
         home(s);
         session(s).room_dialog = Some(RoomDialog::Create(CreateForm {
@@ -423,6 +437,36 @@ fn call(s: &mut State, presenting: bool) {
 
 fn session(s: &mut State) -> &mut Session {
     s.session_mut().expect("scene has a session")
+}
+
+fn message_forward(s: &mut State) {
+    home(s);
+    crate::ui::message_menu::open_forward(s, "!design:example.org", "e5");
+    let rooms: Box<[_]> = session(s).rooms.iter().cloned().collect();
+    if let Some(forward) = session(s).features.message_menu.forward.as_mut() {
+        forward.rooms = rooms;
+        forward.loaded = true;
+        forward.status.insert("!bob:example.org".into(), crate::ui::message_menu::ForwardStatus::Sent);
+        forward.status.insert("!rust:example.org".into(), crate::ui::message_menu::ForwardStatus::Sending);
+        forward.status.insert(
+            "!ops:example.org".into(),
+            crate::ui::message_menu::ForwardStatus::Failed("The server rejected the message".into()),
+        );
+    }
+}
+
+fn message_source(s: &mut State) {
+    home(s);
+    crate::ui::message_menu::open_source(s, "!design:example.org", "e5");
+    let original = "{\n  \"type\": \"m.room.encrypted\",\n  \"event_id\": \"$e5\",\n  \"sender\": \"@bob:example.org\",\n  \"content\": {\n    \"algorithm\": \"m.megolm.v1.aes-sha2\",\n    \"ciphertext\": \"AwgAEnB...\"\n  }\n}";
+    let decrypted = "{\n  \"type\": \"m.room.message\",\n  \"event_id\": \"$e5\",\n  \"sender\": \"@bob:example.org\",\n  \"content\": {\n    \"msgtype\": \"m.text\",\n    \"body\": \"Shipped the new room list 🎉\"\n  }\n}";
+    if let Some(source) = session(s).features.message_menu.source.as_mut() {
+        source.loading = false;
+        source.room_id = Some("!design:example.org".into());
+        source.original = Some(original.into());
+        source.decrypted = Some(decrypted.into());
+        source.tab = crate::ui::message_menu::SourceTab::Decrypted;
+    }
 }
 
 fn right(s: &mut State, panel: Panel) {
