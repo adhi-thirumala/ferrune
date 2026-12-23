@@ -5,7 +5,6 @@ use ferrune_core::{
     UsernameCheck, Zeroizing,
 };
 use rune::{El, TextEdit, Tx, col, icon, row, text};
-use rune_kit::Checkbox;
 
 use super::{
     MIN_PASSWORD, change_server, credentials, go, heading, hint, input, label, link, login_mut, looks_like_email, password_hint,
@@ -15,7 +14,10 @@ use crate::{
     app::{Login, LoginStep, State},
     icons,
     theme::{Theme, font},
-    ui::widgets::{Kind, button, button_disabled},
+    ui::{
+        settings::toggle,
+        widgets::{Kind, button, button_disabled},
+    },
 };
 
 /// The "Create account" form and where the registration stands.
@@ -330,18 +332,11 @@ pub(super) fn stage(login: &Login, t: &Theme) -> El {
             .child(heading(t, "Review the terms"))
             .child(paragraph(t, format!("To create an account on {host}, read and accept its policies.")))
             .child(col().role("list").gap(8.0).children(policies.iter().enumerate().map(|(i, policy)| policy_link(t, i, policy))))
-            .child(
-                Checkbox::new(login.register.accepted)
-                    .label("I have read and accept these policies")
-                    .wrap()
-                    .on_toggle(|s: &mut State| {
-                        if let Some(login) = login_mut(s) {
-                            login.register.accepted = !login.register.accepted;
-                        }
-                    })
-                    .build(&t.kit())
-                    .key("register-accept"),
-            )
+            .child(toggle(t, "register-accept", "I have read and accept these policies", None, login.register.accepted, true, |s, on, _| {
+                if let Some(login) = login_mut(s) {
+                    login.register.accepted = on;
+                }
+            }))
             .child(next("Continue", login.register.accepted, proceed)),
         Stage::Email { address, sent } => column
             .child(heading(t, "Check your email"))

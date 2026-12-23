@@ -108,6 +108,7 @@ pub fn failed(s: &mut State, err: String) {
         LoginStep::Stage => LoginStep::Register,
         step => step,
     };
+    login.creating = login.step == LoginStep::Register;
 }
 
 /// Whether the login screen gave up on the browser page the engine wants to open.
@@ -498,4 +499,114 @@ fn looks_like_email(address: &str) -> bool {
 
 fn url_host(server: &str) -> String {
     url::Url::parse(server).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_else(|| server.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrune_core::{EmailNeed, RegisterFailure, RegisterField, ResetTicket, Stage, UsernameCheck};
+
+    use super::*;
+
+    /// The login screen with no engine: tests play its part.
+    fn screen() -> State {
+        let mut s = State::new(None, crate::desktop::Desktop::new(rune::prefs::Prefs::memory(), "logs".into()));
+        s.phase = Phase::Login(Box::new(Login::new(None)));
+        s
+    }
+
+    fn info(oauth: bool) -> Result<ServerInfo, String> {
+        Ok(ServerInfo { server: "https://example.org/".into(), password: true, oauth, sso: None })
+    }
+
+    fn login(s: &mut State) -> &mut Login {
+        login_mut(s).expect("the login screen")
+    }
+
+    fn cancelled(s: &mut State) {
+        apply(s, AuthUpdate::Cancelled, &mut Tx::default());
+    }
+
+    #[test]
+    fn answers_to_an_abandoned_step_are_ignored() {
+        let (mut s, tx) = (screen(), &mut Tx::default());
+        server_found(&mut s, info(false), tx);
+        reset::open(&mut s, tx);
+        cancelled(&mut s);
+        login(&mut s).busy = true;
+        back(&mut s, tx);
+        // The engine answered before it heard of going back, and again afterwards.
+        apply(&mut s, AuthUpdate::ResetEmail(Ok(ResetTicket::preview())), tx);
+        failed(&mut s, "too late".into());
+        server_found(&mut s, info(true), tx);
+        assert!(unwanted_page(&mut s));
+        let screen = login(&mut s);
+        assert!(screen.step == LoginStep::Credentials && screen.error.is_none() && screen.reset.ticket.is_none());
+        assert!(screen.info.as_ref().is_some_and(|info| !info.oauth));
+
+        cancelled(&mut s);
+        assert!(!unwanted_page(&mut s));
+        failed(&mut s, "wrong password".into());
+        assert_eq!(login(&mut s).error.as_deref(), Some("wrong password"));
+    }
+
+    #[test]
+    fn a_username_check_only_counts_for_the_name_shown() {
+        let (mut s, tx) = (screen(), &mut Tx::default());
+        login(&mut s).creating = true;
+        server_found(&mut s, info(false), tx);
+        cancelled(&mut s);
+        assert!(login(&mut s).step == LoginStep::Register);
+        apply(&mut s, AuthUpdate::Registration(Ok(EmailNeed::None)), tx);
+        login(&mut s).register.username.replace_text("alice2");
+        apply(&mut s, AuthUpdate::Username { username: "alice".into(), check: UsernameCheck::Taken }, tx);
+        assert_eq!(login(&mut s).register.check, None);
+        apply(&mut s, AuthUpdate::Username { username: "alice2".into(), check: UsernameCheck::Available }, tx);
+        assert_eq!(login(&mut s).register.check, Some(UsernameCheck::Available));
+    }
+
+    #[test]
+    fn a_refused_registration_returns_to_the_filled_in_form() {
+        let (mut s, tx) = (screen(), &mut Tx::default());
+        login(&mut s).creating = true;
+        server_found(&mut s, info(false), tx);
+        cancelled(&mut s);
+        login(&mut s).register.password.replace_text("correct horse");
+        apply(&mut s, AuthUpdate::Stage { stage: Stage::Token, error: None }, tx);
+        assert!(login(&mut s).step == LoginStep::Stage);
+        let failure = RegisterFailure { field: Some(RegisterField::Username), message: "Taken.".into() };
+        apply(&mut s, AuthUpdate::RegisterFailed(failure), tx);
+        let screen = login(&mut s);
+        assert!(screen.step == LoginStep::Register && screen.register.password.text == "correct horse");
+        assert_eq!(screen.register.failure.as_ref().map(|failure| failure.message.as_str()), Some("Taken."));
+    }
+
+    #[test]
+    fn a_password_reset_ends_at_signing_in_with_nothing_kept() {
+        let (mut s, tx) = (screen(), &mut Tx::default());
+        server_found(&mut s, info(false), tx);
+        reset::open(&mut s, tx);
+        cancelled(&mut s);
+        apply(&mut s, AuthUpdate::ResetEmail(Ok(ResetTicket::preview())), tx);
+        assert!(login(&mut s).step == LoginStep::ResetPassword);
+        login(&mut s).reset.password.replace_text("correct horse");
+        apply(&mut s, AuthUpdate::PasswordReset(Err("not yet".into())), tx);
+        let screen = login(&mut s);
+        assert!(screen.step == LoginStep::ResetPassword && screen.reset.password.text == "correct horse");
+        apply(&mut s, AuthUpdate::PasswordReset(Ok(())), tx);
+        let screen = login(&mut s);
+        assert!(screen.step == LoginStep::Credentials && screen.notice.is_some() && screen.error.is_none());
+        assert!(screen.reset.password.text.is_empty() && screen.reset.ticket.is_none());
+    }
+
+    #[test]
+    fn oauth_registration_that_fails_offers_to_sign_in() {
+        let (mut s, tx) = (screen(), &mut Tx::default());
+        login(&mut s).creating = true;
+        server_found(&mut s, info(true), tx);
+        cancelled(&mut s);
+        assert!(login(&mut s).step == LoginStep::Browser);
+        failed(&mut s, "This server doesn't let apps create accounts.".into());
+        let screen = login(&mut s);
+        assert!(screen.step == LoginStep::Credentials && !screen.creating && screen.error.is_some());
+    }
 }

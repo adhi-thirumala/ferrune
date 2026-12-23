@@ -1,8 +1,7 @@
 //! "Forgot password?": an emailed link proves who asks, then a new password is set.
 
-use ferrune_core::{AuthRequest, Command, ResetTicket};
+use ferrune_core::{AuthRequest, Command, ResetTicket, Zeroizing};
 use rune::{El, TextEdit, Tx, col};
-use rune_kit::Checkbox;
 
 use super::{
     MIN_PASSWORD, go, heading, input, label, link, login_mut, looks_like_email, paragraph, password_hint, take_password, url_host,
@@ -10,7 +9,10 @@ use super::{
 use crate::{
     app::{Login, LoginStep, State},
     theme::Theme,
-    ui::widgets::{Kind, button, button_disabled},
+    ui::{
+        settings::toggle,
+        widgets::{Kind, button, button_disabled},
+    },
 };
 
 pub struct Reset {
@@ -81,7 +83,7 @@ fn submit(s: &mut State, _: &mut Tx) {
     }
     let Some(ticket) = login.reset.ticket.clone() else { return };
     // Kept in the form until it worked: the link may not have been opened yet.
-    let password = ferrune_core::Zeroizing::new(login.reset.password.text.clone());
+    let password = Zeroizing::new(login.reset.password.text.clone());
     let sign_out_devices = login.reset.sign_out_devices;
     login.busy = true;
     login.error = None;
@@ -160,6 +162,24 @@ pub(super) fn password_step(login: &Login, t: &Theme) -> El {
         .gap(16.0)
         .child(heading(t, "Check your email"))
         .child(paragraph(t, explanation))
+        .child(label(t, "New password"))
+        .child(input(t, "reset-password", &reset.password, "New password", |login| &mut login.reset.password).on_submit(submit))
+        .child(input(t, "reset-confirm", &reset.confirm, "Confirm new password", |login| &mut login.reset.confirm).on_submit(submit))
+        .child(password_hint(t, "reset-password-hint", &reset.password, &reset.confirm))
+        .child(toggle(
+            t,
+            "reset-sign-out",
+            "Sign out of all devices",
+            Some("Encrypted messages are lost on devices that are signed out, unless their keys are backed up."),
+            reset.sign_out_devices,
+            true,
+            |s, on, _| {
+                if let Some(login) = login_mut(s) {
+                    login.reset.sign_out_devices = on;
+                }
+            },
+        ))
+        .child(submit_button.w_full())
         .child(super::prompt(
             t,
             "Nothing arrived?",
@@ -168,23 +188,5 @@ pub(super) fn password_step(login: &Login, t: &Theme) -> El {
                 request_email(s, ticket);
             }),
         ))
-        .child(label(t, "New password"))
-        .child(input(t, "reset-password", &reset.password, "New password", |login| &mut login.reset.password).on_submit(submit))
-        .child(input(t, "reset-confirm", &reset.confirm, "Confirm new password", |login| &mut login.reset.confirm).on_submit(submit))
-        .child(password_hint(t, "reset-password-hint", &reset.password, &reset.confirm))
-        .child(
-            Checkbox::new(reset.sign_out_devices)
-                .label("Sign out of all devices")
-                .description("Encrypted messages are lost on devices that are signed out, unless their keys are backed up.")
-                .wrap()
-                .on_toggle(|s: &mut State| {
-                    if let Some(login) = login_mut(s) {
-                        login.reset.sign_out_devices = !login.reset.sign_out_devices;
-                    }
-                })
-                .build(&t.kit())
-                .key("reset-sign-out"),
-        )
-        .child(submit_button.w_full())
         .child(button(t, "reset-back", "Use another email address", Kind::Secondary, true).w_full().on_press(super::back))
 }
