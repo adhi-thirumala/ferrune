@@ -11,12 +11,19 @@
 #[allow(dead_code)]
 mod support;
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::{TcpListener, TcpStream},
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use ferrune_core::{
     Command, CryptoRequest, IdentityReset, Zeroizing,
     vm::{DeviceTrust, QrCode, Recovery, ScanCamera, VerificationStage as Stage},
 };
+use serde_json::{Value, json};
 use support::{Device, User};
 
 fn crypto(device: &Device, request: CryptoRequest) {
@@ -227,7 +234,7 @@ fn identity_reset_with_password() {
     a.wait("password prompt", |m| matches!(m.reset, Some(IdentityReset::Password { error: None })).then_some(()));
     crypto(&a, CryptoRequest::CancelReset);
     a.wait("reset cancelled", |m| m.reset.is_none().then_some(()));
-    b.settle(std::time::Duration::from_secs(1));
+    b.settle(Duration::from_secs(1));
     assert_eq!(b.model.security.trust, DeviceTrust::Verified);
     assert_eq!(a.model.recovery_keys.len(), 1);
 
@@ -247,4 +254,129 @@ fn identity_reset_with_password() {
     // The new key, and only it, restores the new identity.
     b.send(Command::Recover(new_key));
     b.wait("trusted again", |m| (m.security.trust == DeviceTrust::Verified).then_some(()));
+}
+
+/// What the [`gateway`] asks for before it lets new cross-signing keys through.
+#[derive(Clone)]
+enum Gate {
+    Open,
+    /// This authentication stage, with these parameters.
+    Stage(&'static str, Value),
+    /// The user authenticated in the browser.
+    Approved,
+}
+
+/// The homeserver behind a proxy that replaces its password prompt for new cross-signing keys by
+/// a browser one: Tuwunel has no such accounts. Returns the proxy's address.
+fn gateway(user: &User, gate: Arc<Mutex<Gate>>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind the proxy");
+    let address = format!("http://localhost:{}", listener.local_addr().expect("proxy address").port());
+    let password = json!({
+        "type": "m.login.password",
+        "identifier": { "type": "m.id.user", "user": user.id },
+        "password": user.password,
+    });
+    std::thread::spawn(move || {
+        for client in listener.incoming().flatten() {
+            let (gate, password) = (gate.clone(), password.clone());
+            std::thread::spawn(move || proxy(client, &gate, password));
+        }
+    });
+    address
+}
+
+fn proxy(client: TcpStream, gate: &Mutex<Gate>, mut password: Value) -> Option<()> {
+    let mut reader = BufReader::new(client);
+    let (mut head, mut length) = (String::new(), 0);
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).ok().filter(|read| *read > 0)?;
+        let lower = line.to_lowercase();
+        if let Some(value) = lower.strip_prefix("content-length:") {
+            length = value.trim().parse().ok()?;
+        } else if line == "\r\n" {
+            break;
+        } else if !lower.starts_with("connection:") {
+            head.push_str(&line);
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).ok()?;
+    let mut client = reader.into_inner();
+    // One request per connection, so that the end of the stream ends each response.
+    let forward = |body: &[u8]| {
+        let mut server = TcpStream::connect("localhost:6167").ok()?;
+        write!(server, "{head}Connection: close\r\nContent-Length: {}\r\n\r\n", body.len()).ok()?;
+        server.write_all(body).ok()?;
+        Some(server)
+    };
+    let gate = gate.lock().unwrap().clone();
+    let uploads_keys = head.lines().next()?.contains("/keys/device_signing/upload");
+    let mut server = match gate {
+        Gate::Stage(stage, params) if uploads_keys => {
+            let info = json!({ "flows": [{ "stages": [stage] }], "params": { stage: params }, "session": "browser" }).to_string();
+            let head = "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nConnection: close";
+            return write!(client, "{head}\r\nContent-Length: {}\r\n\r\n{info}", info.len()).ok();
+        }
+        // Authenticate for real, with the password the client was never asked for.
+        Gate::Approved if uploads_keys => {
+            let mut keys: Value = serde_json::from_slice(&body).ok()?;
+            assert_eq!(keys["auth"]["session"], "browser", "the client names the session it approved");
+            keys.as_object_mut()?.remove("auth");
+            let mut response = String::new();
+            forward(keys.to_string().as_bytes())?.read_to_string(&mut response).ok()?;
+            let info: Value = serde_json::from_str(&response[response.find('{')?..=response.rfind('}')?]).ok()?;
+            password["session"] = info["session"].clone();
+            keys["auth"] = password;
+            forward(keys.to_string().as_bytes())?
+        }
+        _ => forward(&body)?,
+    };
+    std::io::copy(&mut server, &mut client).ok().map(drop)
+}
+
+#[test]
+#[ignore = "needs local homeserver"]
+fn identity_reset_approved_in_the_browser() {
+    let alice = User::register("alice");
+    let gate = Arc::new(Mutex::new(Gate::Open));
+    let mut a = Device::new("A");
+    a.send(Command::LoginPassword {
+        server: gateway(&alice, gate.clone()),
+        user: alice.id.clone(),
+        password: Zeroizing::new(alice.password.clone()),
+    });
+    a.wait("cross-signing bootstrapped", |m| (m.security.trust == DeviceTrust::Verified).then_some(()));
+    let mut b = Device::login("B", &alice);
+    let (a_code, _) = begin(&mut a, &mut b, Command::VerifyThisDevice);
+    scan(&mut b, &mut a, &a_code);
+    b.wait("trusted", |m| (m.security.trust == DeviceTrust::Verified).then_some(()));
+    let approve = |m: &support::Model| match &m.reset {
+        Some(IdentityReset::Approve { url }) => Some(url.clone()),
+        _ => None,
+    };
+
+    // A single sign-on account authenticates on the server's page for that. Giving up while the
+    // page is open changes nothing.
+    *gate.lock().unwrap() = Gate::Stage("m.login.sso", json!({}));
+    crypto(&a, CryptoRequest::ResetIdentity);
+    let url = a.wait("sign-on page", approve);
+    assert!(url.ends_with("/_matrix/client/v3/auth/m.login.sso/fallback/web?session=browser"), "{url}");
+    crypto(&a, CryptoRequest::CancelReset);
+    a.wait("reset cancelled", |m| m.reset.is_none().then_some(()));
+    b.settle(Duration::from_secs(1));
+    assert_eq!(b.model.security.trust, DeviceTrust::Verified);
+    assert!(a.model.recovery_keys.is_empty());
+
+    // An OAuth account approves it on the provider's page.
+    let page = "https://account.example.org/reset";
+    *gate.lock().unwrap() = Gate::Stage("m.oauth", json!({ "url": page }));
+    crypto(&a, CryptoRequest::ResetIdentity);
+    assert_eq!(&*a.wait("approval page", approve), page);
+    a.settle(Duration::from_secs(2));
+    assert!(matches!(a.model.reset, Some(IdentityReset::Approve { .. })), "waits for the approval");
+    *gate.lock().unwrap() = Gate::Approved;
+    a.wait("new recovery key", |m| m.recovery_keys.first().map(drop));
+    a.wait("reset finished", |m| m.reset.is_none().then_some(()));
+    b.wait("the other device lost its trust", |m| (m.security.trust == DeviceTrust::Unverified).then_some(()));
 }

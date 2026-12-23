@@ -160,10 +160,16 @@ async fn submit(
     answers: &mut mpsc::UnboundedReceiver<Answer>,
 ) -> Result<(), RecoveryError> {
     let mut reset = pin!(handle.reset(auth));
+    let mut cancelled = false;
     loop {
         tokio::select! {
             result = &mut reset => return result,
-            Some(Answer::Cancel) = answers.recv() => handle.cancel().await,
+            answer = answers.recv(), if !cancelled => {
+                cancelled = !matches!(answer, Some(Answer::Password(_)));
+                if cancelled {
+                    handle.cancel().await;
+                }
+            }
         }
     }
 }

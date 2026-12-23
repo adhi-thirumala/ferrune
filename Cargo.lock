@@ -1503,6 +1503,7 @@ dependencies = [
  "image",
  "livekit",
  "nokhwa",
+ "qrcode",
  "rayon",
  "rqrr",
  "thiserror 2.0.21",

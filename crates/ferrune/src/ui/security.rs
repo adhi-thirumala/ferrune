@@ -350,7 +350,7 @@ fn reset_view(t: &Theme, step: &ResetStep) -> El {
                 col()
                     .w_full()
                     .radius(12.0)
-                    .fill(t.bg_subtle_secondary)
+                    .fill(t.bg_canvas)
                     .child(point(&icons::CHECK, t.icon_success, "Your account details, contacts, preferences and list of chats will be kept."))
                     .child(point(&icons::INFO, t.icon_secondary, "You will lose any message history that is stored only on the server."))
                     .child(point(&icons::INFO, t.icon_secondary, "You will need to verify all your existing devices and contacts again.")),
@@ -417,7 +417,7 @@ fn submit_reset(s: &mut State, _: &mut Tx) {
 
 /// A headerless modal card; with `on_close`, Escape or a click outside closes it.
 fn frame(t: &Theme, key: &str, on_close: Option<fn(&mut State)>, content: El, layer: &mut Vec<El>) {
-    let dialog = rune_kit::Dialog::new(key, "").header(false).close_button(false).body_padded(true).width(480.0).fit().open(true).child(content);
+    let dialog = rune_kit::Dialog::new(key, "").header(false).close_button(false).body_padded(true).body_scrollable(true).width(480.0).fit().open(true).child(content);
     let dialog = match on_close {
         Some(close) => dialog.on_close(close),
         None => dialog,
@@ -498,7 +498,7 @@ pub fn verification(s: &State, t: &Theme, session: &Session, verification: &Veri
                 (ScanCamera::Live(_), Some(surface)) => {
                     view.role("img").label("Your camera").fill(rune::Color::BLACK).native_surface(surface, SurfaceFit::Fill)
                 }
-                (ScanCamera::Failed(problem), _) => view.fill(t.bg_subtle_secondary).center().child(
+                (ScanCamera::Failed(problem), _) => view.fill(t.bg_subtle_primary).center().child(
                     col()
                         .role("alert")
                         .padding(24.0)
@@ -508,7 +508,7 @@ pub fn verification(s: &State, t: &Theme, session: &Session, verification: &Veri
                         .child(text(problem.as_ref()).font(font::BODY_MD).color(t.text_primary).align(rune::Align::Center).wrap())
                         .child(text("You can choose a picture of the code instead.").font(font::BODY_MD).color(t.text_secondary).align(rune::Align::Center).wrap()),
                 ),
-                _ => view.fill(t.bg_subtle_secondary).center().child(text("Starting the camera…").role("status").font(font::BODY_MD).color(t.text_secondary)),
+                _ => view.fill(t.bg_subtle_primary).center().child(text("Starting the camera…").role("status").font(font::BODY_MD).color(t.text_secondary)),
             };
             let mut scanning = body
                 .child(titled(

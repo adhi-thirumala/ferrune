@@ -17,5 +17,8 @@ thiserror.workspace = true
 futures-util.workspace = true
 rayon.workspace = true
 
+[dev-dependencies]
+qrcode.workspace = true
+
 [lints]
 workspace = true
