@@ -271,7 +271,9 @@ fn room_row(s: &State, session: &Session, room: &Arc<RoomSummary>, t: &Theme) ->
         .center_y()
         .child(text(room.name.as_ref()).font(name_font).color(t.text_primary).grow(1.0).shrink().truncate())
         .child(text(timestamp).font(font::BODY_XS).color(if unread { t.text_accent } else { t.text_secondary }));
+    let draft = session.features.composer.drafts.get(&room.id).filter(|_| !selected && !room.is_invite);
     let preview: Cow<'_, str> = match (&room.latest, room.is_invite) {
+        _ if let Some(draft) = draft => Cow::Owned(format!("Draft: {draft}")),
         (_, true) => Cow::Borrowed("Invitation"),
         (Some(latest), _) => match &latest.sender {
             Some(sender) => Cow::Owned(format!("{sender}: {}", latest.text)),

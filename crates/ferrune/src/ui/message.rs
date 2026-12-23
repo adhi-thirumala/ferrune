@@ -14,12 +14,13 @@ use rune::{Align, Color, Cursor, El, Link, ScrollSpec, Side, Span, SurfaceFit, T
 use rune_kit::Dialog;
 
 use crate::{
-    app::{ComposerMode, RoomView, State},
+    app::{RoomView, State},
     icons,
     theme::{Theme, font},
     ui::{
+        composer,
         emoji_picker::{self, Target},
-        lightbox, location, message_menu, player, polls, threads, time, url_preview,
+        lightbox, location, message_menu, player, polls, threads, time, uploads, url_preview,
         widgets::avatar,
     },
 };
@@ -106,7 +107,7 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
     if let Some(reply) = &event.reply {
         body = body.child(reply_quote(s, t, reply));
     }
-    body = body.child(content(s, t, view, event)).children(url_preview::below(s, t, view, event));
+    body = body.child(content(s, t, view, event)).children(uploads::progress(t, view, event)).children(url_preview::below(s, t, view, event));
     if event.edited {
         body = body.child(text("(edited)").font(font::BODY_XS).color(t.text_secondary));
     }
@@ -141,7 +142,7 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
 
     let mut trailing = row().w(TRAILING).gap(4.0).justify_end().items_start().pt(2.0);
     match &event.send {
-        SendState::Sending => trailing = trailing.child(text("Sending…").font(font::BODY_XS).color(t.text_secondary)),
+        SendState::Sending | SendState::Uploading { .. } => trailing = trailing.child(text("Sending…").font(font::BODY_XS).color(t.text_secondary)),
         SendState::Failed { recoverable, reason } => {
             let (item, view_id) = (event.item.clone(), view.id.clone());
             trailing = trailing.child(
@@ -380,7 +381,6 @@ fn reactions(t: &Theme, view: &RoomView, event: &EventRow) -> El {
 fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow) -> El {
     // A thread view has no details of its own; the room's govern what may be done.
     let details = s.session().and_then(|s| s.room.as_ref()).and_then(|room| room.details.as_ref());
-    let composer = if view.is_thread { "thread-composer" } else { "composer" };
     let mut bar = row()
         .key(format!("{}-actions", event.id))
         .role("toolbar")
@@ -420,10 +420,7 @@ fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, ev
     if event.can_reply {
         let (reply, view_id) = (item.clone(), view.id.clone());
         bar = bar.child(action(t, &format!("{}-reply", event.id), &icons::REPLY, "Reply", move |s: &mut State, tx: &mut Tx| {
-            if let Some(view) = s.view_mut(&view_id) {
-                view.mode = ComposerMode::Reply(reply.clone());
-            }
-            tx.focus(composer, false);
+            composer::reply(s, &view_id, reply.clone(), tx);
         }));
     }
     if let (false, true, Some(root)) = (view.is_thread, event.can_reply, event.event_id.clone()) {
@@ -432,15 +429,9 @@ fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, ev
         }));
     }
     if event.editable {
-        let edit = item.clone();
-        let key = event.item.clone();
-        let (body, view_id) = (event.content.summary(), view.id.clone());
+        let (edit, view_id) = (item.clone(), view.id.clone());
         bar = bar.child(action(t, &format!("{}-edit", event.id), &icons::EDIT, "Edit", move |s: &mut State, tx: &mut Tx| {
-            if let Some(view) = s.view_mut(&view_id) {
-                view.mode = ComposerMode::Edit { item: key.clone(), row: edit.clone() };
-                view.composer.replace_text(body.to_string());
-            }
-            tx.focus(composer, false);
+            composer::edit(s, &view_id, edit.clone(), tx);
         }));
     }
     if let (Some(details), Some(event_id)) = (details.filter(|d| d.perms.pin), event.event_id.clone()) {
@@ -551,7 +542,7 @@ fn image(s: &State, t: &Theme, event: &EventRow, media: &Media, video: bool) -> 
     column
 }
 
-fn fit(w: u32, h: u32, max_w: f32, max_h: f32) -> (f32, f32) {
+pub(super) fn fit(w: u32, h: u32, max_w: f32, max_h: f32) -> (f32, f32) {
     let (w, h) = (w.max(1) as f32, h.max(1) as f32);
     let scale = (max_w / w).min(max_h / h).min(1.0);
     ((w * scale).max(48.0), (h * scale).max(48.0))
@@ -601,7 +592,7 @@ pub(super) fn file(t: &Theme, media: &Media) -> El {
     card
 }
 
-fn human_size(bytes: u64) -> String {
+pub(super) fn human_size(bytes: u64) -> String {
     const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
     if bytes < 1024 {
         return format!("{bytes} B");

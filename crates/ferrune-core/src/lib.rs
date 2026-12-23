@@ -10,6 +10,7 @@
 mod attachments;
 mod auth;
 mod call;
+mod compose;
 mod convert;
 mod crypto;
 mod devices;
@@ -25,6 +26,7 @@ mod members;
 mod message_actions;
 mod notifications;
 mod polls;
+mod room_actions;
 mod room_admin;
 mod room_settings;
 mod rooms;
@@ -41,17 +43,18 @@ mod voice;
 
 use std::{path::PathBuf, sync::Arc};
 
-pub use attachments::{AttachmentRequest, AttachmentUpdate};
+pub use attachments::{AttachmentRequest, AttachmentUpdate, StagedFile, Upload, UploadSource};
 pub use auth::{AuthRequest, AuthUpdate};
 pub use call::{
     CallDevice, CallDeviceList, CallDevices, CallParticipant, CallPhase, CallState, DeviceKind, IncomingCall,
     ScreenSource, ScreenSourceKind, VideoFeed, VideoFrame, VideoSink,
 };
+pub use compose::{BodyText, MessageBody, escape_html, markdown_to_html};
 pub use convert::one_line;
 pub use crypto::{CryptoRequest, CryptoUpdate};
 pub use devices::Device;
 pub use directory::{NewRoom, PublicRoom};
-pub use drafts::{DraftRequest, DraftUpdate};
+pub use drafts::{Draft, DraftMode, DraftRequest, DraftUpdate, RestoredDraft, RestoredMode};
 pub use eyeball_im::VectorDiff;
 pub use history::{HistoryRequest, HistoryUpdate};
 pub use knocks::{KnockRequest, KnockUpdate};
@@ -59,6 +62,7 @@ pub use location::{LocationRequest, LocationUpdate};
 pub use message_actions::{ActionRequest, ActionUpdate};
 pub use notifications::{Notify, PushChange, PushSettings};
 pub use polls::PollRequest;
+pub use room_actions::{AvatarSource, RoomAction};
 pub use room_admin::{Moderation, Role, RoomEdit, RoomMember, UserInfo};
 pub use room_settings::{RoomSettingsRequest, RoomSettingsUpdate};
 pub use search::{SearchRequest, SearchUpdate};
@@ -122,14 +126,14 @@ pub enum Command {
     SetMarkedUnread { room: Arc<str>, unread: bool },
 
     Paginate,
-    /// `body` is Markdown; `mentions` are the user IDs it mentions, sent as `m.mentions`.
-    Send { body: String, reply_to: Option<Arc<str>>, mentions: Box<[Arc<str>]> },
-    Edit { item: ItemKey, body: String },
+    /// `mentions` are the user IDs the body mentions, sent as `m.mentions`.
+    Send { body: MessageBody, reply_to: Option<Arc<str>>, mentions: Box<[Arc<str>]> },
+    /// Replaces a message's text, or a file's caption (removing it when `body` is empty).
+    Edit { item: ItemKey, body: MessageBody, mentions: Box<[Arc<str>]> },
     React { item: ItemKey, key: String },
     Redact { item: ItemKey, reason: Option<String> },
     RetrySend(ItemKey),
     CancelSend(ItemKey),
-    SendFile(PathBuf),
     MarkRead,
     Typing(bool),
 
@@ -152,8 +156,6 @@ pub enum Command {
     SearchMembers(String),
     /// Names and avatars of these users in the open room; answered with [`Event::Profiles`].
     Profiles(Box<[Arc<str>]>),
-    /// Upload in-memory file contents (a pasted image, say) to the open room.
-    SendData { bytes: Vec<u8>, name: String },
 
     // Settings, notifications and desktop integration
     /// A request from the settings dialog; answered with [`Event::Settings`].
@@ -236,6 +238,8 @@ pub enum Command {
     Voice(VoiceRequest),
     Draft(DraftRequest),
     MessageAction(ActionRequest),
+    /// What slash commands do to the open room.
+    RoomAction(RoomAction),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -341,10 +345,14 @@ pub enum Event {
     MessageAction(ActionUpdate),
 }
 
-/// Handle to the running engine. Dropping it shuts the runtime down.
+/// How long quitting waits for the session to end.
+const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Handle to the running engine. Dropping it ends the session, which writes unsaved drafts and
+/// hangs up a call, and shuts the runtime down.
 pub struct Engine {
-    commands: mpsc::UnboundedSender<Command>,
-    runtime: Option<tokio::runtime::Runtime>,
+    /// Commands and the runtime; `None` once the engine is dropping.
+    running: Option<(mpsc::UnboundedSender<Command>, tokio::runtime::Runtime, tokio::task::JoinHandle<()>)>,
 }
 
 impl Engine {
@@ -356,19 +364,26 @@ impl Engine {
             .enable_all()
             .build()?;
         let (commands, inbox) = mpsc::unbounded_channel();
-        runtime.spawn(engine::run(config, sink, inbox));
-        Ok(Self { commands, runtime: Some(runtime) })
+        let actor = runtime.spawn(engine::run(config, sink, inbox));
+        Ok(Self { running: Some((commands, runtime, actor)) })
     }
 
     /// Queues a command. Never blocks; commands sent after shutdown are dropped.
     pub fn send(&self, command: Command) {
-        self.commands.send(command).ok();
+        if let Some((commands, ..)) = &self.running {
+            commands.send(command).ok();
+        }
     }
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        if let Some(runtime) = self.runtime.take() {
+        if let Some((commands, runtime, actor)) = self.running.take() {
+            // The actor ends its session and finishes when no one can send it commands.
+            drop(commands);
+            if runtime.block_on(async { tokio::time::timeout(QUIT_WAIT, actor).await }).is_err() {
+                tracing::warn!("the session didn't end within {QUIT_WAIT:?}");
+            }
             runtime.shutdown_timeout(std::time::Duration::from_secs(2));
         }
     }

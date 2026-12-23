@@ -1,42 +1,488 @@
-//! The room's composer: message box, attachments and what it sends.
+//! The composer of the open room and of its open thread: the message box with its formatting
+//! toolbar, what it sends, and its drafts.
+//!
+//! Everything here takes the ID of the view it is for, a room's or a thread's (see
+//! [`State::view_mut`]). A thread's composer has the room's element keys prefixed `thread-`.
 
-use ferrune_core::{AttachmentUpdate, Command, DraftUpdate};
-use rune::{ClipboardContent, Color, Cursor, El, FileDialogOptions, Tx, col, el, icon, row, text, text_input};
+use std::{collections::HashMap, sync::Arc};
+
+use ferrune_core::{
+    AttachmentUpdate, Command, Draft, DraftMode, DraftRequest, DraftUpdate, MessageBody, RestoredDraft, RestoredMode, UploadSource,
+    vm::{Content, EventRow, TextKind, TimelineRow},
+};
+use rune::{Block, ClipboardContent, Color, Cursor, El, FileDialogOptions, Key, KeyEvent, Mods, RichStyle, TextEdit, Tx, col, el, icon, row, text, text_input};
 
 use crate::{
     app::{ComposerMode, RoomView, Session, State, event},
     icons,
     theme::{Theme, font},
-    ui::{autocomplete, emoji_picker, location, polls, stickers, voice, widgets::icon_button},
+    ui::{
+        autocomplete, commands, composer_dialogs, emoji_picker,
+        format::{self, Format},
+        location, polls, stickers, uploads, voice,
+        widgets::icon_button,
+    },
 };
 
+/// The composer's state beyond single views.
 #[derive(Default)]
-pub struct ComposerState {}
-
-pub fn attachments(_s: &mut State, update: AttachmentUpdate, _tx: &mut Tx) {
-    match update {}
+pub struct ComposerState {
+    /// What each room's unsent message says, for the room list.
+    pub drafts: HashMap<Arc<str>, Arc<str>>,
+    pub dialog: Option<ComposerDialog>,
+    /// Images previewed so far, which numbers the next.
+    pub previews: u64,
 }
 
-pub fn drafts(_s: &mut State, update: DraftUpdate, _tx: &mut Tx) {
-    match update {}
+pub enum ComposerDialog {
+    Upload(uploads::Uploads),
+    Link { view: Arc<str>, target: format::LinkTarget, text: TextEdit, url: TextEdit },
+    /// The message starts with a slash but isn't a command.
+    UnknownCommand { view: Arc<str>, name: String },
+    Help,
+    Topic(Option<Arc<str>>),
+    Upgrade { version: String },
 }
 
-pub fn view(s: &State, _: &Session, view: &RoomView, t: &Theme) -> El {
-    let encrypted = view.details.as_ref().is_some_and(|d| d.encrypted);
-    let placeholder = match (&view.mode, encrypted) {
-        (ComposerMode::Edit { .. }, _) => "Edit message",
-        (ComposerMode::Reply(_), true) => "Send an encrypted reply…",
-        (ComposerMode::Reply(_), false) => "Send a reply…",
-        (ComposerMode::Normal, true) => "Send an encrypted message…",
-        (ComposerMode::Normal, false) => "Send a message…",
+/// One view's composer, beside its text and mode.
+#[derive(Default)]
+pub struct ViewComposer {
+    /// The stored draft has arrived, so the composer's text is the truth from now on.
+    restored: bool,
+    /// What was being written when an edit began, to go back to after it.
+    set_aside: Option<(TextEdit, ComposerMode)>,
+}
+
+/// An element's key in the composer of a room or a thread.
+pub fn key(is_thread: bool, name: &str) -> String {
+    if is_thread { format!("thread-{name}") } else { name.to_owned() }
+}
+
+pub fn open_dialog(s: &mut State, dialog: ComposerDialog) {
+    if let Some(session) = s.session_mut() {
+        session.features.composer.dialog = Some(dialog);
+    }
+}
+
+pub fn attachments(s: &mut State, update: AttachmentUpdate, tx: &mut Tx) {
+    let AttachmentUpdate::Staged { view, files, limit } = update;
+    uploads::staged(s, view, files, limit);
+    tx.focus("upload-caption", false);
+}
+
+/// The feature's dialogs, above the window.
+pub fn layer(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) {
+    if let Some(dialog) = &session.features.composer.dialog {
+        composer_dialogs::build(s, session, t, dialog, layer);
+    }
+}
+
+// Drafts
+
+pub fn drafts(s: &mut State, update: DraftUpdate, _: &mut Tx) {
+    match update {
+        DraftUpdate::Stored(stored) => {
+            let Some(session) = s.session_mut() else { return };
+            for (room, source) in stored {
+                let says = preview(&format::restore(&source, None, false).text);
+                session.features.composer.drafts.entry(room).or_insert(says);
+            }
+            session.rooms_version += 1;
+        }
+        DraftUpdate::Restored { view, draft } => {
+            let rich = s.desktop.prefs.rich_text;
+            let Some(view) = s.view_mut(&view) else { return };
+            view.compose.restored = true;
+            if let Some(draft) = draft {
+                restore(view, draft, rich);
+            }
+        }
+    }
+}
+
+fn preview(text: &str) -> Arc<str> {
+    ferrune_core::one_line(text)
+}
+
+fn restore(view: &mut RoomView, draft: RestoredDraft, rich: bool) {
+    let stored = format::restore(&draft.text, draft.html.as_deref(), rich);
+    if !view.composer.text.is_empty() || !matches!(view.mode, ComposerMode::Normal) {
+        // The user was faster than the store: both texts are theirs, so neither is dropped.
+        if matches!(draft.mode, RestoredMode::New) && matches!(view.mode, ComposerMode::Normal) {
+            let (start, end) = (view.composer.anchor, view.composer.focus);
+            let before = format!("{} ", stored.text.trim_end());
+            view.composer.set_caret(0);
+            view.composer.insert(&before);
+            view.composer.set_selection(start + before.len(), end + before.len());
+        }
+        return;
+    }
+    replace(&mut view.composer, stored);
+    view.mode = match draft.mode {
+        RestoredMode::New => ComposerMode::Normal,
+        RestoredMode::Reply(row) => ComposerMode::Reply(row),
+        RestoredMode::Edit(row) => match event(&row) {
+            Some(event) => ComposerMode::Edit { item: event.item.clone(), row: row.clone() },
+            None => ComposerMode::Normal,
+        },
     };
-    let mut column = col().px(16.0).pb(16.0).pt(4.0).gap(4.0);
-    if let Some(banner) = mode_banner(t, &view.mode) {
+}
+
+/// Puts `with` in place of the editor, which keeps the focus.
+fn replace(edit: &mut TextEdit, mut with: TextEdit) {
+    with.focused = edit.focused;
+    *edit = with;
+}
+
+/// Hands what view `id`'s composer holds to the engine to keep.
+fn save_draft(s: &mut State, id: &str) {
+    let Some(view) = s.view_mut(id) else { return };
+    if !view.compose.restored {
+        return;
+    }
+    let mode = match &view.mode {
+        ComposerMode::Normal => DraftMode::New,
+        ComposerMode::Reply(row) => event(row).and_then(|e| e.event_id.clone()).map_or(DraftMode::New, DraftMode::Reply),
+        ComposerMode::Edit { row, .. } => match event(row).and_then(|e| e.event_id.clone()) {
+            Some(event) => DraftMode::Edit(event),
+            // Not sent yet, so there is nothing to name after a restart.
+            None => return,
+        },
+    };
+    let (view_id, is_thread) = (view.id.clone(), view.is_thread);
+    let says = (!view.composer.text.trim().is_empty()).then(|| preview(&view.composer.text));
+    let draft = (says.is_some() || mode != DraftMode::New).then(|| Draft {
+        text: format::markdown(&view.composer),
+        html: view.composer.is_rich().then(|| format::html(&view.composer)),
+        mode,
+    });
+    if !is_thread && let Some(session) = s.session_mut() {
+        let drafts = &mut session.features.composer.drafts;
+        match says {
+            Some(says) => drafts.insert(view_id.clone(), says),
+            None => drafts.remove(&view_id),
+        };
+    }
+    s.send_in(id, Command::Draft(DraftRequest::Save { view: view_id, draft }));
+}
+
+// Modes
+
+/// Makes a new view's composer the kind of editor the user prefers.
+pub fn prepare(view: &mut RoomView, rich: bool) {
+    view.composer = format::convert(std::mem::take(&mut view.composer), rich);
+}
+
+/// Starts a reply to the message in `row`.
+pub fn reply(s: &mut State, id: &str, row: Arc<TimelineRow>, tx: &mut Tx) {
+    let Some(view) = s.view_mut(id) else { return };
+    finish_edit(view);
+    view.mode = ComposerMode::Reply(row);
+    tx.focus(key(view.is_thread, "composer"), false);
+    save_draft(s, id);
+}
+
+/// The text to edit a message by, if its text or caption can be.
+fn editable_text(event: &EventRow, rich: bool) -> Option<TextEdit> {
+    if !event.editable {
+        return None;
+    }
+    let (body, emote) = match &event.content {
+        Content::Text { kind: TextKind::Emote, body, .. } => (Some(body), true),
+        Content::Text { body, .. } => (Some(body), false),
+        Content::Image(media) | Content::Video(media) | Content::Audio(media) | Content::File(media) => (media.caption.as_ref(), false),
+        _ => return None,
+    };
+    let mut edit = body.map_or_else(TextEdit::default, |body| format::edit(body, rich));
+    // What it would take to send the message again as it is.
+    let prefix = match () {
+        () if emote => "/me ",
+        () if edit.text.starts_with('/') => "/",
+        () => "",
+    };
+    if !prefix.is_empty() {
+        edit.set_caret(0);
+        edit.insert(prefix);
+    }
+    edit.set_caret(edit.text.len());
+    edit.clear_history();
+    Some(edit)
+}
+
+/// Starts editing the message in `row`. What was being written comes back afterwards.
+pub fn edit(s: &mut State, id: &str, row: Arc<TimelineRow>, tx: &mut Tx) {
+    let rich = s.desktop.prefs.rich_text;
+    let Some(event) = event(&row) else { return };
+    let Some(edit) = editable_text(event, rich) else { return };
+    let item = event.item.clone();
+    let Some(view) = s.view_mut(id) else { return };
+    let mode = std::mem::replace(&mut view.mode, ComposerMode::Edit { item, row });
+    let focused = view.composer.focused;
+    let written = std::mem::replace(&mut view.composer, edit);
+    view.composer.focused = focused;
+    if !matches!(mode, ComposerMode::Edit { .. }) {
+        view.compose.set_aside = Some((written, mode));
+    }
+    view.autocomplete = None;
+    tx.focus(key(view.is_thread, "composer"), false);
+    save_draft(s, id);
+}
+
+/// Goes back from an edit to what was being written before it.
+fn finish_edit(view: &mut RoomView) {
+    if !matches!(view.mode, ComposerMode::Edit { .. }) {
+        return;
+    }
+    let rich = view.composer.is_rich();
+    let (written, mode) = view.compose.set_aside.take().unwrap_or((TextEdit::default(), ComposerMode::Normal));
+    replace(&mut view.composer, format::convert(written, rich));
+    view.mode = mode;
+}
+
+/// Drops the reply or edit view `id` is in.
+pub fn cancel_mode(s: &mut State, id: &str) {
+    let Some(view) = s.view_mut(id) else { return };
+    match view.mode {
+        ComposerMode::Edit { .. } => finish_edit(view),
+        _ => view.mode = ComposerMode::Normal,
+    }
+    save_draft(s, id);
+}
+
+/// Escape outside a composer: backs out of the room's reply or edit, else the thread's.
+pub fn escape(s: &mut State) -> bool {
+    let Some(room) = s.session().and_then(|s| s.room.as_ref()) else { return false };
+    let views = [Some(room), room.right.thread.as_deref()];
+    let Some(id) = views.into_iter().flatten().find(|view| !matches!(view.mode, ComposerMode::Normal)).map(|view| view.id.clone()) else {
+        return false;
+    };
+    cancel_mode(s, &id);
+    true
+}
+
+/// Switches between Markdown and rich text, here and for every composer opened later.
+pub fn set_rich(s: &mut State, rich: bool, tx: &mut Tx) {
+    s.desktop.update(|prefs| prefs.rich_text = rich, tx);
+    let Some(room) = s.room_mut() else { return };
+    let mut ids = vec![room.id.clone()];
+    prepare(room, rich);
+    if let Some(thread) = room.right.thread.as_deref_mut() {
+        prepare(thread, rich);
+        ids.push(thread.id.clone());
+    }
+    for id in ids {
+        save_draft(s, &id);
+    }
+}
+
+// Typing
+
+/// Inserts `with` at the caret, as picking an emoji does.
+pub fn insert(s: &mut State, id: &str, with: &str, tx: &mut Tx) {
+    let Some(view) = s.view_mut(id) else { return };
+    view.composer.insert(with);
+    tx.focus(key(view.is_thread, "composer"), false);
+    changed(s, id);
+}
+
+/// Runs after every change of the text, by typing or otherwise.
+pub fn changed(s: &mut State, id: &str) {
+    autocomplete::refresh(s, id);
+    save_draft(s, id);
+    let Some(view) = s.view_mut(id) else { return };
+    let typing = !view.composer.text.trim().is_empty() && !matches!(view.mode, ComposerMode::Edit { .. });
+    // As in Element, others don't see typing in a thread: the notice would name the room.
+    if !view.is_thread && typing != view.typing_sent {
+        view.typing_sent = typing;
+        s.send(Command::Typing(typing));
+    }
+}
+
+/// Applies `format`, or opens the link dialog.
+pub fn apply_format(s: &mut State, id: &str, format: Format, tx: &mut Tx) {
+    let Some(view) = s.view_mut(id) else { return };
+    if format == Format::Link {
+        let target = format::link_target(&view.composer);
+        let dialog = ComposerDialog::Link {
+            view: view.id.clone(),
+            text: TextEdit::new(target.text.as_str()),
+            url: TextEdit::new(target.url.as_deref().unwrap_or_default()),
+            target,
+        };
+        let focus = if matches!(&dialog, ComposerDialog::Link { target, .. } if target.text.is_empty()) { "link-text" } else { "link-url" };
+        open_dialog(s, dialog);
+        tx.focus(focus, false);
+        return;
+    }
+    format::toggle(&mut view.composer, format);
+    tx.focus(key(view.is_thread, "composer"), false);
+    changed(s, id);
+}
+
+/// Composer keys that come before the text field's own.
+fn on_key(s: &mut State, id: &str, key: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(view) = s.view_mut(id) else { return false };
+    if !view.composer.focused || view.composer.is_composing() {
+        return false;
+    }
+    if autocomplete::on_key(s, id, key, tx) {
+        return true;
+    }
+    if let Key::Command(typed) = key.key
+        && !key.mods.alt
+    {
+        // Shifted digits and punctuation arrive as either character, by keyboard layout.
+        let typed = match typed {
+            '&' => '7',
+            '*' => '8',
+            '.' => '>',
+            typed => typed.to_ascii_lowercase(),
+        };
+        let format = Format::ALL.into_iter().find(|format| format.shortcut() == Some((typed, key.mods.shift)));
+        if let Some(format) = format {
+            apply_format(s, id, format, tx);
+            return true;
+        }
+    }
+    let Some(view) = s.view_mut(id) else { return false };
+    let Mods { shift, cmd, alt, ctrl, .. } = key.mods;
+    let plain = !(shift || cmd || alt || ctrl);
+    match key.key {
+        Key::Escape if !matches!(view.mode, ComposerMode::Normal) => {
+            cancel_mode(s, id);
+            true
+        }
+        Key::Up if plain && view.composer.text.is_empty() && matches!(view.mode, ComposerMode::Normal) => {
+            let last = view.items.iter().rev().find(|row| event(row).is_some_and(|e| e.own && editable_text(e, false).is_some())).cloned();
+            let found = last.is_some();
+            if let Some(row) = last {
+                edit(s, id, row, tx);
+            }
+            found
+        }
+        // Return always sends, and Shift+Return is how a list or quote goes on.
+        Key::Enter if view.composer.is_rich() && plain => {
+            send(s, id, tx);
+            true
+        }
+        Key::Enter if view.composer.is_rich() && shift && !(cmd || alt || ctrl) && view.composer.active_block() != Block::Paragraph => {
+            view.composer.key(&KeyEvent { key: Key::Enter, mods: Mods::default() }, None);
+            changed(s, id);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Pasted files are uploaded, and so is a pasted image that came without text (a screenshot,
+/// an image copied from a browser). Anything else is ordinary text.
+fn paste(s: &mut State, id: &str, content: &ClipboardContent) -> bool {
+    if !content.files().is_empty() {
+        uploads::stage(s, id, content.files().iter().cloned().map(UploadSource::File).collect());
+        return true;
+    }
+    match content.image() {
+        Some(image) if content.text().trim().is_empty() => {
+            uploads::stage(s, id, vec![UploadSource::Data { bytes: image.png().into(), name: "image.png".into() }]);
+            true
+        }
+        _ => false,
+    }
+}
+
+// Sending
+
+/// Sends what the composer holds, or runs it if it is a slash command.
+pub fn send(s: &mut State, id: &str, tx: &mut Tx) {
+    let Some(view) = s.view_mut(id) else { return };
+    let edit = &view.composer;
+    let is_text = !edit.is_rich() || edit.blocks().first() == Some(&Block::Paragraph);
+    let (name, rest) = match commands::parse(&edit.text) {
+        commands::Input::Command { name, args } if is_text => (name.to_lowercase(), format::without_start(edit, args)),
+        commands::Input::Escaped if is_text => {
+            let (body, mentions) = format::compose(&format::without_start(edit, 1));
+            return deliver(s, id, body, mentions, tx);
+        }
+        _ => return send_as_message(s, id, tx),
+    };
+    let Some(command) = commands::find(&name) else {
+        let view = view.id.clone();
+        return open_dialog(s, ComposerDialog::UnknownCommand { view, name });
+    };
+    let (body, mentions) = format::compose(&rest);
+    match commands::run(s, command, &format::text_with_ids(&rest), body, tx) {
+        Ok(commands::Outcome::Send(body)) => deliver(s, id, body, mentions, tx),
+        Ok(commands::Outcome::Done) => {
+            let Some(view) = s.view_mut(id) else { return };
+            view.composer.clear();
+            finish_edit(view);
+            changed(s, id);
+        }
+        Err(err) => s.toast(err, true),
+    }
+}
+
+/// Sends the text as it is, even if it looks like a command.
+pub fn send_as_message(s: &mut State, id: &str, tx: &mut Tx) {
+    let Some(view) = s.view_mut(id) else { return };
+    let (body, mentions) = format::compose(&view.composer);
+    deliver(s, id, body, mentions, tx);
+}
+
+fn deliver(s: &mut State, id: &str, body: MessageBody, mentions: Box<[Arc<str>]>, tx: &mut Tx) {
+    let Some(view) = s.view_mut(id) else { return };
+    // Only a file's caption can be edited away.
+    let clears_caption = matches!(&view.mode, ComposerMode::Edit { row, .. } if event(row).is_some_and(|e| !matches!(e.content, Content::Text { .. })));
+    if body.is_empty() && !clears_caption {
+        return;
+    }
+    let is_thread = view.is_thread;
+    let command = match &view.mode {
+        ComposerMode::Normal => Command::Send { body, reply_to: None, mentions },
+        ComposerMode::Reply(row) => Command::Send { body, reply_to: event(row).and_then(|e| e.event_id.clone()), mentions },
+        ComposerMode::Edit { item, .. } => Command::Edit { item: item.clone(), body, mentions },
+    };
+    if matches!(command, Command::Edit { .. }) {
+        finish_edit(view);
+    } else {
+        view.composer.clear();
+        view.mode = ComposerMode::Normal;
+        view.typing_sent = false;
+        tx.scroll_to_bottom(key(is_thread, "timeline"));
+    }
+    view.autocomplete = None;
+    s.send_in(id, command);
+    save_draft(s, id);
+}
+
+// View
+
+pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
+    let prefs = &s.desktop.prefs;
+    let id = view.id.clone();
+    let encrypted = session.room.as_ref().and_then(|room| room.details.as_ref()).is_some_and(|d| d.encrypted);
+    let placeholder = match (&view.mode, view.is_thread, encrypted) {
+        (ComposerMode::Edit { row, .. }, ..) if event(row).is_some_and(|e| !matches!(e.content, Content::Text { .. })) => "Edit caption",
+        (ComposerMode::Edit { .. }, ..) => "Edit message",
+        (_, true, true) => "Reply to encrypted thread…",
+        (_, true, false) => "Reply to thread…",
+        (ComposerMode::Reply(_), false, true) => "Send an encrypted reply…",
+        (ComposerMode::Reply(_), false, false) => "Send a reply…",
+        (ComposerMode::Normal, false, true) => "Send an encrypted message…",
+        (ComposerMode::Normal, false, false) => "Send a message…",
+    };
+    let padding = if view.is_thread { 12.0 } else { 16.0 };
+    let mut column = col().px(padding).pb(padding).pt(4.0).gap(4.0);
+    if let Some(banner) = mode_banner(t, view) {
         column = column.child(banner);
     }
-    let has_text = !view.composer.text.trim().is_empty();
+    if let Some(ac) = &view.autocomplete {
+        column = column.child(autocomplete::popup(s, t, view, ac));
+    }
+
+    let (on_edit, on_change, on_select, on_paste, on_submit) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
     let input = text_input(&view.composer, font::MESSAGE)
-        .key("composer")
+        .key(key(view.is_thread, "composer"))
         .label(placeholder)
         .placeholder(placeholder, t.text_secondary)
         .color(t.text_primary)
@@ -46,86 +492,165 @@ pub fn view(s: &State, _: &Session, view: &RoomView, t: &Theme) -> El {
         .max_h(240.0)
         .py(9.0)
         .pill_colors(t.bg_accent_subtle, Some(t.text_accent))
-        .on_edit_opt(|s: &mut State| s.room_mut().map(|v| &mut v.composer))
-        .on_input_change(on_composer_change)
-        .on_input_selection(autocomplete::refresh)
-        .on_input_paste(paste)
-        .on_submit(send);
-    let emoji = icon_button(t, "emoji-button", &icons::REACTION, "Emoji", 32.0)
-        .on_press(|s: &mut State, tx: &mut Tx| emoji_picker::open(s, emoji_picker::Target::Composer, tx));
-    let attach = icon_button(t, "attach", &icons::ATTACHMENT, "Attach files", 32.0).on_press(|_: &mut State, tx: &mut Tx| {
-        tx.open_files(FileDialogOptions::default(), |s: &mut State, answer, _: &mut Tx| {
-            if let Ok(Some(paths)) = answer {
-                for path in paths {
-                    s.send(Command::SendFile(path));
-                }
-            }
+        .rich_style(RichStyle {
+            code_fg: Some(t.text_primary),
+            code_bg: t.bg_subtle_secondary,
+            code_block_bg: t.bg_subtle_secondary,
+            link: t.text_link,
+            quote_bar: t.border_interactive_secondary,
+            marker: Some(t.text_secondary),
+        })
+        .spellcheck(prefs.spellcheck)
+        .spellcheck_skip(if prefs.spellcheck { format::code_ranges(&view.composer) } else { Vec::new() })
+        .on_edit_opt(move |s: &mut State| s.view_mut(&on_edit).map(|v| &mut v.composer))
+        .on_input_change(move |s: &mut State, _: &mut Tx| changed(s, &on_change))
+        .on_input_selection(move |s: &mut State, _: &mut Tx| autocomplete::refresh(s, &on_select))
+        .on_input_paste(move |s: &mut State, content: &ClipboardContent, _: &mut Tx| paste(s, &on_paste, content))
+        .on_submit(move |s: &mut State, tx: &mut Tx| send(s, &on_submit, tx));
+
+    let (target, thread) = (id.clone(), view.is_thread);
+    let emoji = icon_button(t, &key(thread, "emoji-button"), &icons::REACTION, "Emoji", 32.0).on_press(move |s: &mut State, tx: &mut Tx| {
+        emoji_picker::open(s, emoji_picker::Target::Composer { view: target.clone(), thread }, tx);
+    });
+    let target = id.clone();
+    let attach = icon_button(t, &key(thread, "attach"), &icons::ATTACHMENT, "Attach files", 32.0).on_press(move |_: &mut State, tx: &mut Tx| {
+        let target = target.clone();
+        tx.open_files(FileDialogOptions::default(), move |s: &mut State, answer, _: &mut Tx| match answer {
+            Ok(Some(paths)) => uploads::stage(s, &target, paths.into_iter().map(UploadSource::File).collect()),
+            Ok(None) => {}
+            Err(err) => s.toast(format!("Couldn't open the file chooser: {err}"), true),
         });
     });
-    let send_button = el()
-        .key("send")
+    let shown = prefs.format_bar;
+    let mut formatting = icon_button(t, &key(thread, "format-toggle"), &icons::TEXT_FORMATTING, if shown { "Hide formatting" } else { "Show formatting" }, 32.0)
+        .a11y_selected(shown)
+        .on_press(|s: &mut State, tx: &mut Tx| {
+            let shown = s.desktop.prefs.format_bar;
+            s.desktop.update(|prefs| prefs.format_bar = !shown, tx);
+        });
+    if shown {
+        formatting = formatting.fill(t.bg_tertiary_selected);
+    }
+    let extras = [polls::button(t, view), location::button(t, view), stickers::button(t, view), voice::button(t, view)];
+    let buttons = [formatting].into_iter().chain(extras.into_iter().flatten()).chain([emoji]);
+
+    let on_key_view = id.clone();
+    let mut frame = col()
+        .key(key(thread, "composer-box"))
+        .on_key_preview(move |s: &mut State, key: &KeyEvent, tx: &mut Tx| on_key(s, &on_key_view, key, tx))
+        .on_spellcheck(prefs.spellcheck, |s: &mut State, on, tx: &mut Tx| s.desktop.update(|prefs| prefs.spellcheck = on, tx))
+        .on_spellcheck_languages(|s: &mut State, languages, tx: &mut Tx| s.desktop.update(|prefs| prefs.spell_languages = languages, tx))
+        .min_h(44.0)
+        .radius(12.0)
+        .fill(t.bg_canvas)
+        .border(1.0, t.border_interactive_secondary);
+    if shown {
+        frame = frame.child(toolbar(t, view));
+    }
+    let send = send_button(t, view);
+    // A thread's panel is too narrow for the buttons to sit beside the text.
+    let frame = if thread {
+        frame
+            .child(row().px(12.0).child(input))
+            .child(row().px(6.0).pb(6.0).gap(2.0).center_y().child(attach).children(buttons).child(el().grow(1.0)).child(send))
+    } else {
+        frame.child(
+            row()
+                .px(8.0)
+                .gap(4.0)
+                .items_end()
+                .child(attach.mb(6.0))
+                .child(input)
+                .children(buttons.map(|b| b.mb(6.0)))
+                .child(send.mb(6.0)),
+        )
+    };
+    column.child(frame)
+}
+
+fn send_button(t: &Theme, view: &RoomView) -> El {
+    let editing = matches!(view.mode, ComposerMode::Edit { .. });
+    let ready = editing || !view.composer.text.trim().is_empty();
+    let label = match (editing, view.is_thread) {
+        (true, _) => "Save changes",
+        (false, true) => "Send reply",
+        (false, false) => "Send message",
+    };
+    let id = view.id.clone();
+    el().key(key(view.is_thread, "send"))
         .role("button")
-        .label("Send message")
-        .help("Send message")
-        .focusable(has_text)
-        .disabled(!has_text)
+        .label(label)
+        .help(label)
+        .focusable(ready)
+        .disabled(!ready)
         .size(32.0, 32.0)
         .radius(16.0)
         .center()
-        .fill(if has_text { t.bg_accent } else { Color::TRANSPARENT })
-        .cursor(if has_text { Cursor::Pointer } else { Cursor::Default })
-        .child(icon(if matches!(view.mode, ComposerMode::Edit { .. }) { &icons::CHECK } else { &icons::SEND_SOLID }, 18.0).color(if has_text { t.icon_on_solid } else { t.icon_tertiary }))
-        .on_press(send);
-    if let Some(ac) = &view.autocomplete {
-        column = column.child(autocomplete::popup(s, t, ac));
-    }
-    column.child(
-        row()
-            .key("composer-box")
-            .on_key_preview(autocomplete::on_key)
-            .px(8.0)
-            .gap(4.0)
-            .items_end()
-            .min_h(44.0)
-            .radius(12.0)
-            .fill(t.bg_canvas)
-            .border(1.0, t.border_interactive_secondary)
-            .child(attach.mb(6.0))
-            .child(input)
-            .children([polls::button(t, view), location::button(t, view), stickers::button(t, view), voice::button(t, view)].into_iter().flatten().map(|b| b.mb(6.0)))
-            .child(emoji.mb(6.0))
-            .child(send_button.mb(6.0)),
-    )
+        .fill(if ready { t.bg_accent } else { Color::TRANSPARENT })
+        .cursor(if ready { Cursor::Pointer } else { Cursor::Default })
+        .child(icon(if editing { &icons::CHECK } else { &icons::SEND_SOLID }, 18.0).color(if ready { t.icon_on_solid } else { t.icon_tertiary }))
+        .on_press(move |s: &mut State, tx: &mut Tx| send(s, &id, tx))
 }
 
-/// Pasted files upload as attachments, and so does a pasted image that came without text (a
-/// screenshot, an image copied from a browser). Anything else is ordinary text.
-fn paste(s: &mut State, content: &ClipboardContent, _: &mut Tx) -> bool {
-    if !content.files().is_empty() {
-        for path in content.files() {
-            s.send(Command::SendFile(path.clone()));
-        }
-        return true;
-    }
-    match content.image() {
-        Some(image) if content.text().trim().is_empty() => {
-            s.send(Command::SendData { bytes: image.png().to_vec(), name: "image.png".into() });
-            true
-        }
-        _ => false,
-    }
+/// The formatting buttons, and the switch between Markdown and rich text.
+fn toolbar(t: &Theme, view: &RoomView) -> El {
+    let rich = view.composer.is_rich();
+    let buttons = Format::ALL.into_iter().map(|format| {
+        let active = format::is_active(&view.composer, format);
+        let id = view.id.clone();
+        let button = icon_button(t, &key(view.is_thread, &format!("format-{format:?}")), format.icon(), format.label(), 26.0)
+            .help(format.help())
+            .a11y_selected(active)
+            .on_press(move |s: &mut State, tx: &mut Tx| apply_format(s, &id, format, tx));
+        if active { button.fill(t.bg_tertiary_selected) } else { button }
+    });
+    let composer = key(view.is_thread, "composer");
+    let switch = el()
+        .key(key(view.is_thread, "format-mode"))
+        .role("switch")
+        .checked(rich)
+        .label("Rich text editor")
+        .help(if rich { "Switch to Markdown" } else { "Switch to the rich text editor" })
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .h(24.0)
+        .px(6.0)
+        .radius(6.0)
+        .center()
+        .hover_fill(t.bg_tertiary_hovered)
+        .child(text(if rich { "Rich text" } else { "Markdown" }).font(font::BODY_XS).color(t.text_secondary))
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            set_rich(s, !rich, tx);
+            tx.focus(composer.clone(), false);
+        });
+    row()
+        .key(key(view.is_thread, "format-bar"))
+        .role("toolbar")
+        .label("Formatting")
+        .px(6.0)
+        .py(4.0)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
+        .children(buttons)
+        .child(el().grow(1.0))
+        .child(switch)
 }
 
-fn mode_banner(t: &Theme, mode: &ComposerMode) -> Option<El> {
-    let (glyph, title, target) = match mode {
+fn mode_banner(t: &Theme, view: &RoomView) -> Option<El> {
+    let (glyph, target) = match &view.mode {
         ComposerMode::Normal => return None,
-        ComposerMode::Reply(target) => (&icons::REPLY, "Replying to", target),
-        ComposerMode::Edit { row, .. } => (&icons::EDIT, "Editing", row),
+        ComposerMode::Reply(target) => (&icons::REPLY, target),
+        ComposerMode::Edit { row, .. } => (&icons::EDIT, row),
     };
     let event = event(target)?;
+    let title = match view.mode {
+        ComposerMode::Edit { .. } => "Editing".to_owned(),
+        _ => format!("Replying to {}", event.sender_name),
+    };
+    let id = view.id.clone();
     Some(
         row()
-            .key("composer-mode")
+            .key(key(view.is_thread, "composer-mode"))
             .gap(8.0)
             .px(12.0)
             .py(6.0)
@@ -133,46 +658,49 @@ fn mode_banner(t: &Theme, mode: &ComposerMode) -> Option<El> {
             .radius(8.0)
             .fill(t.bg_subtle_secondary)
             .child(icon(glyph, 16.0).color(t.icon_secondary))
-            .child(text(format!("{title} {}", event.sender_name)).font(font::BODY_SM_SEMI).color(t.text_primary))
+            .child(text(title).font(font::BODY_SM_SEMI).color(t.text_primary))
             .child(text(event.content.summary().to_string()).font(font::BODY_SM).color(t.text_secondary).grow(1.0).shrink().truncate())
-            .child(icon_button(t, "composer-mode-cancel", &icons::CLOSE, "Cancel", 24.0).on_press(cancel_mode)),
+            .child(icon_button(t, &key(view.is_thread, "composer-mode-cancel"), &icons::CLOSE, "Cancel", 24.0).on_press(move |s: &mut State| cancel_mode(s, &id))),
     )
 }
 
-pub fn cancel_mode(s: &mut State, _: &mut Tx) {
-    if let Some(view) = s.room_mut() {
-        if matches!(view.mode, ComposerMode::Edit { .. }) {
-            view.composer.replace_text("");
-        }
-        view.mode = ComposerMode::Normal;
+/// Lets files dropped on `column` be uploaded to `view`, with Element's "Drop file here to
+/// upload" cover while they are dragged over it.
+pub fn drop_target(column: El, t: &Theme, view: &RoomView) -> El {
+    let (dropped, hovered) = (view.id.clone(), view.id.clone());
+    let column = column
+        .on_drop_files(move |s: &mut State, paths: &[std::path::PathBuf], _: &mut Tx| {
+            if let Some(view) = s.view_mut(&dropped) {
+                view.drop_hover = false;
+            }
+            uploads::stage(s, &dropped, paths.iter().cloned().map(UploadSource::File).collect());
+        })
+        .on_drop_hover(move |s: &mut State, over: bool, _: &mut Tx| {
+            if let Some(view) = s.view_mut(&hovered) {
+                view.drop_hover = over;
+            }
+        });
+    if !view.drop_hover {
+        return column;
     }
-}
-
-fn on_composer_change(s: &mut State, tx: &mut Tx) {
-    autocomplete::refresh(s, tx);
-    let Some(view) = s.room_mut() else { return };
-    let typing = !view.composer.text.trim().is_empty() && !matches!(view.mode, ComposerMode::Edit { .. });
-    if typing != view.typing_sent {
-        view.typing_sent = typing;
-        s.send(Command::Typing(typing));
-    }
-}
-
-fn send(s: &mut State, tx: &mut Tx) {
-    let Some(view) = s.room_mut() else { return };
-    let (body, mentions) = autocomplete::compose(&view.composer);
-    let body = body.trim().to_owned();
-    if body.is_empty() {
-        return;
-    }
-    view.autocomplete = None;
-    let command = match std::mem::replace(&mut view.mode, ComposerMode::Normal) {
-        ComposerMode::Normal => Command::Send { body, reply_to: None, mentions },
-        ComposerMode::Reply(row) => Command::Send { body, reply_to: event(&row).and_then(|e| e.event_id.clone()), mentions },
-        ComposerMode::Edit { item, .. } => Command::Edit { item, body },
-    };
-    view.composer.replace_text("");
-    view.typing_sent = false;
-    s.send(command);
-    tx.scroll_to_bottom("timeline");
+    column.child(
+        col()
+            .key(key(view.is_thread, "drop-overlay"))
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .padding(16.0)
+            .child(
+                col()
+                    .grow(1.0)
+                    .w_full()
+                    .center()
+                    .gap(12.0)
+                    .radius(16.0)
+                    .fill(t.bg_canvas.alpha(0.92))
+                    .border(2.0, t.border_accent_subtle)
+                    .child(el().size(64.0, 64.0).radius(32.0).center().fill(t.bg_accent_subtle).child(icon(&icons::ATTACHMENT, 32.0).color(t.icon_accent)))
+                    .child(text("Drop file here to upload").font(font::HEADING_SM).color(t.text_primary)),
+            ),
+    )
 }

@@ -40,6 +40,7 @@ pub(crate) struct Ctx {
     pub paths: Arc<Paths>,
     internal: mpsc::UnboundedSender<Internal>,
     tasks: Tasks,
+    pub drafts: crate::drafts::Drafts,
 }
 
 impl Ctx {
@@ -51,6 +52,7 @@ impl Ctx {
             paths: self.paths.clone(),
             internal: self.internal.clone(),
             tasks: Tasks::default(),
+            drafts: Default::default(),
         })
     }
 
@@ -105,6 +107,11 @@ impl Tasks {
     /// that must finish, such as hanging up a call.
     pub fn spawn_to_end(&self, future: impl Future<Output = ()> + Send + 'static) {
         self.tracker.spawn(future);
+    }
+
+    /// Resolves once the session is ending: work run with [`Self::spawn_to_end`] should finish.
+    pub async fn ended(&self) {
+        self.cancel.cancelled().await;
     }
 
     /// Cancels the work and waits for it to wind down.
@@ -185,7 +192,7 @@ enum Phase {
 pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedReceiver<Command>) {
     let (internal, mut internal_rx) = mpsc::unbounded_channel();
     let paths = Arc::new(Paths { data: config.data_dir.clone(), cache: config.cache_dir.clone() });
-    let ctx = Arc::new(Ctx { sink, config: Arc::new(config), paths, internal, tasks: Tasks::default() });
+    let ctx = Arc::new(Ctx { sink, config: Arc::new(config), paths, internal, tasks: Tasks::default(), drafts: Default::default() });
     let mut phase = Phase::LoggedOut;
     loop {
         tokio::select! {
@@ -423,6 +430,8 @@ async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_s
     let crypto = Crypto::start(ctx.clone(), client.clone());
     let spaces = Spaces::start(ctx.clone(), client.clone()).await;
     let features = Features::start(ctx, &client);
+    client.send_queue().enable_upload_progress(true);
+    ctx.tasks().spawn(crate::drafts::announce(ctx.clone(), client.clone()));
     Ok(Session { ctx: ctx.clone(), client, sync, rooms, open: None, crypto, settings, spaces, calls, features, _watchers: watchers })
 }
 

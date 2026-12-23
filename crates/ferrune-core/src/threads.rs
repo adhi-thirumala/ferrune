@@ -83,6 +83,7 @@ impl OpenThread {
         };
         let event: TimelineEvent = |root, diffs| Event::ThreadTimeline { root, diffs };
         let items = watch_items(ctx.clone(), root.clone(), &timeline, room.own_user_id().to_owned(), event).await;
+        crate::drafts::restore(ctx.clone(), timeline.clone(), root.clone());
         let thread = Self { ctx, root, timeline, paginating: Arc::new(AtomicBool::new(false)), _items: items };
         thread.paginate();
         Some(thread)

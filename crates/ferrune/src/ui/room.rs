@@ -52,47 +52,7 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
     if !can_send {
         return column.child(read_only(t, view.details.as_ref()));
     }
-    column = column
-        .child(composer::view(s, session, view, t))
-        .on_drop_files(|s: &mut State, paths: &[std::path::PathBuf], _: &mut Tx| {
-            if let Some(view) = s.room_mut() {
-                view.drop_hover = false;
-            }
-            for path in paths {
-                s.send(Command::SendFile(path.clone()));
-            }
-        })
-        .on_drop_hover(|s: &mut State, over: bool, _: &mut Tx| {
-            if let Some(view) = s.room_mut() {
-                view.drop_hover = over;
-            }
-        });
-    if view.drop_hover {
-        column = column.child(drop_overlay(t));
-    }
-    column
-}
-
-/// Element's "Drop file here to upload" cover while files are dragged over the room.
-fn drop_overlay(t: &Theme) -> El {
-    col()
-        .key("drop-overlay")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .padding(16.0)
-        .child(
-            col()
-                .grow(1.0)
-                .w_full()
-                .center()
-                .gap(12.0)
-                .radius(16.0)
-                .fill(t.bg_canvas.alpha(0.92))
-                .border(2.0, t.border_accent_subtle)
-                .child(el().size(64.0, 64.0).radius(32.0).center().fill(t.bg_accent_subtle).child(icon(&icons::ATTACHMENT, 32.0).color(t.icon_accent)))
-                .child(text("Drop file here to upload").font(font::HEADING_SM).color(t.text_primary)),
-        )
+    composer::drop_target(column.child(composer::view(s, session, view, t)), t, view)
 }
 
 fn header(s: &State, t: &Theme, view: &RoomView, details: &RoomDetails) -> El {

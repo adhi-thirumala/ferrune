@@ -42,6 +42,8 @@ pub struct State {
     next_toast: u64,
     pub desktop: Desktop,
     pub calls: crate::ui::call::Calls,
+    /// The open context menu where the system has no native ones (Linux).
+    pub popup_menu: Option<rune::PopupMenuRequest>,
 }
 
 pub enum Phase {
@@ -142,6 +144,7 @@ pub struct RoomView {
     pub typing: Typing,
     pub composer: TextEdit,
     pub mode: ComposerMode,
+    pub compose: crate::ui::composer::ViewComposer,
     pub at_bottom: bool,
     /// The message row under the pointer, which shows its action bar.
     pub hover: Option<Arc<str>>,
@@ -175,6 +178,7 @@ impl RoomView {
             typing: Typing::default(),
             composer: TextEdit::default(),
             mode: ComposerMode::Normal,
+            compose: Default::default(),
             at_bottom: true,
             hover: None,
             menu: None,
@@ -213,6 +217,7 @@ impl State {
             next_toast: 0,
             desktop,
             calls: crate::ui::call::Calls::default(),
+            popup_menu: None,
         }
     }
 
@@ -259,13 +264,16 @@ impl State {
 
     /// Opens room `id` and puts the caret in its composer, so the user can start typing.
     pub fn open_room(&mut self, id: Arc<str>, tx: &mut Tx) {
+        let rich = self.desktop.prefs.rich_text;
         let Some(session) = self.session_mut() else { return };
         tx.focus("composer", false);
         if session.selected.as_deref() == Some(&*id) {
             return;
         }
         session.selected = Some(id.clone());
-        session.room = Some(RoomView::new(id.clone(), false));
+        let mut view = RoomView::new(id.clone(), false);
+        crate::ui::composer::prepare(&mut view, rich);
+        session.room = Some(view);
         self.send(Command::OpenRoom(id));
     }
 
@@ -452,6 +460,9 @@ impl State {
             }
             Event::Members { room, query, members } => {
                 if let Some(view) = self.room_mut().filter(|view| view.id == room) {
+                    if let Some(thread) = view.right.thread.as_deref_mut() {
+                        crate::ui::autocomplete::members(thread, &query, members.clone());
+                    }
                     crate::ui::autocomplete::members(view, &query, members);
                 }
             }
