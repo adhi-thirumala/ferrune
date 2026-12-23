@@ -20,7 +20,7 @@ use ferrune_core::{
     Command, NewRoom, SearchHit, SearchQuery, SearchRequest, SyncStatus, Zeroizing,
     vm::{DeviceTrust, Recovery},
 };
-use support::{Device, SearchResults, User};
+use support::{text_of, Device, SearchResults, User};
 
 fn create_room(device: &mut Device, name: &str, encrypted: bool, invite: &[&User]) -> Arc<str> {
     let seen = device.model.navigations.len();
@@ -203,6 +203,13 @@ fn pages_through_results_and_keeps_them_across_restarts() {
             if hits.len() == count {
                 assert!(hits.is_sorted_by_key(|hit| std::cmp::Reverse(hit.ts / 1000)), "newest first");
                 return;
+            }
+            if Instant::now() > deadline {
+                let mut have: Vec<String> = hits.iter().map(|h| format!("{} {}", &h.room_name, h.text.text.rsplit(' ').next().unwrap())).collect();
+                have.sort();
+                for name in ["Vault", "Lobby"] { for i in 1..=MESSAGES { let w = format!("{name} {i}"); if !have.contains(&w) { eprintln!("DIAG missing {w}"); } } }
+                for r in a.model.rooms.iter() { eprintln!("DIAG room {} {}", r.id, r.name); }
+                for e in a.model.events(&rooms[0]).chain(a.model.events(&rooms[1])) { eprintln!("DIAG ev {:?} {:?}", e.event_id, text_of(e)); }
             }
             assert!(Instant::now() < deadline, "only {} of {count} messages are ever found", hits.len());
             a.settle(Duration::from_millis(500));

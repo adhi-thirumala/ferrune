@@ -218,6 +218,7 @@ impl Crawler {
             None => true,
         };
         let skipped = timeline.limited && !continues;
+        debug!("DIAG sync {id} limited={} continues={continues} known={:?} prev={:?} events={:?}", timeline.limited, progress.newest, timeline.prev_batch, timeline.events.iter().map(|e| e.event_id()).collect::<Vec<_>>());
         if skipped {
             progress.gaps.push(Gap { from: timeline.prev_batch.clone(), until: progress.newest.clone() });
         }
@@ -291,6 +292,7 @@ impl Crawler {
         let newest = events.first().and_then(|event| event.event_id()).map(ToOwned::to_owned);
         let missing_keys = events.iter().any(|event| event.kind.is_utd())
             && self.client.encryption().backups().state() != BackupState::Enabled;
+        debug!("DIAG page {} from={:?} end={:?} until={:?} last={last} events={:?}", room.room_id(), gap.from, messages.end, gap.until, events.iter().map(|e| e.event_id()).collect::<Vec<_>>());
         let grew = index(&self.client, room, events).await?;
 
         // Only now, so a page that failed is read again.
