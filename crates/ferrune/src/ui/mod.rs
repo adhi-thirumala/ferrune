@@ -54,6 +54,7 @@ pub struct Features {
     pub polls: polls::PollState,
     pub room_settings: room_settings::RoomSettingsState,
     pub search: search::SearchState,
+    pub security: security::SecurityState,
     pub stickers: stickers::StickerState,
     pub url_previews: url_preview::PreviewState,
     pub voice: voice::VoiceState,
@@ -63,6 +64,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.desktop.prefs.theme.dark(cx.system_dark());
     s.dark.set(dark);
     cx.zoom(f32::from(s.desktop.prefs.font_size) / f32::from(crate::desktop::DEFAULT_FONT_SIZE));
+    s.scale.set(cx.env().scale);
     let t = Theme::get(dark);
     // Overlays (menus, dialogs, viewers) stack above the window in this order.
     let mut layer = Vec::new();
@@ -154,7 +156,7 @@ fn shell(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) -> El {
     if let Some(dialog) = &session.dialog {
         security::dialog(t, session, dialog, layer);
     } else if let Some(verification) = &session.verification {
-        security::verification(t, verification, layer);
+        security::verification(s, t, session, verification, layer);
     }
     shell
 }
@@ -203,7 +205,7 @@ fn account_menu(s: &State, t: &Theme, session: &Session, layer: &mut Vec<El>) {
         .custom(header)
         .separator()
         .item(item("All settings", &icons::SETTINGS).on_select(|s: &mut State| settings::open(s, settings::Tab::Account)))
-        .item(item("Verify this device", &icons::VERIFIED).on_select(|s: &mut State| s.send(ferrune_core::Command::VerifyThisDevice)));
+        .item(item("Verify this device", &icons::VERIFIED).on_select(security::verify_this_device));
     match session.security.recovery {
         ferrune_core::vm::Recovery::Disabled => {
             menu = menu.item(item("Set up recovery", &icons::KEY).on_select(|s: &mut State| s.send(ferrune_core::Command::EnableRecovery)));

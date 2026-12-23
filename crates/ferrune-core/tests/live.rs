@@ -14,8 +14,8 @@ mod support;
 use std::{sync::Arc, time::Duration};
 
 use ferrune_core::{
-    Command, Zeroizing,
-    vm::{Content, DeviceTrust, InlineStyle, MediaSize, Pagination, Recovery, TimelineRow, Verification},
+    Command, CryptoRequest, Zeroizing,
+    vm::{Content, DeviceTrust, InlineStyle, MediaSize, Pagination, Recovery, TimelineRow, VerificationStage},
 };
 use support::{Device, User, text_of};
 
@@ -264,17 +264,25 @@ fn sas_self_verification() {
 
     b.send(Command::VerifyThisDevice);
     b.wait("request sent", |m| m.verification.clone());
-    let incoming = a.wait("incoming request", |m| match &m.verification {
-        Some(v @ Verification::Incoming { .. }) => Some(v.clone()),
-        _ => None,
+    let (peer, device) = a.wait("incoming request", |m| match &m.verification {
+        Some(v) => match &v.stage {
+            VerificationStage::Incoming { device, .. } => Some((v.peer.clone(), device.clone())),
+            _ => None,
+        },
+        None => None,
     });
-    let Verification::Incoming { user, device, .. } = incoming else { unreachable!() };
-    assert_eq!(&*user, alice.id);
+    assert_eq!(&*peer.user, alice.id);
+    assert!(peer.own);
     assert_eq!(&*device, b.device_id());
 
+    // Both sides can use codes too, so the emoji wait for someone to pick them.
     a.send(Command::AcceptVerification);
-    let emoji = |m: &support::Model| match &m.verification {
-        Some(Verification::Emoji(emoji)) => Some(emoji.clone()),
+    for device in [&mut a, &mut b] {
+        device.wait("choice of method", |m| matches!(m.stage(), Some(VerificationStage::Choose { emoji: true, .. })).then_some(()));
+    }
+    b.send(Command::Crypto(CryptoRequest::CompareEmoji));
+    let emoji = |m: &support::Model| match m.stage() {
+        Some(VerificationStage::Emoji(emoji)) => Some(emoji.clone()),
         _ => None,
     };
     let a_emoji = a.wait("emoji on A", emoji);
@@ -284,7 +292,7 @@ fn sas_self_verification() {
 
     a.send(Command::ConfirmEmoji);
     b.send(Command::ConfirmEmoji);
-    a.wait("A done", |m| (m.verification == Some(Verification::Done)).then_some(()));
-    b.wait("B done", |m| (m.verification == Some(Verification::Done)).then_some(()));
+    a.wait("A done", |m| (m.stage() == Some(&VerificationStage::Done)).then_some(()));
+    b.wait("B done", |m| (m.stage() == Some(&VerificationStage::Done)).then_some(()));
     b.wait("B verified", |m| (m.security.trust == DeviceTrust::Verified).then_some(()));
 }

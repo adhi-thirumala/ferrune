@@ -96,15 +96,20 @@ impl Calls {
             if self.surfaces.contains_key(&feed.id()) {
                 continue;
             }
-            let surface = NativeSurface::new();
-            if let Some(waker) = &self.waker {
-                surface.set_waker(waker.clone());
-            }
-            // Our own camera reads as a mirror, as every call app shows it.
-            surface.set_mirrored(mirrored);
-            feed.attach(Arc::new(Sink { surface: surface.clone(), planes: Arc::default(), frame: AtomicU64::new(1) }));
-            self.surfaces.insert(feed.id(), (feed.clone(), surface));
+            self.surfaces.insert(feed.id(), (feed.clone(), self.new_surface(feed, mirrored)));
         }
+    }
+
+    /// A new surface showing `feed` until the feed is detached.
+    pub fn new_surface(&self, feed: &VideoFeed, mirrored: bool) -> NativeSurface {
+        let surface = NativeSurface::new();
+        if let Some(waker) = &self.waker {
+            surface.set_waker(waker.clone());
+        }
+        // Our own camera reads as a mirror, as every call app shows it.
+        surface.set_mirrored(mirrored);
+        feed.attach(Arc::new(Sink { surface: surface.clone(), planes: Arc::default(), frame: AtomicU64::new(1) }));
+        surface
     }
 }
 

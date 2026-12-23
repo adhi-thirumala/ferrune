@@ -18,7 +18,7 @@ use ferrune_core::{
     ThreadSummary, UserInfo, Zeroizing,
     vm::{
         Account, Content, EventRow, Member, Pagination, RoomDetails, RoomSummary, Security, TimelineRow, Typing,
-        Verification,
+        Verification, VerificationStage,
     },
 };
 use matrix_sdk::{
@@ -196,6 +196,9 @@ pub struct Model {
     pub calls_ended: usize,
     pub rings: Vec<ferrune_core::IncomingCall>,
     pub screen_sources: Option<Vec<ferrune_core::ScreenSource>>,
+    // Encryption
+    pub reset: Option<ferrune_core::IdentityReset>,
+    pub identities: HashMap<Arc<str>, Arc<[ferrune_core::IdentityChange]>>,
 }
 
 impl Model {
@@ -271,9 +274,17 @@ impl Model {
                 ferrune_core::SettingsUpdate::Done { op, result } => self.settings_done.push((op, result)),
                 _ => {}
             },
+            Event::Crypto(ferrune_core::CryptoUpdate::Reset(reset)) => self.reset = reset,
+            Event::Crypto(ferrune_core::CryptoUpdate::Identities { room, changes }) => {
+                self.identities.insert(room, changes);
+            }
             #[allow(unreachable_patterns)]
             _ => {}
         }
+    }
+
+    pub fn stage(&self) -> Option<&VerificationStage> {
+        self.verification.as_ref().map(|v| &v.stage)
     }
 
     pub fn summary(&self, room: &str) -> Option<&RoomSummary> {

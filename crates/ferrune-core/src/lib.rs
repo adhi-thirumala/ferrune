@@ -48,7 +48,7 @@ pub use call::{
     ScreenSource, ScreenSourceKind, VideoFeed, VideoFrame, VideoSink,
 };
 pub use convert::one_line;
-pub use crypto::{CryptoRequest, CryptoUpdate};
+pub use crypto::{CryptoRequest, CryptoUpdate, IdentityChange, IdentityReset};
 pub use devices::Device;
 pub use directory::{NewRoom, PublicRoom};
 pub use drafts::{DraftRequest, DraftUpdate};
@@ -143,6 +143,7 @@ pub enum Command {
     VerifyThisDevice,
     VerifyUser(Arc<str>),
     AcceptVerification,
+    /// The emoji match.
     ConfirmEmoji,
     RejectEmoji,
     CancelVerification,
@@ -158,7 +159,7 @@ pub enum Command {
     // Settings, notifications and desktop integration
     /// A request from the settings dialog; answered with [`Event::Settings`].
     Settings(SettingsRequest),
-    /// Verify another session of this account with emoji.
+    /// Verify another session of this account.
     VerifyDevice(Arc<str>),
     /// Open the room a `matrix:` or matrix.to link points at; answered with [`Event::Navigate`].
     OpenLink(String),

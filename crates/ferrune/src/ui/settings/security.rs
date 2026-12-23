@@ -13,7 +13,10 @@ use crate::{
     app::{Dialog, Session, State},
     icons,
     theme::{Theme, font},
-    ui::widgets::{Kind, button, field},
+    ui::{
+        security::{ResetStep, verify_this_device},
+        widgets::{Kind, button, field},
+    },
 };
 
 /// The extension Element gives exported room key files.
@@ -76,8 +79,15 @@ pub(super) fn view(session: &Session, view: &SettingsView, t: &Theme) -> El {
         ));
     }
     if security.trust == DeviceTrust::Unverified {
-        identity = identity.child(button(t, "settings-verify-session", "Verify this session", Kind::Primary, false).on_press(|s: &mut State| s.send(Command::VerifyThisDevice)));
+        identity = identity.child(row().child(button(t, "settings-verify-session", "Verify this session", Kind::Primary, false).on_press(verify_this_device)));
     }
+    identity = identity
+        .child(description(t, "If you can't use any verified device or your recovery key any more, you can reset your identity and start over."))
+        .child(row().child(button(t, "settings-reset-identity", "Reset your identity", Kind::Destructive, false).on_press(|s: &mut State| {
+            if let Some(session) = s.session_mut() {
+                session.dialog = Some(Dialog::ResetIdentity(ResetStep::Confirm));
+            }
+        })));
 
     let mut keys = section(t, "Room keys").child(description(
         t,

@@ -6,7 +6,9 @@
 
 use std::{ops::Range, sync::Arc};
 
+use ferrune_call::VideoFeed;
 use matrix_sdk::ruma::{MxcUri, events::room::MediaSource};
+use matrix_sdk_base::crypto::matrix_sdk_qrcode;
 use matrix_sdk_ui::timeline::TimelineEventItemId;
 
 /// A piece of remote media the UI can ask the engine to fetch. `key` is stable per source
@@ -489,19 +491,92 @@ pub struct Security {
     pub has_other_devices: bool,
 }
 
-/// An interactive verification in progress, with this device or another user.
+/// An interactive verification in progress.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Verification {
-    /// Someone asked to verify; waiting for us to accept.
-    Incoming { flow: Arc<str>, user: Arc<str>, device: Arc<str>, device_name: Option<Arc<str>> },
-    /// We asked; waiting for the other side.
+pub struct Verification {
+    pub peer: VerificationPeer,
+    pub stage: VerificationStage,
+}
+
+/// Who we are verifying with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VerificationPeer {
+    pub user: Arc<str>,
+    pub name: Arc<str>,
+    /// Another device of our own account, not another user.
+    pub own: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum VerificationStage {
+    /// They asked to verify; waiting for us to accept.
+    Incoming { device: Arc<str>, device_name: Option<Arc<str>> },
+    /// We asked; waiting for them to accept.
     Waiting,
-    /// Both sides are ready to compare.
+    /// Both sides accepted, and there is no choice of method to offer: the emoji come next.
     Ready,
-    /// Compare these emoji with the other device.
+    /// Both sides accepted; either side now picks how to go on.
+    Choose {
+        /// Our code for them to scan, if they can.
+        code: Option<QrCode>,
+        /// They can show a code for us to scan.
+        scan: bool,
+        emoji: bool,
+    },
+    /// We are looking for their code. They can still pick a method meanwhile.
+    Scanning {
+        camera: ScanCamera,
+        /// What was wrong with the last code or picture.
+        hint: Option<Arc<str>>,
+    },
+    /// They scanned our code: ask whether they see the green shield.
+    Scanned,
+    /// We scanned their code, so we show the green shield; waiting for them to confirm it.
+    Reciprocated,
+    /// Compare these emoji with the other side.
     Emoji(Box<[(Arc<str>, Arc<str>)]>),
-    /// We confirmed; waiting for the other side to confirm.
+    /// We confirmed; waiting for them to.
     Confirming,
     Done,
     Cancelled(Arc<str>),
+}
+
+/// The camera while scanning a verification code.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScanCamera {
+    Starting,
+    Live(VideoFeed),
+    /// No camera, no permission, or it failed; a picture of the code still works.
+    Failed(Arc<str>),
+}
+
+/// A QR code's modules, without the quiet zone.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QrCode {
+    width: usize,
+    dark: Arc<[bool]>,
+}
+
+impl QrCode {
+    /// A code holding `data`, for UI previews and tests.
+    pub fn preview(data: &[u8]) -> Self {
+        matrix_sdk_qrcode::qrcode::QrCode::new(data).expect("data fits a QR code").into()
+    }
+
+    /// Modules per side.
+    pub fn width(&self) -> usize {
+        self.width
+    }
+
+    pub fn dark(&self, x: usize, y: usize) -> bool {
+        self.dark[y * self.width + x]
+    }
+}
+
+impl From<matrix_sdk_qrcode::qrcode::QrCode> for QrCode {
+    fn from(code: matrix_sdk_qrcode::qrcode::QrCode) -> Self {
+        let width = code.width();
+        let dark = code.into_colors().into_iter().map(|c| c == matrix_sdk_qrcode::qrcode::Color::Dark).collect();
+        Self { width, dark }
+    }
 }

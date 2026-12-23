@@ -17,7 +17,7 @@ use crate::{
     ui::{
         call, composer, knocks,
         message::{row_key, timeline_row},
-        room_info, search, threads,
+        room_info, search, security, threads,
         widgets::{Kind, avatar, button},
     },
 };
@@ -48,6 +48,7 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
     if !view.typing.names.is_empty() {
         column = column.child(typing_line(t, view));
     }
+    column = column.children(security::identity_notice(t, session, view));
     let can_send = view.details.as_ref().is_none_or(|d| d.can_send && !d.tombstoned);
     if !can_send {
         return column.child(read_only(t, view.details.as_ref()));

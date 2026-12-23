@@ -41,6 +41,8 @@ getrandom = "0.4"
 linkify = "0.10"
 mime_guess = "2"
 imagesize = "0.15"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+rqrr = { version = "0.11", default-features = false }
 emojis = "0.9"
 sha2 = "0.10"
 base64 = "0.22"

@@ -10,7 +10,7 @@ use std::{
 use ferrune_core::{
     Command, Engine, Event, ServerInfo, SpaceHome, SpaceSummary, SyncStatus, Zeroizing,
     vm::{
-        Account, DeviceTrust, EventRow, ItemKey, Member, Pagination, ReadReceipt, Recovery, RoomDetails, RoomFilter,
+        Account, DeviceTrust, EventRow, ItemKey, Member, Pagination, ReadReceipt, RoomDetails, RoomFilter,
         RoomSummary, Security, TimelineRow, Typing, Verification,
     },
 };
@@ -26,6 +26,7 @@ use crate::{
         emoji_picker::EmojiState,
         lightbox::Lightbox,
         room_info::RightPanel,
+        security::ResetStep,
         settings::{SettingsData, SettingsView},
         switcher::Switcher,
         Features,
@@ -36,6 +37,8 @@ pub struct State {
     pub engine: Option<Engine>,
     /// The appearance the last view was built in, for row builders that only see `&State`.
     pub dark: Cell<bool>,
+    /// Device pixels per point in the last view, for drawing on the pixel grid.
+    pub scale: Cell<f32>,
     pub images: Images,
     pub phase: Phase,
     pub toasts: VecDeque<Toast>,
@@ -131,6 +134,8 @@ pub enum Dialog {
     /// A new recovery key to save; shown once.
     SaveRecoveryKey(Zeroizing<String>),
     ConfirmLogout,
+    /// Replacing an identity that can't be confirmed any more.
+    ResetIdentity(ResetStep),
 }
 
 pub struct RoomView {
@@ -207,6 +212,7 @@ impl State {
         Self {
             engine,
             dark: Cell::new(false),
+            scale: Cell::new(1.0),
             images: Images::default(),
             phase: Phase::Starting,
             toasts: VecDeque::new(),
@@ -420,9 +426,8 @@ impl State {
             Event::Media { key, size, bytes } => self.images.loaded(key, size, bytes),
             Event::Security(security) => {
                 if let Some(session) = self.session_mut() {
-                    let newly_unverified = session.security.trust != security.trust
-                        && security.trust == DeviceTrust::Unverified
-                        && (security.has_other_devices || security.recovery != Recovery::Disabled);
+                    let newly_unverified =
+                        session.security.trust != security.trust && security.trust == DeviceTrust::Unverified;
                     session.security = security;
                     if newly_unverified && session.dialog.is_none() {
                         session.dialog = Some(Dialog::ConfirmIdentity);
@@ -434,11 +439,7 @@ impl State {
                     }
                 }
             }
-            Event::Verification(verification) => {
-                if let Some(session) = self.session_mut() {
-                    session.verification = verification;
-                }
-            }
+            Event::Verification(verification) => crate::ui::security::show_verification(self, verification),
             Event::RecoveryKey(key) => {
                 if let Some(session) = self.session_mut() {
                     session.dialog = Some(Dialog::SaveRecoveryKey(key));

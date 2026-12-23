@@ -30,7 +30,7 @@ use tracing::warn;
 use crate::{
     Command, Event,
     convert::timeline_row,
-    attachments, drafts,
+    attachments, crypto, drafts,
     engine::{Ctx, Task},
     location, members, message_actions, polls, room_admin, stickers,
     threads::{OpenThread, ThreadList},
@@ -95,6 +95,7 @@ impl OpenRoom {
             open._tasks.push(task);
         }
         open._tasks.push(watch_typing(ctx.clone(), id, &room));
+        open._tasks.push(crypto::watch_identities(ctx.clone(), room.clone()));
         open._tasks.push(watch_details(ctx, room));
         open.timeline = Some(timeline);
         open
