@@ -256,9 +256,11 @@ fn locate_unread(view: &mut RoomView, focused: bool) {
         }
         // Messages arriving under the user's eyes are read at once.
         (Unread::None, Some(first)) => (!following && unmarked(&first)).then_some(first),
-        // A divider stays put, unless the user has read past it and gone away since.
+        // A divider stays put, unless missing messages turned up before it, or the user has
+        // read past it and gone away since.
         (Unread::From { event, seen }, Some(first)) => {
-            (*seen && !focused && first != *event && unmarked(&first)).then_some(first)
+            let missed = index_of(&view.items, &first) < index_of(&view.items, event);
+            (missed || (*seen && !focused && first != *event && unmarked(&first))).then_some(first)
         }
         (_, None) => None,
     };
@@ -695,6 +697,17 @@ mod tests {
         values.push_back(Arc::new(TimelineRow::ReadMarker));
         values.append(rows(16..17));
         report(&mut rt, Event::Timeline { room: ROOM.into(), generation: 1, diffs: vec![VectorDiff::Reset { values }] });
+        assert_eq!(divider(&rt).as_deref(), Some("m11"));
+    }
+
+    #[test]
+    fn divider_moves_up_to_unread_messages_that_were_missing() {
+        let mut values = rows(0..11);
+        values.append(rows(16..17));
+        let mut rt = room(|s| apply(s, opened(1, true, Landing::Latest, Some(10), values), &mut Tx::default()));
+        assert_eq!(divider(&rt).as_deref(), Some("m16"));
+        let diffs = rows(11..16).into_iter().enumerate().map(|(n, value)| VectorDiff::Insert { index: 11 + n, value }).collect();
+        report(&mut rt, Event::Timeline { room: ROOM.into(), generation: 1, diffs });
         assert_eq!(divider(&rt).as_deref(), Some("m11"));
     }
 
