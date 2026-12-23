@@ -194,6 +194,25 @@ Signing and notarization credentials come from the environment (`APPLE_SIGN_IDEN
 `APPLE_NOTARY_PROFILE`, `WINDOWS_SIGN_*`); they are never read from TOML. Linux desktop-entry and
 AppStream metadata templates live in `packaging/linux/`.
 
+Releases are automated by `.github/workflows/release.yml`. Bump `[workspace.package] version` in
+`Cargo.toml` on `main`, or push a matching `v<version>` tag. The workflow skips versions that
+already have a GitHub Release, builds with the Nix dev shell on Linux and macOS and with MSVC on
+Windows, caches the Cargo target directory, and publishes `.deb`, `.rpm` (from
+`packaging/linux/nfpm.yaml.in`), `.dmg` (arm64 and x86_64), and Windows `-setup.exe` installers.
+Run it manually with `force` to rebuild and re-upload an existing release.
+
+Signing is optional and off by default. Add repository secrets to sign releases:
+
+- macOS: `APPLE_CERT_P12_BASE64` (base64 Developer ID Application `.p12`),
+  `APPLE_CERT_P12_PASSWORD`, `APPLE_SIGN_IDENTITY`, and `APPLE_NOTARY_KEY_BASE64`
+  (base64 App Store Connect `.p8`), `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID`.
+  `APPLE_NOTARY_PROFILE` can replace the API key on a runner with a stored notary profile.
+- Windows: `WINDOWS_SIGN_PFX_BASE64` (base64 `.pfx`), `WINDOWS_SIGN_PFX_PASS`, and optional
+  `WINDOWS_SIGN_SHA1`, `WINDOWS_SIGN_TOOL`, `WINDOWS_SIGN_CMD`, `WINDOWS_SIGN_DLIB`,
+  `WINDOWS_SIGN_DMDF`, `WINDOWS_SIGN_TIMESTAMP_URL`.
+
+Unset secrets leave macOS packages ad-hoc signed and Windows packages unsigned.
+
 `rune bundle` takes a single icon and category for every target. The manifest points at the 1024 px
 PNG (used by Linux and MSIX) and the FreeDesktop category; macOS release builds should override
 these with an `.icns` or Icon Composer icon and `--category public.app-category.social-networking`.

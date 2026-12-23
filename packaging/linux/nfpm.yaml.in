@@ -1,0 +1,17 @@
+# RPM packaging template for Ferrune.
+# Placeholders (version, arch, linux dir) are substituted by CI with sed before running nfpm.
+name: ferrune
+arch: @ARCH@
+platform: linux
+version: "@VERSION@"
+version_schema: semver
+release: "1"
+section: utils
+priority: optional
+maintainer: Ferrune contributors
+description: A Matrix client modelled on Element, built with Rune.
+license: AGPL-3.0-or-later
+contents:
+  - src: @LINUX_DIR@/usr
+    dst: /usr
+    type: tree
