@@ -135,6 +135,11 @@ pub fn open_create(s: &mut State, parent: Option<Arc<str>>) {
     open_create_kind(s, parent, false);
 }
 
+/// Opens the create dialog for a subspace filed under `parent`.
+pub fn open_create_space(s: &mut State, parent: Option<Arc<str>>) {
+    open_create_kind(s, parent, true);
+}
+
 fn open_create_kind(s: &mut State, parent: Option<Arc<str>>, space: bool) {
     set(
         s,
@@ -160,6 +165,11 @@ pub fn open_start_chat(s: &mut State) {
 
 pub fn open_invite(s: &mut State) {
     let Some(room) = s.session().and_then(|s| s.room.as_ref()).map(|room| room.id.clone()) else { return };
+    open_invite_room(s, room);
+}
+
+/// Opens the invite dialog for any joined room or space, open or not.
+pub fn open_invite_room(s: &mut State, room: Arc<str>) {
     set(s, Some(RoomDialog::Invite { room, search: empty_search() }));
 }
 
@@ -218,7 +228,18 @@ pub fn dialog(s: &State, t: &Theme, dialog: &RoomDialog, layer: &mut Vec<El>) {
         RoomDialog::Create(form) => create(t, form),
         RoomDialog::StartChat(search) => people(s, t, "start-chat", "Start chat", search, None),
         RoomDialog::Invite { room, search } => {
-            let name = s.session().and_then(|s| s.room.as_ref()).and_then(|r| r.details.as_ref()).map_or("this room", |d| &d.name);
+            let name = s
+                .session()
+                .and_then(|session| {
+                    session
+                        .room
+                        .as_ref()
+                        .and_then(|view| view.details.as_ref())
+                        .filter(|details| details.id == *room)
+                        .map(|details| details.name.clone())
+                        .or_else(|| session.space_home.as_ref().filter(|home| home.id == *room).map(|home| home.name.clone()))
+                })
+                .unwrap_or_else(|| Arc::from("this room"));
             people(s, t, "invite", &format!("Invite to {name}"), search, Some(room))
         }
         RoomDialog::Explore(explore) => explore_view(s, t, explore),

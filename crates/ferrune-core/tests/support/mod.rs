@@ -14,7 +14,7 @@ use std::{
 };
 
 use ferrune_core::{
-    Command, Config, Engine, Event, PublicRoom, RoomMember, SecretStore, SpaceHome, SpaceSummary, SyncStatus,
+    Command, Config, Engine, Event, PublicRoom, RoomMember, SecretStore, SpaceHome, SpaceSummary, SpaceUpdate, SyncStatus,
     ThreadSummary, UserInfo, Zeroizing,
     vm::{
         Account, Content, EventRow, Member, Pagination, RoomDetails, RoomSummary, Security, TimelineRow, Typing,
@@ -178,6 +178,7 @@ pub struct Model {
     pub navigations: Vec<Arc<str>>,
     pub spaces: Arc<[SpaceSummary]>,
     pub space_home: Option<SpaceHome>,
+    pub space_updates: Vec<SpaceUpdate>,
     pub threads: HashMap<Arc<str>, imbl::Vector<Arc<ThreadSummary>>>,
     pub thread_timelines: HashMap<Arc<str>, imbl::Vector<Arc<TimelineRow>>>,
     pub pinned: HashMap<Arc<str>, imbl::Vector<Arc<TimelineRow>>>,
@@ -238,6 +239,7 @@ impl Model {
             Event::Navigate(room) => self.navigations.push(room),
             Event::Spaces(spaces) => self.spaces = spaces,
             Event::SpaceHome(home) => self.space_home = home,
+            Event::Space(update) => self.space_updates.push(update),
             Event::Threads { room, diffs } => {
                 let threads = self.threads.entry(room).or_default();
                 diffs.into_iter().for_each(|d| d.apply(threads));
