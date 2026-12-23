@@ -1,7 +1,7 @@
 //! Encryption flows: confirming this device's identity, recovery keys, and SAS emoji
 //! verification with another device or user.
 
-use ferrune_core::{Command, Zeroizing, vm::Verification};
+use ferrune_core::{Command, CryptoUpdate, Zeroizing, vm::Verification};
 use rune::{El, TextEdit, Tx, col, el, icon, row, text};
 
 use crate::{
@@ -10,6 +10,10 @@ use crate::{
     theme::{Theme, font},
     ui::widgets::{Kind, button, button_disabled, field},
 };
+
+pub fn apply(_s: &mut State, update: CryptoUpdate, _tx: &mut Tx) {
+    match update {}
+}
 
 fn set_dialog(s: &mut State, dialog: Option<Dialog>) {
     if let Some(session) = s.session_mut() {

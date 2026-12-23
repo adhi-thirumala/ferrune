@@ -2,22 +2,35 @@
 
 pub mod autocomplete;
 pub mod call;
+pub mod composer;
 pub mod create_room;
 pub mod emoji_picker;
+pub mod history;
+pub mod knocks;
 pub mod lightbox;
-mod login;
+pub mod location;
+pub mod login;
 mod members;
 mod message;
+pub mod message_menu;
+pub mod navigate;
+pub mod player;
+pub mod polls;
 mod room;
 pub mod room_info;
+pub mod room_settings;
 mod rooms;
 pub mod scenes;
-mod security;
+pub mod search;
+pub mod security;
 pub mod settings;
 pub mod spaces;
+pub mod stickers;
 pub mod switcher;
 pub mod threads;
 mod time;
+pub mod url_preview;
+pub mod voice;
 mod widgets;
 
 use rune::{Cx, El, Key, KeyEvent, Tx, col, el, icon, row, text};
@@ -28,6 +41,23 @@ use crate::{
     theme::{Theme, font},
     ui::widgets::avatar,
 };
+
+/// Each feature's own state, for the signed-in session.
+#[derive(Default)]
+pub struct Features {
+    pub composer: composer::ComposerState,
+    pub history: history::HistoryState,
+    pub knocks: knocks::KnockState,
+    pub location: location::LocationState,
+    pub message_menu: message_menu::MenuState,
+    pub player: player::PlayerState,
+    pub polls: polls::PollState,
+    pub room_settings: room_settings::RoomSettingsState,
+    pub search: search::SearchState,
+    pub stickers: stickers::StickerState,
+    pub url_previews: url_preview::PreviewState,
+    pub voice: voice::VoiceState,
+}
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.desktop.prefs.theme.dark(cx.system_dark());
@@ -85,6 +115,18 @@ fn shell(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) -> El {
         layer.push(rings);
     }
     call::picker(t, &s.calls, layer);
+    for feature in [
+        history::layer,
+        knocks::layer,
+        location::layer,
+        message_menu::layer,
+        polls::layer,
+        room_settings::layer,
+        search::layer,
+        stickers::layer,
+    ] {
+        feature(s, session, t, layer);
+    }
     if session.compose_menu {
         create_room::compose_menu(t, session, layer);
     }
@@ -223,7 +265,7 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
             }
             match &session.room {
                 Some(view) if !matches!(view.mode, crate::app::ComposerMode::Normal) => {
-                    room::cancel_mode(s, tx);
+                    composer::cancel_mode(s, tx);
                     true
                 }
                 _ => false,

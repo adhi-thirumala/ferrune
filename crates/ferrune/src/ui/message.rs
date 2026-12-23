@@ -19,7 +19,7 @@ use crate::{
     theme::{Theme, font},
     ui::{
         emoji_picker::{self, Target},
-        lightbox, threads, time,
+        lightbox, location, message_menu, player, polls, threads, time, url_preview,
         widgets::avatar,
     },
 };
@@ -106,7 +106,7 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
     if let Some(reply) = &event.reply {
         body = body.child(reply_quote(s, t, reply));
     }
-    body = body.child(content(s, t, event));
+    body = body.child(content(s, t, view, event)).children(url_preview::below(s, t, view, event));
     if event.edited {
         body = body.child(text("(edited)").font(font::BODY_XS).color(t.text_secondary));
     }
@@ -461,6 +461,7 @@ fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, ev
     bar.child(action(t, &format!("{}-copy", event.id), &icons::COPY, "Copy text", move |_: &mut State, tx: &mut Tx| {
         tx.copy(copy.to_string());
     }))
+    .children(message_menu::button(t, view, event))
 }
 
 fn action(t: &Theme, key: &str, glyph: &'static rune::Icon, label: &str, f: impl Fn(&mut State, &mut Tx) + 'static) -> El {
@@ -478,7 +479,7 @@ fn action(t: &Theme, key: &str, glyph: &'static rune::Icon, label: &str, f: impl
         .on_press(f)
 }
 
-fn content(s: &State, t: &Theme, event: &EventRow) -> El {
+fn content(s: &State, t: &Theme, view: &RoomView, event: &EventRow) -> El {
     match &event.content {
         Content::Text { kind, body, only_emoji } => {
             let color = if *kind == TextKind::Notice { t.text_secondary } else { t.text_primary };
@@ -496,16 +497,10 @@ fn content(s: &State, t: &Theme, event: &EventRow) -> El {
         }
         Content::Image(media) | Content::Sticker(media) => image(s, t, event, media, false),
         Content::Video(media) => image(s, t, event, media, true),
-        Content::Audio(media) | Content::File(media) => file(t, media),
-        Content::Location { body } => muted_line(t, &icons::PIN, body),
-        Content::Poll { question, answers } => col()
-            .gap(6.0)
-            .padding(12.0)
-            .radius(12.0)
-            .border(1.0, t.separator)
-            .max_w(480.0)
-            .child(text(question.as_ref()).font(font::BODY_MD_SEMI).color(t.text_primary).wrap())
-            .children(answers.iter().map(|a| text(format!("○  {a}")).font(font::BODY_MD).color(t.text_primary).wrap())),
+        Content::Audio(media) => player::audio(s, t, view, event, media),
+        Content::File(media) => file(t, media),
+        Content::Location { body } => location::content(s, t, view, event, body),
+        Content::Poll { question, answers } => polls::content(s, t, view, event, question, answers),
         Content::Redacted => muted_line(t, &icons::DELETE, "Message deleted"),
         Content::Undecryptable { reason } => muted_line(t, &icons::LOCK_SOLID, reason),
         Content::Call(line) => muted_line(t, &icons::VIDEO_CALL_SOLID, line),
@@ -513,7 +508,7 @@ fn content(s: &State, t: &Theme, event: &EventRow) -> El {
     }
 }
 
-fn muted_line(t: &Theme, glyph: &'static rune::Icon, line: &str) -> El {
+pub(super) fn muted_line(t: &Theme, glyph: &'static rune::Icon, line: &str) -> El {
     row()
         .gap(6.0)
         .center_y()
@@ -562,7 +557,7 @@ fn fit(w: u32, h: u32, max_w: f32, max_h: f32) -> (f32, f32) {
     ((w * scale).max(48.0), (h * scale).max(48.0))
 }
 
-fn file(t: &Theme, media: &Media) -> El {
+pub(super) fn file(t: &Theme, media: &Media) -> El {
     let size = media.size.map(human_size).unwrap_or_default();
     let mut card = row()
         .gap(12.0)

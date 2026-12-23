@@ -1,6 +1,6 @@
 //! Sign-in: pick a homeserver, then OAuth (Matrix Authentication Service) or a password.
 
-use ferrune_core::{Command, Zeroizing};
+use ferrune_core::{AuthUpdate, Command, Zeroizing};
 use rune::{Cursor, El, Tx, col, icon, row, text};
 
 use crate::{
@@ -15,6 +15,10 @@ fn login_mut(s: &mut State) -> Option<&mut Login> {
         Phase::Login(login) => Some(login),
         _ => None,
     }
+}
+
+pub fn apply(_s: &mut State, update: AuthUpdate, _tx: &mut Tx) {
+    match update {}
 }
 
 fn resolve(s: &mut State, _: &mut Tx) {

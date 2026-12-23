@@ -643,6 +643,7 @@ fn home(s: &mut State) {
         compose_menu: false,
         room_dialog: None,
         switcher: None,
+        features: Default::default(),
     }));
 }
 

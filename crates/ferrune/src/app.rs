@@ -28,6 +28,7 @@ use crate::{
         room_info::RightPanel,
         settings::{SettingsData, SettingsView},
         switcher::Switcher,
+        Features,
     },
 };
 
@@ -118,6 +119,7 @@ pub struct Session {
     pub room_dialog: Option<RoomDialog>,
     /// The ⌘/Ctrl+K quick switcher.
     pub switcher: Option<Switcher>,
+    pub features: Features,
 }
 
 /// Modal flows layered over the session.
@@ -347,6 +349,7 @@ impl State {
                     compose_menu: false,
                     room_dialog: None,
                     switcher: None,
+                    features: Features::default(),
                 }));
                 tx.instant();
             }
@@ -481,6 +484,18 @@ impl State {
             | Event::ScreenSources(_)
             | Event::CallDevices(_)) => crate::ui::call::apply(self, event),
             Event::Badge(count) => self.desktop.set_badge(count),
+            Event::Auth(update) => crate::ui::login::apply(self, update, tx),
+            Event::Crypto(update) => crate::ui::security::apply(self, update, tx),
+            Event::Search(update) => crate::ui::search::apply(self, update, tx),
+            Event::History(update) => crate::ui::history::apply(self, update, tx),
+            Event::UrlPreview(update) => crate::ui::url_preview::apply(self, update, tx),
+            Event::RoomSettings(update) => crate::ui::room_settings::apply(self, update, tx),
+            Event::Knock(update) => crate::ui::knocks::apply(self, update, tx),
+            Event::Sticker(update) => crate::ui::stickers::apply(self, update, tx),
+            Event::Location(update) => crate::ui::location::apply(self, update, tx),
+            Event::Attachment(update) => crate::ui::composer::attachments(self, update, tx),
+            Event::Draft(update) => crate::ui::composer::drafts(self, update, tx),
+            Event::MessageAction(update) => crate::ui::message_menu::apply(self, update, tx),
             Event::Error(text) => {
                 if let Some(Some(Dialog::EnterRecoveryKey { busy, .. })) = self.session_mut().map(|s| s.dialog.as_mut()) {
                     *busy = false;

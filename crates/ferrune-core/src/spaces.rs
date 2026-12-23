@@ -65,6 +65,10 @@ pub struct SpaceChild {
     pub via: Box<[Arc<str>]>,
 }
 
+/// Changes to a space.
+#[derive(Debug)]
+pub enum SpaceRequest {}
+
 /// The room set the room list is narrowed to.
 pub(crate) type SpaceRooms = Arc<HashSet<OwnedRoomId>>;
 
@@ -100,6 +104,10 @@ impl Spaces {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let watch = ctx.tasks().task(watch(ctx.clone(), client, service.clone(), shared.clone()));
         Self { ctx, service, shared, home: None, _watch: watch }
+    }
+
+    pub fn handle(&mut self, request: SpaceRequest) {
+        match request {}
     }
 
     /// Narrows the room list to `space` (or lifts the narrowing) and opens its home.

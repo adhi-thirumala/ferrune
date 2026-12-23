@@ -30,6 +30,14 @@ use crate::{
     vm::{DeviceTrust, Recovery, Security, Verification},
 };
 
+/// QR code verification and identity reset.
+#[derive(Debug)]
+pub enum CryptoRequest {}
+
+/// What the engine answers.
+#[derive(Debug)]
+pub enum CryptoUpdate {}
+
 #[derive(Default)]
 struct Flow {
     request: Option<VerificationRequest>,
@@ -56,6 +64,10 @@ impl Crypto {
         let encryption = client.encryption();
         let setup = async move { encryption.wait_for_e2ee_initialization_tasks().await }.boxed().shared();
         Self { ctx, client, flow, setup, _tasks: tasks }
+    }
+
+    pub fn request(&self, request: CryptoRequest) {
+        match request {}
     }
 
     pub fn handle(&self, command: Command) {

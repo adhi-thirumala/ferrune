@@ -30,10 +30,12 @@ use tracing::warn;
 use crate::{
     Command, Event,
     convert::timeline_row,
+    attachments, drafts,
     engine::{Ctx, Task},
-    members, room_admin,
+    location, members, message_actions, polls, room_admin, stickers,
     threads::{OpenThread, ThreadList},
     vm::{Pagination, RoomDetails, TimelineRow, Typing},
+    voice,
 };
 
 /// Builds the event reporting diffs of a timeline named by an ID.
@@ -264,6 +266,13 @@ pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: C
             let mime = mime_guess::from_path(&name).first_or_octet_stream();
             ctx.tasks().spawn(send_file(ctx, timeline, AttachmentSource::Data { bytes, filename: name }, mime));
         }
+        Command::Poll(request) => polls::handle(ctx, timeline, request),
+        Command::Sticker(request) => stickers::handle(ctx, timeline, request),
+        Command::Location(request) => location::handle(ctx, timeline, request),
+        Command::Attachment(request) => attachments::handle(ctx, timeline, request),
+        Command::Voice(request) => voice::handle(ctx, timeline, request),
+        Command::Draft(request) => drafts::handle(ctx, timeline, request),
+        Command::MessageAction(request) => message_actions::handle(ctx, timeline, request),
         command => return Some(command),
     }
     None

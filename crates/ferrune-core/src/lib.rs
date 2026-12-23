@@ -7,44 +7,70 @@
 //! plain view models of [`vm`]. No SDK call, store access or HTML parse happens on the caller's
 //! thread.
 
+mod attachments;
 mod auth;
 mod call;
 mod convert;
 mod crypto;
 mod devices;
 mod directory;
+mod drafts;
 mod engine;
+mod history;
 mod html;
+mod knocks;
+mod location;
 mod media;
 mod members;
+mod message_actions;
 mod notifications;
+mod polls;
 mod room_admin;
+mod room_settings;
 mod rooms;
+mod search;
 mod secrets;
 mod settings;
 mod spaces;
+mod stickers;
 mod threads;
 mod timeline;
+mod url_previews;
 pub mod vm;
+mod voice;
 
 use std::{path::PathBuf, sync::Arc};
 
+pub use attachments::{AttachmentRequest, AttachmentUpdate};
+pub use auth::{AuthRequest, AuthUpdate};
 pub use call::{
     CallDevice, CallDeviceList, CallDevices, CallParticipant, CallPhase, CallState, DeviceKind, IncomingCall,
     ScreenSource, ScreenSourceKind, VideoFeed, VideoFrame, VideoSink,
 };
 pub use convert::one_line;
+pub use crypto::{CryptoRequest, CryptoUpdate};
 pub use devices::Device;
 pub use directory::{NewRoom, PublicRoom};
+pub use drafts::{DraftRequest, DraftUpdate};
 pub use eyeball_im::VectorDiff;
+pub use history::{HistoryRequest, HistoryUpdate};
+pub use knocks::{KnockRequest, KnockUpdate};
+pub use location::{LocationRequest, LocationUpdate};
+pub use message_actions::{ActionRequest, ActionUpdate};
 pub use notifications::{Notify, PushChange, PushSettings};
+pub use polls::PollRequest;
 pub use room_admin::{Moderation, Role, RoomEdit, RoomMember, UserInfo};
+pub use room_settings::{RoomSettingsRequest, RoomSettingsUpdate};
+pub use search::{SearchRequest, SearchUpdate};
 pub use secrets::SecretStore;
 pub use settings::{AccountInfo, AccountPage, CrossSigning, SettingsOp, SettingsRequest, SettingsUpdate};
-pub use spaces::{SpaceChild, SpaceHome, SpaceSummary};
+pub use spaces::{SpaceChild, SpaceHome, SpaceRequest, SpaceSummary};
+pub use stickers::{StickerRequest, StickerUpdate};
 pub use threads::{ThreadReply, ThreadSummary};
 use tokio::sync::mpsc;
+pub use url_previews::{PreviewRequest, PreviewUpdate};
 use vm::*;
+pub use voice::VoiceRequest;
 pub use zeroize::Zeroizing;
 
 /// Receives engine events on an engine worker thread. Implementations hand them to the UI
@@ -190,6 +216,26 @@ pub enum Command {
     /// Answered with [`Event::CallDevices`].
     ListCallDevices,
     SelectCallDevice { kind: DeviceKind, id: String },
+
+    // Features whose module defines their requests
+    /// Before signing in: registration, password reset, single sign-on.
+    Auth(AuthRequest),
+    /// QR code verification and resetting the identity.
+    Crypto(CryptoRequest),
+    Search(SearchRequest),
+    History(HistoryRequest),
+    UrlPreview(PreviewRequest),
+    RoomSettings(RoomSettingsRequest),
+    Knock(KnockRequest),
+    Space(SpaceRequest),
+    // These act on the open room's timeline, or its thread's within [`Command::Thread`].
+    Poll(PollRequest),
+    Sticker(StickerRequest),
+    Location(LocationRequest),
+    Attachment(AttachmentRequest),
+    Voice(VoiceRequest),
+    Draft(DraftRequest),
+    MessageAction(ActionRequest),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -279,6 +325,20 @@ pub enum Event {
     RingEnded(Arc<str>),
     ScreenSources(Vec<ScreenSource>),
     CallDevices(CallDeviceList),
+
+    // Features whose module defines their updates
+    Auth(AuthUpdate),
+    Crypto(CryptoUpdate),
+    Search(SearchUpdate),
+    History(HistoryUpdate),
+    UrlPreview(PreviewUpdate),
+    RoomSettings(RoomSettingsUpdate),
+    Knock(KnockUpdate),
+    Sticker(StickerUpdate),
+    Location(LocationUpdate),
+    Attachment(AttachmentUpdate),
+    Draft(DraftUpdate),
+    MessageAction(ActionUpdate),
 }
 
 /// Handle to the running engine. Dropping it shuts the runtime down.

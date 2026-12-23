@@ -25,6 +25,19 @@ use crate::{
     secrets::{AccountIndex, StoredAuth, StoredSession, random_hex},
 };
 
+/// What the login screen asks for besides signing in.
+#[derive(Debug)]
+pub enum AuthRequest {}
+
+/// What the engine answers.
+#[derive(Debug)]
+pub enum AuthUpdate {}
+
+/// Runs a login screen request; dropped when the user cancels.
+pub(crate) async fn handle(_ctx: Arc<Ctx>, request: AuthRequest) {
+    match request {}
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
 pub(crate) struct AuthError(String);

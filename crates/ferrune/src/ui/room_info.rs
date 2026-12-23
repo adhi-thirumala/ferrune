@@ -36,6 +36,8 @@ pub enum Panel {
     Pinned,
     Threads,
     Thread,
+    Files,
+    Search,
 }
 
 /// The right panel's state for the open room.
@@ -138,6 +140,8 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> Option<El> {
         Panel::User(_) => members::user_panel(s, t, room, details),
         Panel::Settings => settings(s, t, room, details),
         Panel::Pinned => pinned(s, t, room, details),
+        Panel::Files => super::history::panel(s, session, t),
+        Panel::Search => super::search::panel(s, session, t),
         Panel::Threads => threads::list_panel(room, t),
         Panel::Thread => match &room.right.thread {
             Some(thread) => threads::thread_panel(room, thread, t),
@@ -159,7 +163,7 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> Option<El> {
 
 /// The room header's "Room info" button.
 pub fn header_button(t: &Theme, room: &RoomView) -> El {
-    let open = !matches!(room.right.open, Panel::Closed | Panel::Threads | Panel::Thread);
+    let open = !matches!(room.right.open, Panel::Closed | Panel::Threads | Panel::Thread | Panel::Search);
     let mut b = icon_button(t, "room-info", &icons::INFO, "Room info", 32.0).a11y_selected(open).on_press(move |s: &mut State| {
         show(s, if open { Panel::Closed } else { Panel::Info });
     });

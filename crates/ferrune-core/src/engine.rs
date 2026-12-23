@@ -21,6 +21,11 @@ use crate::{
     Command, Config, Event, Sink, SyncStatus, auth, crypto::Crypto, media, rooms::RoomList, secrets::Paths,
     settings::Settings, timeline::OpenRoom, vm::Account,
     directory, room_admin,
+    history::History,
+    knocks::Knocks,
+    room_settings::RoomSettings,
+    search::Search,
+    url_previews::UrlPreviews,
     spaces::{SpaceRooms, Spaces},
     call::Calls,
 };
@@ -132,16 +137,38 @@ struct Session {
     settings: Settings,
     spaces: Spaces,
     calls: Calls,
+    features: Features,
     _watchers: Vec<Task>,
+}
+
+/// Self-contained features, each handling its own requests.
+struct Features {
+    search: Search,
+    history: History,
+    url_previews: UrlPreviews,
+    room_settings: RoomSettings,
+    knocks: Knocks,
+}
+
+impl Features {
+    fn start(ctx: &Arc<Ctx>, client: &Client) -> Self {
+        Self {
+            search: Search::start(ctx.clone(), client.clone()),
+            history: History::start(ctx.clone(), client.clone()),
+            url_previews: UrlPreviews::start(ctx.clone(), client.clone()),
+            room_settings: RoomSettings::start(ctx.clone(), client.clone()),
+            knocks: Knocks::start(ctx.clone(), client.clone()),
+        }
+    }
 }
 
 impl Session {
     /// Ends the session and hands back its client: hangs up a call, stops syncing and lets
     /// every task of the session wind down, so nothing uses the client or its stores after.
     async fn end(self) -> Client {
-        let Self { ctx, client, sync, rooms, open, crypto, settings, spaces, calls, _watchers } = self;
+        let Self { ctx, client, sync, rooms, open, crypto, settings, spaces, calls, features, _watchers } = self;
         // Dropping the parts aborts their watchers; a call sees its controls close and hangs up.
-        drop((rooms, open, crypto, settings, spaces, calls, _watchers));
+        drop((rooms, open, crypto, settings, spaces, calls, features, _watchers));
         sync.stop().await;
         ctx.tasks.end().await;
         client
@@ -219,6 +246,11 @@ async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, command: Command) {
         Command::LoginOAuth { server } => {
             if !matches!(phase, Phase::Active(_)) {
                 *phase = Phase::Pending { _login: ctx.tasks().task(auth::login_oauth(ctx.clone(), server)) };
+            }
+        }
+        Command::Auth(request) => {
+            if !matches!(phase, Phase::Active(_)) {
+                *phase = Phase::Pending { _login: ctx.tasks().task(auth::handle(ctx.clone(), request)) };
             }
         }
         Command::CancelLogin => {
@@ -331,6 +363,13 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         | Command::CancelVerification
         | Command::VerifyDevice(_)) => session.crypto.handle(command),
         Command::Settings(request) => session.settings.handle(request),
+        Command::Crypto(request) => session.crypto.request(request),
+        Command::Space(request) => session.spaces.handle(request),
+        Command::Search(request) => session.features.search.handle(request),
+        Command::History(request) => session.features.history.handle(request),
+        Command::UrlPreview(request) => session.features.url_previews.handle(request),
+        Command::RoomSettings(request) => session.features.room_settings.handle(request),
+        Command::Knock(request) => session.features.knocks.handle(request),
         Command::OpenLink(link) => session.settings.open_link(link),
         Command::SelectSpace(space) => session.spaces.select(space.as_deref().map(room_id)).await,
         Command::PaginateSpace => session.spaces.paginate(),
@@ -383,7 +422,8 @@ async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_s
     ];
     let crypto = Crypto::start(ctx.clone(), client.clone());
     let spaces = Spaces::start(ctx.clone(), client.clone()).await;
-    Ok(Session { ctx: ctx.clone(), client, sync, rooms, open: None, crypto, settings, spaces, calls, _watchers: watchers })
+    let features = Features::start(ctx, &client);
+    Ok(Session { ctx: ctx.clone(), client, sync, rooms, open: None, crypto, settings, spaces, calls, features, _watchers: watchers })
 }
 
 fn watch_sync(ctx: Arc<Ctx>, sync: Arc<SyncService>) -> Task {

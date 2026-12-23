@@ -17,10 +17,10 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc9478
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91", default-features = false, features = ["menu", "media-viewer"] }
 
-matrix-sdk = { version = "0.21.0", default-features = false, features = ["e2e-encryption", "automatic-room-key-forwarding", "bundled-sqlite", "rustls-aws-lc-rs", "markdown", "local-server", "experimental-send-custom-to-device"] }
+matrix-sdk = { version = "0.21.0", default-features = false, features = ["e2e-encryption", "automatic-room-key-forwarding", "bundled-sqlite", "rustls-aws-lc-rs", "markdown", "local-server", "sso-login", "qrcode", "experimental-search", "experimental-send-custom-to-device"] }
 matrix-sdk-base = { version = "0.21.0", default-features = false, features = ["e2e-encryption"] }
 matrix-sdk-ui = { version = "0.21.0", default-features = false, features = ["rustls-aws-lc-rs"] }
-ruma = { version = "0.18.0", features = ["html", "html-matrix"] }
+ruma = { version = "0.18.0", features = ["html", "html-matrix", "unstable-msc3245-v1-compat"] }
 eyeball = "0.8"
 eyeball-im = "0.9.1"
 imbl = "7.0.2"
