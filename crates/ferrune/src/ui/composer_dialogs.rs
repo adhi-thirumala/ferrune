@@ -35,7 +35,7 @@ pub fn build(s: &State, session: &Session, t: &Theme, dialog: &ComposerDialog, l
 }
 
 fn show(t: &Theme, key: &str, title: &str, body: El, footer: El, layer: &mut Vec<El>) {
-    Dialog::new(key, title).open(true).width(480.0).fit().on_close(close).child(body).footer(footer).build(&t.kit(), layer);
+    Dialog::new(key, title).open(true).body_padded(true).width(480.0).fit().on_close(close).child(body).footer(footer).build(&t.kit(), layer);
 }
 
 fn close(s: &mut State) {
@@ -162,7 +162,7 @@ fn help(session: &Session, t: &Theme, layer: &mut Vec<El>) {
             );
         }
     }
-    Dialog::new("command-help", "Commands").open(true).width(640.0).fit().on_close(close).child(body).build(&t.kit(), layer);
+    Dialog::new("command-help", "Commands").open(true).body_padded(true).width(640.0).fit().on_close(close).child(body).build(&t.kit(), layer);
 }
 
 fn upgrade(t: &Theme, version: &str, layer: &mut Vec<El>) {

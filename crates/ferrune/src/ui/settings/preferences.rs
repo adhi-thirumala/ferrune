@@ -93,9 +93,62 @@ fn spelling(s: &State, t: &Theme) -> El {
 
 fn language(t: &Theme, tag: &str, on: bool, enabled: bool, action: impl Fn(&mut State, bool, &mut Tx) + 'static) -> El {
     Checkbox::new(on)
-        .label(rune::spell::language_name(tag))
+        .label(language_name(tag))
         .disabled(!enabled)
         .on_toggle_tx(move |s: &mut State, tx: &mut Tx| action(s, !on, tx))
         .build(&t.kit())
         .key(format!("settings-spellcheck-{tag}"))
+}
+
+/// Hunspell dictionaries only come with their tags, which the system can't name on Linux.
+const LANGUAGES: [(&str, &str); 36] = [
+    ("ar", "Arabic"),
+    ("bg", "Bulgarian"),
+    ("br", "Breton"),
+    ("ca", "Catalan"),
+    ("cs", "Czech"),
+    ("da", "Danish"),
+    ("de", "German"),
+    ("el", "Greek"),
+    ("en", "English"),
+    ("es", "Spanish"),
+    ("et", "Estonian"),
+    ("eu", "Basque"),
+    ("fa", "Persian"),
+    ("fr", "French"),
+    ("gl", "Galician"),
+    ("he", "Hebrew"),
+    ("hi", "Hindi"),
+    ("hr", "Croatian"),
+    ("hu", "Hungarian"),
+    ("id", "Indonesian"),
+    ("is", "Icelandic"),
+    ("it", "Italian"),
+    ("ko", "Korean"),
+    ("lt", "Lithuanian"),
+    ("lv", "Latvian"),
+    ("nl", "Dutch"),
+    ("pl", "Polish"),
+    ("pt", "Portuguese"),
+    ("ro", "Romanian"),
+    ("ru", "Russian"),
+    ("sk", "Slovak"),
+    ("sl", "Slovenian"),
+    ("sv", "Swedish"),
+    ("tr", "Turkish"),
+    ("uk", "Ukrainian"),
+    ("vi", "Vietnamese"),
+];
+
+fn language_name(tag: &str) -> String {
+    let name = rune::spell::language_name(tag);
+    if name != tag {
+        return name;
+    }
+    let (base, region) = tag.split_once('-').unwrap_or((tag, ""));
+    match LANGUAGES.iter().find(|(known, _)| *known == base) {
+        Some((_, name)) if region.is_empty() => (*name).to_owned(),
+        Some((_, name)) => format!("{name} ({region})"),
+        None => name,
+    }
 }

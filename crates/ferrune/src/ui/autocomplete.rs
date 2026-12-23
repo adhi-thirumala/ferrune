@@ -212,7 +212,7 @@ pub fn popup(s: &State, t: &Theme, view: &RoomView, ac: &Autocomplete) -> El {
         Suggestions::Emoji(_) => "Emoji",
         Suggestions::Commands(_) | Suggestions::Usage(_) => "Commands",
     };
-    let item = |i: usize, lead: El, label: &str, detail: &str| {
+    let item = |i: usize, lead: Option<El>, label: &str, detail: &str| {
         let selected = i == ac.selected;
         row()
             .key(item_key(view.is_thread, i))
@@ -226,7 +226,7 @@ pub fn popup(s: &State, t: &Theme, view: &RoomView, ac: &Autocomplete) -> El {
             .radius(8.0)
             .fill(if selected { t.bg_tertiary_selected } else { Color::TRANSPARENT })
             .hover_fill(t.bg_tertiary_hovered)
-            .child(lead)
+            .children(lead)
             .child(text(label).font(font::BODY_MD_MEDIUM).color(t.text_primary).shrink().truncate())
             .child(text(detail).font(font::BODY_SM).color(t.text_secondary).shrink().truncate())
             .on_press({
@@ -238,18 +238,18 @@ pub fn popup(s: &State, t: &Theme, view: &RoomView, ac: &Autocomplete) -> El {
         Suggestions::Members(members) => members
             .iter()
             .enumerate()
-            .map(|(i, m)| item(i, avatar(s, t, &m.user_id, &m.name, m.avatar.as_ref(), 24.0), &m.name, &m.user_id))
+            .map(|(i, m)| item(i, Some(avatar(s, t, &m.user_id, &m.name, m.avatar.as_ref(), 24.0)), &m.name, &m.user_id))
             .collect(),
         Suggestions::Emoji(emoji) => emoji
             .iter()
             .enumerate()
             .map(|(i, e)| {
                 let code = e.shortcode().map(|c| format!(":{c}:")).unwrap_or_default();
-                item(i, text(e.as_str()).font(font::BODY_LG).w(24.0), &code, e.name())
+                item(i, Some(text(e.as_str()).font(font::BODY_LG).w(24.0)), &code, e.name())
             })
             .collect(),
         Suggestions::Commands(commands) => {
-            commands.iter().enumerate().map(|(i, command)| item(i, el(), &command.usage(), command.description)).collect()
+            commands.iter().enumerate().map(|(i, command)| item(i, None, &command.usage(), command.description)).collect()
         }
         Suggestions::Usage(command) => vec![
             col()

@@ -107,7 +107,9 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
     if let Some(reply) = &event.reply {
         body = body.child(reply_quote(s, t, reply));
     }
-    body = body.child(content(s, t, view, event)).children(uploads::progress(t, view, event)).children(url_preview::below(s, t, view, event));
+    let upload = uploads::progress(t, view, event);
+    let uploading = upload.is_some();
+    body = body.child(content(s, t, view, event)).children(upload).children(url_preview::below(s, t, view, event));
     if event.edited {
         body = body.child(text("(edited)").font(font::BODY_XS).color(t.text_secondary));
     }
@@ -142,6 +144,8 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
 
     let mut trailing = row().w(TRAILING).gap(4.0).justify_end().items_start().pt(2.0);
     match &event.send {
+        // The upload's own line says it.
+        _ if uploading => {}
         SendState::Sending | SendState::Uploading { .. } => trailing = trailing.child(text("Sending…").font(font::BODY_XS).color(t.text_secondary)),
         SendState::Failed { recoverable, reason } => {
             let (item, view_id) = (event.item.clone(), view.id.clone());

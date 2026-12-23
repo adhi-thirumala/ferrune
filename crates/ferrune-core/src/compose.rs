@@ -10,7 +10,10 @@ use matrix_sdk::ruma::events::{
     },
 };
 use pulldown_cmark::{Event, Options, Parser};
-use ruma::{UserId, html::Html};
+use ruma::{
+    UserId,
+    html::{Html, SanitizerConfig},
+};
 
 use crate::{
     html,
@@ -67,7 +70,8 @@ impl MessageBody {
             BodyText::Plain(text) => (text, None),
             BodyText::Html { html, plain } => {
                 let html = Html::parse(&html);
-                html.sanitize();
+                // Their text is code, not something to read.
+                html.sanitize_with(&SanitizerConfig::compat().remove_reply_fallback().remove_elements(["script", "style"]));
                 (plain, Some(FormattedBody::html(html.to_string())))
             }
         }
@@ -537,8 +541,7 @@ mod tests {
     fn typed_html_is_sanitized() {
         let body = MessageBody::new(BodyText::Html { html: "<b onclick=\"x()\">hi</b><script>x()</script>".into(), plain: "hi".into() });
         let html = html_of(body).expect("html");
-        assert!(html.starts_with("<b>hi</b>"), "{html}");
-        assert!(!html.contains("script") && !html.contains("onclick"), "{html}");
+        assert_eq!(html, "<b>hi</b>");
     }
 
     #[test]

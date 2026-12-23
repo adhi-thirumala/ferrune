@@ -211,9 +211,12 @@ pub fn dialog(s: &State, t: &Theme, uploads: &Uploads, layer: &mut Vec<El>) {
                 .on_submit(|s: &mut State, tx: &mut Tx| upload(s, false, tx)),
         ),
     };
-    let mut footer = row().w_full().gap(8.0).justify_end().child(
-        button(t, "upload-cancel", if several { "Cancel all" } else { "Cancel" }, Kind::Tertiary, false).on_press(composer_dialog_closed),
-    );
+    let mut footer = row().w_full().gap(8.0).justify_end();
+    if several || too_large.is_none() {
+        footer = footer.child(
+            button(t, "upload-cancel", if several { "Cancel all" } else { "Cancel" }, Kind::Tertiary, false).on_press(composer_dialog_closed),
+        );
+    }
     if several {
         footer = footer.child(button(t, "upload-all", "Upload all", Kind::Secondary, false).on_press(|s: &mut State, tx: &mut Tx| upload(s, true, tx)));
     }
@@ -222,13 +225,14 @@ pub fn dialog(s: &State, t: &Theme, uploads: &Uploads, layer: &mut Vec<El>) {
         Some(_) => button(t, "upload-skip", "Close", Kind::Primary, false).on_press(skip),
         None => button(t, "upload-confirm", "Upload", Kind::Primary, false).on_press(|s: &mut State, tx: &mut Tx| upload(s, false, tx)),
     });
-    Dialog::new("upload", title).open(true).width(480.0).fit().on_close(composer_dialog_closed).child(body).footer(footer).build(&t.kit(), layer);
+    Dialog::new("upload", title).open(true).body_padded(true).width(480.0).fit().on_close(composer_dialog_closed).child(body).footer(footer).build(&t.kit(), layer);
 }
 
 fn preview(s: &State, t: &Theme, staged: &Staged) -> El {
     let frame = el().w_full().h(240.0).radius(12.0).clip_rounded(12.0).fill(t.bg_subtle_secondary).center();
     let pixels = staged.preview.as_ref().and_then(|preview| s.images.pixels(None, preview, MediaSize::Original));
-    if let Some(pixels) = pixels {
+    // Nothing to measure until it has been decoded.
+    if let Some(pixels) = pixels.filter(|pixels| pixels.size().0 > 0) {
         let (w, h) = fit(pixels.size().0, pixels.size().1, 432.0, 240.0);
         return frame.child(el().key("upload-preview").role("img").label("Preview").size(w, h).pixels_fit(&pixels, SurfaceFit::Fill));
     }
