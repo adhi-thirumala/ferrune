@@ -464,6 +464,40 @@ pub(crate) async fn load_profile(ctx: Arc<Ctx>, client: Client, mut account: Acc
     }
 }
 
+/// A context with no session behind it, for unit tests of the self-contained features.
+#[cfg(test)]
+pub(crate) fn test_ctx(sink: Sink) -> Arc<Ctx> {
+    struct NoSecrets;
+    impl crate::SecretStore for NoSecrets {
+        fn read(&self, _account: &str) -> Result<Option<crate::Zeroizing<Vec<u8>>>, String> {
+            Ok(None)
+        }
+        fn write(&self, _account: &str, _secret: &[u8]) -> Result<(), String> {
+            Ok(())
+        }
+        fn delete(&self, _account: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let (internal, _rx) = mpsc::unbounded_channel();
+    let dir = std::env::temp_dir();
+    let paths = Arc::new(Paths { data: dir.clone(), cache: dir.clone() });
+    Arc::new(Ctx {
+        sink,
+        config: Arc::new(Config {
+            data_dir: dir.clone(),
+            cache_dir: dir,
+            device_name: "Ferrune test".into(),
+            client_name: "Ferrune test".into(),
+            client_uri: "https://ferrune.invalid".into(),
+            secrets: Arc::new(NoSecrets),
+        }),
+        paths,
+        internal,
+        tasks: Tasks::default(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

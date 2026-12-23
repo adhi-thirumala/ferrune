@@ -15,7 +15,7 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
-        create_room, members, settings::toggle, threads, time,
+        create_room, members, settings::toggle, threads, time, url_preview,
         widgets::{Kind, avatar, button, field, icon_button},
     },
 };
@@ -403,6 +403,9 @@ fn settings(s: &State, t: &Theme, room: &RoomView, details: &RoomDetails) -> El 
                 },
             )),
     );
+    body = body
+        .child(section(t, "Link previews"))
+        .child(col().px(16.0).child(url_preview::room_toggle(s, t, room, details)));
 
     col()
         .w_full()

@@ -198,6 +198,9 @@ pub struct Model {
     pub screen_sources: Option<Vec<ferrune_core::ScreenSource>>,
     // Message actions
     pub message_actions: Vec<ferrune_core::ActionUpdate>,
+    // Link previews
+    pub previews: HashMap<Arc<str>, Option<ferrune_core::LinkPreview>>,
+    pub preview_rooms: HashMap<Arc<str>, Option<bool>>,
 }
 
 impl Model {
@@ -274,6 +277,16 @@ impl Model {
                 _ => {}
             },
             Event::MessageAction(update) => self.message_actions.push(update),
+            Event::UrlPreview(update) => match update {
+                ferrune_core::PreviewUpdate::Previews(answers) => {
+                    for (link, preview) in answers.into_vec() {
+                        self.previews.insert(link, preview);
+                    }
+                }
+                ferrune_core::PreviewUpdate::Room { room, enabled } => {
+                    self.preview_rooms.insert(room, enabled);
+                }
+            },
             #[allow(unreachable_patterns)]
             _ => {}
         }
