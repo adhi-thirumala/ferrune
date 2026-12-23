@@ -177,6 +177,9 @@ pub struct RoomDetails {
     pub favourite: bool,
     pub low_priority: bool,
     pub notify: NotifyMode,
+    /// Messages since the user's read receipt, and those of them that mention the user.
+    pub unread_messages: u64,
+    pub unread_mentions: u64,
     /// Pinned event IDs, in pin order.
     pub pinned: Box<[Arc<str>]>,
     pub perms: Permissions,
@@ -207,6 +210,8 @@ impl ItemKey {
 #[derive(Clone, Debug)]
 pub enum TimelineRow {
     DateDivider { ts: i64 },
+    /// Before the first message by someone else that isn't marked as fully read. It moves as
+    /// soon as messages are marked, so it says where unread messages began only until then.
     ReadMarker,
     Start,
     Event(Box<EventRow>),

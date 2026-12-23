@@ -9,7 +9,7 @@ use matrix_sdk::{
     AuthApi, Client,
     notification_settings::NotificationSettings,
     ruma::{
-        MatrixToUri, MatrixUri, OwnedDeviceId, OwnedRoomId, RoomAliasId, UserId,
+        MatrixToUri, MatrixUri, OwnedDeviceId, OwnedEventId, OwnedRoomId, RoomAliasId, UserId,
         api::client::{
             discovery::get_authorization_server_metadata::v1::{
                 AccountManagementActionData, DeviceDeleteData, DeviceViewData,
@@ -141,12 +141,16 @@ impl Settings {
         ctx.tasks().spawn(async move { run(&ctx, &client, &push, request).await });
     }
 
-    /// Resolves a `matrix:` or matrix.to link to a joined room and asks the UI to open it.
+    /// Resolves a `matrix:` or matrix.to link to a joined room, or an event in one, and asks the
+    /// UI to open it.
     pub fn open_link(&self, link: String) {
         let (ctx, client) = (self.ctx.clone(), self.client.clone());
         ctx.tasks().spawn(async move {
             match resolve_link(&client, &link).await {
-                Ok(room) => ctx.emit(Event::Navigate(Arc::from(room.as_str()))),
+                Ok((room, None)) => ctx.emit(Event::Navigate(Arc::from(room.as_str()))),
+                Ok((room, Some(event))) => {
+                    ctx.emit(Event::NavigateToEvent { room: Arc::from(room.as_str()), event: Arc::from(event.as_str()) });
+                }
                 Err(err) => ctx.error("Couldn't open the link", err),
             }
         });
@@ -403,28 +407,32 @@ where
     })
 }
 
-async fn resolve_link(client: &Client, link: &str) -> Result<OwnedRoomId, String> {
+async fn resolve_link(client: &Client, link: &str) -> Result<(OwnedRoomId, Option<OwnedEventId>), String> {
     let id = match MatrixToUri::parse(link) {
         Ok(uri) => uri.id().clone(),
         Err(_) => MatrixUri::parse(link).map_err(|_| format!("{link} isn't a Matrix link"))?.id().clone(),
     };
+    let mut event = None;
     let room = match id {
         MatrixId::Room(room) => room,
         MatrixId::RoomAlias(alias) => resolve_alias(client, &alias).await?,
-        MatrixId::Event(room, _) => match OwnedRoomId::try_from(room) {
-            Ok(room) => room,
-            Err(alias) => resolve_alias(client, &alias).await?,
-        },
+        MatrixId::Event(room, id) => {
+            event = Some(id);
+            match OwnedRoomId::try_from(room) {
+                Ok(room) => room,
+                Err(alias) => resolve_alias(client, &alias).await?,
+            }
+        }
         MatrixId::User(user) => {
             return client
                 .get_dm_room(&user)
-                .map(|room| room.room_id().to_owned())
+                .map(|room| (room.room_id().to_owned(), None))
                 .ok_or_else(|| format!("You don't have a direct chat with {user} yet"));
         }
         _ => return Err(format!("{link} doesn't point at a room")),
     };
     match client.get_room(&room) {
-        Some(_) => Ok(room),
+        Some(_) => Ok((room, event)),
         None => Err(format!("You haven't joined {room}")),
     }
 }

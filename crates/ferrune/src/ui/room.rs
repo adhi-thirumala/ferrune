@@ -7,7 +7,7 @@ use ferrune_core::{
     vm::{Pagination, RoomDetails},
 };
 use rune::{
-    Color, Cursor, El, ScrollPos, ScrollSpec, Tx, col, el, icon, row, text,
+    El, ScrollPos, ScrollSpec, Tx, VisibleRows, col, el, icon, row, text,
 };
 
 use crate::{
@@ -17,12 +17,14 @@ use crate::{
     ui::{
         call, composer, knocks,
         message::{row_key, timeline_row},
+        navigate,
         room_info, search, threads,
         widgets::{Kind, avatar, button},
     },
 };
 
-/// Start loading older messages this close to the top.
+/// Start loading older messages this close to the top, and newer ones this close to the end of
+/// history.
 const PAGINATE_MARGIN: f32 = 800.0;
 
 pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
@@ -164,7 +166,8 @@ fn timeline(view: &RoomView, t: &Theme) -> El {
                 }
             },
         )
-        .virtual_rows_version((view.version, view.hover.clone(), t.dark));
+        .virtual_rows_version((view.version, view.hover.clone(), t.dark))
+        .on_visible_rows_detail(|s: &mut State, rows: VisibleRows| navigate::on_visible_rows(s, &rows));
     let mut header = col().w_full();
     if view.pagination == Pagination::Loading {
         header = header.child(row().h(40.0).center().child(text("Loading older messages…").font(font::BODY_SM).color(t.text_secondary)));
@@ -175,47 +178,30 @@ fn timeline(view: &RoomView, t: &Theme) -> El {
         .label("Message list")
         .grow(1.0)
         .min_h(0.0)
-        .scroll(ScrollSpec::stick_bottom())
+        // History stays put as newer messages load below it.
+        .scroll(if view.nav.detached { ScrollSpec::default() } else { ScrollSpec::stick_bottom() })
         .scroll_anchor()
         .on_scroll_offset_state(on_timeline_scroll)
         .child(header)
         .child(rows);
-    let mut stack = el().grow(1.0).min_h(0.0).child(scroller.w_full().h_full());
-    if !view.at_bottom {
-        stack = stack.child(
-            el().key("jump-to-latest")
-                .role("button")
-                .label("Jump to latest message")
-                .help("Jump to latest message")
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .pin(None, None, Some(24.0), Some(16.0))
-                .size(40.0, 40.0)
-                .radius(20.0)
-                .center()
-                .fill(t.bg_canvas)
-                .border(1.0, t.border_interactive_secondary)
-                .shadow(2.0, 8.0, Color::BLACK.alpha(0.12))
-                .child(icon(&icons::ARROW_DOWN, 20.0).color(t.icon_primary))
-                .on_press(|_: &mut State, tx: &mut Tx| tx.scroll_to_bottom("timeline")),
-        );
-    }
-    stack
+    let stack = el().grow(1.0).min_h(0.0).child(scroller.w_full().h_full());
+    stack.children(navigate::top_bar(t, view)).children(navigate::newer_loading(t, view)).children(navigate::latest_button(t, view))
 }
 
 fn on_timeline_scroll(s: &mut State, pos: ScrollPos, _: &mut Tx) {
     let Some(view) = s.room_mut() else { return };
-    let at_bottom = pos.max[1] - pos.offset[1] < 8.0;
-    let became_bottom = at_bottom && !view.at_bottom;
-    view.at_bottom = at_bottom;
+    let below = pos.max[1] - pos.offset[1];
+    view.at_bottom = below < 8.0;
     let paginate = pos.offset[1] < PAGINATE_MARGIN && view.pagination == Pagination::Idle;
     if paginate {
         view.pagination = Pagination::Loading;
         s.send(Command::Paginate);
     }
-    if became_bottom {
-        s.send(Command::MarkRead);
+    if let Some(view) = s.room_mut().filter(|view| view.nav.detached && view.nav.newer == Pagination::Idle && below < PAGINATE_MARGIN) {
+        view.nav.newer = Pagination::Loading;
+        s.send(Command::PaginateNewer);
     }
+    navigate::on_scroll(s);
 }
 
 fn typing_line(t: &Theme, view: &RoomView) -> El {

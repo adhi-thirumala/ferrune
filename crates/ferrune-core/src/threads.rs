@@ -21,7 +21,7 @@ use crate::{
     Command, Event,
     convert::{convert_content, one_line, profile_avatar, profile_name},
     engine::{Ctx, Task},
-    timeline::{PAGE, TimelineEvent, message_command, watch_items},
+    timeline::{PAGE, TimelineEvent, message_command, next_generation, watch_items},
     vm::{MediaRef, Pagination},
 };
 
@@ -70,8 +70,9 @@ impl OpenThread {
         let timeline = room
             .timeline_builder()
             .with_focus(TimelineFocus::Thread { thread_id })
-            // Distinct item IDs from the room's timeline, which shows the root too.
-            .with_internal_id_prefix(format!("{root}/"))
+            // Distinct item IDs from the room's timeline, which shows the root too. They key the
+            // UI's rows, where a slash (as in some event IDs) would separate a path.
+            .with_internal_id_prefix(format!("{}-", next_generation()))
             .build()
             .await;
         let timeline = match timeline {

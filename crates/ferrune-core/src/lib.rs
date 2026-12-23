@@ -52,7 +52,7 @@ pub use crypto::{CryptoRequest, CryptoUpdate};
 pub use devices::Device;
 pub use directory::{NewRoom, PublicRoom};
 pub use drafts::{DraftRequest, DraftUpdate};
-pub use eyeball_im::VectorDiff;
+pub use eyeball_im::{Vector, VectorDiff};
 pub use history::{HistoryRequest, HistoryUpdate};
 pub use knocks::{KnockRequest, KnockUpdate};
 pub use location::{LocationRequest, LocationUpdate};
@@ -67,6 +67,7 @@ pub use settings::{AccountInfo, AccountPage, CrossSigning, SettingsOp, SettingsR
 pub use spaces::{SpaceChild, SpaceHome, SpaceRequest, SpaceSummary};
 pub use stickers::{StickerRequest, StickerUpdate};
 pub use threads::{ThreadReply, ThreadSummary};
+pub use timeline::{Jump, Landing};
 use tokio::sync::mpsc;
 pub use url_previews::{PreviewRequest, PreviewUpdate};
 use vm::*;
@@ -121,7 +122,20 @@ pub enum Command {
     SetFavourite { room: Arc<str>, favourite: bool },
     SetMarkedUnread { room: Arc<str>, unread: bool },
 
+    /// Load older messages.
     Paginate,
+    /// Load newer messages into history a jump opened.
+    PaginateNewer,
+    /// Show this event, opening the room if needed: in the live timeline if it has the event,
+    /// else in the history around it. Answered with [`Event::TimelineOpened`] or
+    /// [`Event::Jumped`]; a later jump replaces one still under way.
+    JumpTo { room: Arc<str>, event: Arc<str> },
+    /// Show the first unread message of the open room; answered like [`Command::JumpTo`].
+    JumpToUnread,
+    /// Return to the live timeline, giving up any jump under way.
+    JumpToLatest,
+    /// The user read the history a jump opened to its end: carry on in the live timeline.
+    ContinueLive,
     /// `body` is Markdown; `mentions` are the user IDs it mentions, sent as `m.mentions`.
     Send { body: String, reply_to: Option<Arc<str>>, mentions: Box<[Arc<str>]> },
     Edit { item: ItemKey, body: String },
@@ -130,7 +144,10 @@ pub enum Command {
     RetrySend(ItemKey),
     CancelSend(ItemKey),
     SendFile(PathBuf),
+    /// Send a read receipt for the newest message.
     MarkRead,
+    /// Also move the read marker there, behind which the next visit finds its unread messages.
+    MarkFullyRead,
     Typing(bool),
 
     Media { media: MediaRef, size: MediaSize },
@@ -160,7 +177,8 @@ pub enum Command {
     Settings(SettingsRequest),
     /// Verify another session of this account with emoji.
     VerifyDevice(Arc<str>),
-    /// Open the room a `matrix:` or matrix.to link points at; answered with [`Event::Navigate`].
+    /// Open the room or event a `matrix:` or matrix.to link points at; answered with
+    /// [`Event::Navigate`] or [`Event::NavigateToEvent`].
     OpenLink(String),
 
     // Threads, spaces and room management
@@ -272,8 +290,26 @@ pub enum Event {
     RoomCount(Option<u32>),
     SwitcherRooms { query: String, rooms: Box<[Arc<RoomSummary>]> },
     Room(Option<RoomDetails>),
-    Timeline { room: Arc<str>, diffs: Vec<VectorDiff<Arc<TimelineRow>>> },
-    Pagination { room: Arc<str>, state: Pagination },
+    /// The open room's message list shows another timeline, of a higher generation than any
+    /// before: the live one, or history around an event. Later events of a lower generation are
+    /// about rows that are gone.
+    TimelineOpened {
+        room: Arc<str>,
+        generation: u64,
+        live: bool,
+        landing: Landing,
+        /// See [`Event::ReadMarker`].
+        read_marker: Option<Arc<str>>,
+        rows: Vector<Arc<TimelineRow>>,
+    },
+    Timeline { room: Arc<str>, generation: u64, diffs: Vec<VectorDiff<Arc<TimelineRow>>> },
+    /// The last event marked as fully read, or the row it belongs to once that is loaded.
+    ReadMarker { room: Arc<str>, generation: u64, event: Option<Arc<str>> },
+    Pagination { room: Arc<str>, generation: u64, state: Pagination },
+    /// Newer messages in history; [`Pagination::ReachedStart`] once it is at the newest.
+    PaginationNewer { room: Arc<str>, generation: u64, state: Pagination },
+    /// A jump ended without another timeline.
+    Jumped { room: Arc<str>, jump: Jump },
     Typing { room: Arc<str>, typing: Typing },
 
     Media { key: Arc<str>, size: MediaSize, bytes: Result<Arc<[u8]>, String> },
@@ -297,6 +333,8 @@ pub enum Event {
     Notify(Notify),
     /// Show this room (a resolved link).
     Navigate(Arc<str>),
+    /// Show this event (a resolved link to a message).
+    NavigateToEvent { room: Arc<str>, event: Arc<str> },
     /// Notifying unread messages across all joined rooms, for the taskbar or dock badge.
     Badge(u32),
 

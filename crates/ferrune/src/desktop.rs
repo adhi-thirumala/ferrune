@@ -18,7 +18,7 @@ use rune::{
 use rune_notify::{Click, Identity, Notification, NotificationImage};
 use tracing::warn;
 
-use crate::{APP_ID, app::State};
+use crate::{APP_ID, app::State, ui::navigate};
 
 /// Links the OS hands to Ferrune (`matrix:r/room:server`), and Windows notification clicks.
 pub const URL_SCHEME: &str = "matrix";
@@ -157,6 +157,11 @@ impl Desktop {
         }
     }
 
+    /// The window is the one the person is using.
+    pub fn focused(&self) -> bool {
+        self.focused
+    }
+
     pub fn has_tray(&self) -> bool {
         self.tray.is_some()
     }
@@ -244,6 +249,7 @@ impl Desktop {
             let mut note = Notification::new(id, &**title)
                 .body(body)
                 .info("room", &*notify.room)
+                .info("event", notify.event.as_deref().unwrap_or_default())
                 .group(&*notify.room)
                 .sound(sound);
             if let Some(bytes) = notify.avatar {
@@ -333,7 +339,11 @@ fn install_tray(app: AppHandle<State>, icon: TrayIcon) -> Option<Tray> {
 fn open_from_notification(app: &AppHandle<State>, click: &Click) {
     if let Some(room) = click.get("room") {
         let room = Arc::from(room);
-        app.update(move |s: &mut State, tx: &mut Tx| s.open_room(room, tx));
+        let event = click.get("event").filter(|event| !event.is_empty()).map(Arc::from);
+        app.update(move |s: &mut State, tx: &mut Tx| match event {
+            Some(event) => navigate::to_event(s, room, event, tx),
+            None => s.open_room(room, tx),
+        });
     }
     match click.activation_token() {
         Some(token) => app.activate(token),
@@ -349,6 +359,7 @@ pub fn on_window(s: &mut State, window: WindowHandle) {
 
 pub fn on_focus(s: &mut State, focused: bool, _: &mut Tx) {
     s.desktop.focused = focused;
+    navigate::on_focus(s);
 }
 
 /// Closing the window quits, unless the person keeps Ferrune in the tray.

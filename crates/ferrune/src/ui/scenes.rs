@@ -180,6 +180,10 @@ pub const SCENES: &[Scene] = &[
         session(s).room.as_mut().expect("home opens a room").right.threads = threads();
     }),
     ("thread", thread),
+    // Finding one's way in the timeline
+    ("unread-divider", |s| crate::ui::navigate::scenes::unread(s, 6)),
+    ("unread-pill", |s| crate::ui::navigate::scenes::unread(s, 60)),
+    ("jump-highlight", crate::ui::navigate::scenes::history),
     ("compose-menu", |s| {
         home(s);
         session(s).compose_menu = true;
@@ -501,7 +505,7 @@ fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
-fn message(id: &str, sender: &str, name: &str, minutes_ago: i64, body: &str) -> EventRow {
+pub fn message(id: &str, sender: &str, name: &str, minutes_ago: i64, body: &str) -> EventRow {
     EventRow {
         id: id.into(),
         item: ItemKey::preview(id),
@@ -524,7 +528,7 @@ fn message(id: &str, sender: &str, name: &str, minutes_ago: i64, body: &str) -> 
     }
 }
 
-fn home(s: &mut State) {
+pub fn home(s: &mut State) {
     let rooms: Vector<Arc<RoomSummary>> = [
         summary("!design:example.org", "Design", "Shipped the new room list 🎉", Some("Bob"), 2, 3, 1),
         summary("!bob:example.org", "Bob", "Lunch at 1?", None, 14, 1, 0),
@@ -602,6 +606,8 @@ fn home(s: &mut State) {
                 favourite: false,
                 low_priority: false,
                 notify: NotifyMode::Default,
+                unread_messages: 0,
+                unread_mentions: 0,
                 pinned: Box::new([]),
                 perms: Permissions { invite: true, kick: true, ban: true, edit_details: true, pin: true },
             }),
@@ -628,6 +634,7 @@ fn home(s: &mut State) {
             drop_hover: false,
             is_thread: false,
             right: RightPanel::default(),
+            nav: Default::default(),
         }),
         security: Security::default(),
         verification: None,

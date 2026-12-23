@@ -490,6 +490,8 @@ impl vm::RoomDetails {
             favourite: room.is_favourite(),
             low_priority: room.is_low_priority(),
             notify: notify_mode(room),
+            unread_messages: room.num_unread_messages(),
+            unread_mentions: room.num_unread_mentions(),
             pinned: room.pinned_event_ids().unwrap_or_default().iter().map(|id| Arc::from(id.as_str())).collect(),
             perms: power.as_ref().map_or_else(Default::default, |p| vm::Permissions {
                 invite: p.user_can_invite(&own),
