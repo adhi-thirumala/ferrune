@@ -6,7 +6,7 @@ use ferrune_core::{DeleteCheck, DeleteStep, LeaveCheck, LeftRoom, Rejoin, RoomSe
 use rune::{El, ScrollSpec, TextEdit, Tx, col, row, text};
 use rune_kit::Progress;
 
-use super::{dismiss, form_buttons, form_dialog, hint, note, send, state_mut, warning};
+use super::{dismiss, form_buttons, form_dialog, note, send, state_mut, warning};
 use crate::{
     app::State,
     theme::{Theme, font},
@@ -263,9 +263,8 @@ pub(super) fn delete_dialog(t: &Theme, dialog: &DeleteDialog, layer: &mut Vec<El
             };
             col()
                 .gap(16.0)
-                .child(form_heading(t, &format!("Deleting {}", check.name), &label))
-                .child(Progress::new(value).label(label).build(&t.kit()))
-                .child(hint(t, "You can hide this; deleting goes on while Ferrune is running."))
+                .child(form_heading(t, &format!("Deleting {}", check.name), "You can hide this; deleting goes on while Ferrune is running."))
+                .child(Progress::new(value).label(label).color(t.bg_accent).build(&t.kit()))
                 .child(row().justify_end().child(button(t, "room-delete-hide", "Hide", Kind::Secondary, true).on_press(close_delete)))
         }
         DeleteStage::Failed(err) => col()

@@ -115,8 +115,8 @@ pub(super) fn upgrade_dialog(state: &RoomSettingsState, t: &Theme, config: &Room
         };
         let body = col()
             .gap(16.0)
-            .child(form_heading(t, &format!("Upgrading {}", config.display_name), &label))
-            .child(Progress::new(value).label(label).build(&t.kit()));
+            .child(form_heading(t, &format!("Upgrading {}", config.display_name), "Keep Ferrune open until this is done."))
+            .child(Progress::new(value).label(label).color(t.bg_accent).build(&t.kit()));
         return form_dialog(t, "room-upgrade", 480.0, body, None, layer);
     }
 

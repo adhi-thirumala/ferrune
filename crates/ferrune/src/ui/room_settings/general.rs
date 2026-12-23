@@ -80,17 +80,15 @@ fn profile(s: &State, view: &SettingsView, config: &RoomConfig, t: &Theme) -> El
     let mut fields = section(t, "Profile")
         .gap(16.0)
         .child(row().gap(16.0).center_y().child(picture).child(beside))
-        .child(labelled(t, "room-settings-name", if config.is_space { "Space name" } else { "Room name" }, &view.name, name_locked.is_none(), |view| &mut view.name))
-        .children(name_locked.as_deref().map(|reason| hint(t, reason)))
-        .child(labelled(t, "room-settings-topic", if config.is_space { "Description" } else { "Topic" }, &view.topic, topic_locked.is_none(), |view| &mut view.topic))
-        .children(topic_locked.as_deref().map(|reason| hint(t, reason)));
+        .child(labelled(t, "room-settings-name", if config.is_space { "Space name" } else { "Room name" }, &view.name, name_locked.as_deref(), |view| &mut view.name))
+        .child(labelled(t, "room-settings-topic", if config.is_space { "Description" } else { "Topic" }, &view.topic, topic_locked.as_deref(), |view| &mut view.topic));
     if name_locked.is_none() || topic_locked.is_none() {
         let changed = changes(view, config) != (None, None);
         fields = fields.child(
             row()
                 .gap(8.0)
                 .justify_end()
-                .child(maybe_button(t, "room-settings-revert", "Cancel", Kind::Tertiary, changed.then_some(revert as fn(&mut State, &mut Tx))))
+                .children(changed.then(|| button(t, "room-settings-revert", "Cancel", Kind::Tertiary, false).on_press(revert)))
                 .child(maybe_button(t, "room-settings-save", "Save", Kind::Primary, changed.then_some(save as fn(&mut State, &mut Tx)))),
         );
     }

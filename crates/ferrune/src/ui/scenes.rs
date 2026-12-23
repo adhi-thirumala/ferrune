@@ -179,11 +179,13 @@ pub const SCENES: &[Scene] = &[
     ("room-settings-member", |s| {
         // What a member without any role sees.
         room_settings(s, room_settings::Tab::General);
-        let config = session(s).features.room_settings.view.as_mut().and_then(|view| view.config.as_mut()).expect("scene settings");
+        let config = settings_view(s).config.as_mut().expect("scene settings");
         config.power = Power::Level(0);
     }),
     ("room-settings-permissions", |s| {
         space_settings(s, room_settings::Tab::Roles);
+        let config = settings_view(s).config.as_mut().expect("scene settings");
+        (config.users, config.banned) = Default::default();
         session(s).features.room_settings.custom = Some(room_settings::CustomLevel {
             key: "room-permission-Invite".into(),
             target: room_settings::roles::Target::Permission(Permission::Invite),

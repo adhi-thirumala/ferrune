@@ -178,6 +178,10 @@ pub(super) fn space_picker(s: &State, t: &Theme, config: &RoomConfig, picked: &[
                 el().grow(1.0).shrink().child(
                     Checkbox::new(picked.contains(&space.id))
                         .label(name)
+                        .label_with({
+                            let name = name.to_owned();
+                            move |_, ink| text(name.as_str()).font(font::BODY_MD).color(ink)
+                        })
                         .on_toggle(move |s: &mut State| {
                             let Some(picked) = view_mut(s).and_then(|view| view.spaces.as_mut()) else { return };
                             match picked.iter().position(|space| *space == id) {

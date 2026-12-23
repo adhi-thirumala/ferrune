@@ -226,7 +226,7 @@ pub(super) fn view(s: &State, state: &RoomSettingsState, view: &SettingsView, co
     let (privileged, muted): (Vec<_>, Vec<_>) = config.users.iter().partition(|user| user.power > Power::Level(default));
     let mut people = section(t, "Privileged users").children(reason.as_deref().map(|reason| hint(t, reason)));
     if privileged.is_empty() {
-        people = people.child(description(t, "No users have specific privileges in this room."));
+        people = people.child(description(t, if config.is_space { "No users have specific privileges in this space." } else { "No users have specific privileges in this room." }));
     }
     people = people.children(privileged.iter().map(|u| user_row(&u.id, &u.name, u.avatar.as_ref(), u.power, u.is_self, u.can_change)));
     if reason.is_none() {

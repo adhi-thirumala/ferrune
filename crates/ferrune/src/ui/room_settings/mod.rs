@@ -439,15 +439,15 @@ fn warning(t: &Theme, body: &str) -> El {
         .child(text(body).font(font::BODY_MD).color(t.text_primary).wrap().grow(1.0).shrink())
 }
 
-/// A field with a label above it; `enabled` false makes it read-only.
-fn labelled(t: &Theme, key: &str, label: &str, edit: &TextEdit, enabled: bool, access: fn(&mut SettingsView) -> &mut TextEdit) -> El {
+/// A field with a label above it, read-only and explained below when it's `locked`.
+fn labelled(t: &Theme, key: &str, label: &str, edit: &TextEdit, locked: Option<&str>, access: fn(&mut SettingsView) -> &mut TextEdit) -> El {
     let input = field(t, key, edit, label, font::BODY_MD);
-    let input = if enabled {
+    let input = if locked.is_none() {
         input.on_edit_opt(move |s: &mut State| view_mut(s).map(access))
     } else {
         input.disabled(true).color(t.text_disabled).fill(t.bg_subtle_secondary)
     };
-    col().w_full().gap(6.0).child(text(label).font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(input)
+    col().w_full().gap(6.0).child(text(label).font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(input).children(locked.map(|reason| hint(t, reason)))
 }
 
 /// A button that is there but can't be pressed when `action` is `None`.
