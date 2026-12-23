@@ -20,7 +20,7 @@ use crate::{
         room_info::{PANEL_W, Panel, panel_header},
         settings::toggle,
         time,
-        widgets::{Kind, button, button_disabled, icon_button},
+        widgets::{Kind, button, icon_button},
     },
 };
 
@@ -228,7 +228,7 @@ fn list(t: &Theme, history: &HistoryState, files: &RoomFiles) -> El {
         .px(GRID_PAD)
         .scroll(ScrollSpec::default())
         .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, _: &mut Tx| {
-            let idle = history(s).and_then(|h| h.files.as_ref()).is_some_and(|files| files.state == FilesState::Idle);
+            let idle = self::history(s).and_then(|h| h.files.as_ref()).is_some_and(|files| files.state == FilesState::Idle);
             if idle && pos.max[1] - pos.offset[1] < NEAR_END {
                 more(s);
             }
@@ -507,7 +507,7 @@ fn number(t: &Theme, key: &str, label: &str, state: &NumberFieldState, range: st
         .integer()
         .allow_empty(false)
         .stepper(true)
-        .width(128.0)
+        .width(Some(128.0))
         .on_edit_opt(move |s: &mut State| export_mut(s).map(field))
         .build(&t.kit())
         .key(key)
