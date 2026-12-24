@@ -9,6 +9,7 @@ use ferrune_core::{
     Command,
     vm::{Content, EventRow, Media, MediaRef},
 };
+use ferrune_l10n::{Msg, msg, tr};
 #[cfg(not(target_os = "linux"))]
 use rune::MediaStream;
 use rune::{Cursor, El, MediaSource, Player, Tx, col, el, icon, row, text};
@@ -62,7 +63,7 @@ impl Default for PlayerState {
 }
 
 struct Failure {
-    message: &'static str,
+    message: Msg,
     detail: String,
 }
 
@@ -243,7 +244,7 @@ pub struct Status<'a> {
     /// Set once loaded, for a video to draw.
     pub player: Option<&'a Player>,
     /// Why it can't play, and the details.
-    pub failure: Option<(&'static str, &'a str)>,
+    pub failure: Option<(Msg, &'a str)>,
 }
 
 impl PlayerState {
@@ -272,9 +273,9 @@ impl PlayerState {
         current.player.is_none()
     }
 
-    fn fail(&mut self, message: &'static str, detail: String) {
+    fn fail(&mut self, message: Msg, detail: String) {
         if let Some(current) = self.current.take() {
-            tracing::info!("{message} ({}): {detail}", current.track.mime);
+            tracing::info!("couldn't play a file ({}): {detail}", current.track.mime);
             self.failed.insert(current.track.key, Failure { message, detail });
         }
     }
@@ -416,7 +417,7 @@ pub fn loaded(s: &mut State, key: &str, clip: Result<Clip, String>) {
             current.player = Some(player);
             current.clip = Some(clip);
         }
-        Err(err) => state.fail("This file couldn't be downloaded. Play it again to retry.", err),
+        Err(err) => state.fail(msg!("This file couldn't be downloaded. Play it again to retry."), err),
     }
     redraw_rows(s);
 }
@@ -436,7 +437,7 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     let Some(player) = &current.player else { return false };
     let next = match player.state() {
         rune::PlayerState::Failed(err) => {
-            state.fail("This file can't be played here. Download it to open it in another app.", err);
+            state.fail(msg!("This file can't be played here. Download it to open it in another app."), err);
             redraw_rows(s);
             return true;
         }
@@ -542,7 +543,7 @@ pub fn audio(s: &State, t: &Theme, view: &RoomView, event: &EventRow, media: &Me
                 .center_y()
                 .help(detail)
                 .child(icon(&icons::ERROR, 16.0).color(t.icon_critical))
-                .child(text(message).font(font::BODY_SM).color(t.text_critical).shrink().wrap())
+                .child(text(message.tr()).font(font::BODY_SM).color(t.text_critical).shrink().wrap())
                 // Audio files always have one.
                 .children(media.voice.is_some().then(|| message::download_button(t, &format!("{}-save", event.id), media, 28.0))),
         );
@@ -558,8 +559,8 @@ pub fn voice_controls(state: &PlayerState, t: &Theme, id: &str, track: &Track, w
     let speed = el()
         .key(format!("{id}-speed"))
         .role("button")
-        .label(format!("Playback speed {label}"))
-        .help("Playback speed")
+        .label(tr!("Playback speed {speed}", speed = label))
+        .help(tr!("Playback speed"))
         .focusable(true)
         .cursor(Cursor::Pointer)
         .w(40.0)
@@ -582,7 +583,7 @@ pub fn voice_controls(state: &PlayerState, t: &Theme, id: &str, track: &Track, w
     } else {
         row().gap(12.0).center_y().child(play).child(clock(t, &status, 76.0)).child(bars.w(BARS_WIDTH).shrink().min_w(0.0)).child(speed)
     };
-    controls.key(format!("{id}-voice")).role("group").label("Voice message")
+    controls.key(format!("{id}-voice")).role("group").label(tr!("Voice message"))
 }
 
 fn audio_controls(state: &PlayerState, t: &Theme, id: &str, track: &Track, media: &Media, place: Place, narrow: bool) -> El {
@@ -594,7 +595,7 @@ fn audio_controls(state: &PlayerState, t: &Theme, id: &str, track: &Track, media
     col()
         .key(format!("{id}-audio"))
         .role("group")
-        .label(format!("Audio file {}", media.name))
+        .label(tr!("Audio file {name}", name = media.name))
         .w(if narrow { NARROW_WIDTH } else { 360.0 })
         .gap(4.0)
         .child(
@@ -610,7 +611,7 @@ fn audio_controls(state: &PlayerState, t: &Theme, id: &str, track: &Track, media
 
 /// A round play or pause button.
 fn play_button(t: &Theme, id: &str, track: &Track, status: &Status, place: Place) -> El {
-    let (glyph, label) = if status.playing { (&icons::PAUSE_SOLID, "Pause") } else { (&icons::PLAY_SOLID, "Play") };
+    let (glyph, label) = if status.playing { (&icons::PAUSE_SOLID, tr!("Pause")) } else { (&icons::PLAY_SOLID, tr!("Play")) };
     let track = track.clone();
     el().key(format!("{id}-play"))
         .role("button")
@@ -648,7 +649,7 @@ pub fn seek_bar(kit: &rune_kit::Kit, id: &str, track: &Track, status: &Status) -
     rune_kit::Slider::new(format!("{id}-seek"), (status.position as f32).min(duration))
         .range(0.0..=duration.max(0.001))
         .keyboard_step(SKIP as f32)
-        .label("Position")
+        .label(tr!(ctx: "playback", "Position"))
         .hide_label()
         .value_text(clock_text(status))
         .control_size(rune_kit::ControlSize::Mini)
@@ -666,7 +667,7 @@ fn waveform_bar(t: &Theme, id: &str, track: &Track, status: &Status, waveform: &
     headless::Slider::new(format!("{id}-waveform"), status.position.min(duration) as f32)
         .range(0.0..=duration.max(0.001) as f32)
         .keyboard_step(SKIP as f32)
-        .label("Position")
+        .label(tr!(ctx: "playback", "Position"))
         .disabled(duration == 0.0)
         .on_change(move |s: &mut State, value, done| seek(s, &track, f64::from(value), done))
         .content(bars(t, bar_levels(waveform, BARS).into_iter().enumerate().map(|(i, level)| (level, i < played))))

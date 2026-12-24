@@ -15,6 +15,7 @@ use ferrune_core::{
     Command, LinkPreview, PreviewRequest, PreviewUpdate,
     vm::{EventRow, MediaSize},
 };
+use ferrune_l10n::{tr, trn};
 use rune::{Cursor, El, SurfaceFit, Tx, col, el, icon, row, text};
 
 use crate::{
@@ -189,11 +190,9 @@ fn group(s: &State, t: &Theme, event: &EventRow, cards: &[LinkPreview], total: u
     if total > SHOWN {
         let (id, expand) = (event.id.clone(), !expanded);
         let label = if expanded {
-            "Show fewer previews".to_owned()
-        } else if total - SHOWN == 1 {
-            "Show 1 other preview".to_owned()
+            tr!("Show fewer previews").to_owned()
         } else {
-            format!("Show {} other previews", total - SHOWN)
+            trn!("Show {n} other preview", "Show {n} other previews", total - SHOWN)
         };
         stack = stack.child(
             el()
@@ -219,7 +218,7 @@ fn group(s: &State, t: &Theme, event: &EventRow, cards: &[LinkPreview], total: u
 fn card(s: &State, t: &Theme, event_id: &Arc<str>, index: usize, preview: &LinkPreview) -> El {
     let url = preview.url.clone();
     let title = preview.title.as_deref().or(preview.site_name.as_deref()).unwrap_or(&url);
-    let label = format!("Link preview: {title}");
+    let label = tr!("Link preview: {title}", title);
     let mut body = col()
         .key(format!("{event_id}-preview-{index}"))
         .role("group")
@@ -235,7 +234,7 @@ fn card(s: &State, t: &Theme, event_id: &Arc<str>, index: usize, preview: &LinkP
         let mut cover = el()
             .key(format!("{event_id}-preview-{index}-image"))
             .role("link")
-            .label(format!("Open {url}"))
+            .label(tr!("Open {url}", url))
             .href(&*url)
             .cursor(Cursor::Pointer)
             .w_full()
@@ -287,7 +286,7 @@ fn card(s: &State, t: &Theme, event_id: &Arc<str>, index: usize, preview: &LinkP
             el()
                 .key(format!("{event_id}-preview-{index}-open"))
                 .role("link")
-                .label(format!("Open {close_url}"))
+                .label(tr!("Open {url}", url = close_url))
                 .href(&*close_url)
                 .cursor(Cursor::Pointer)
                 .size(28.0, 28.0)
@@ -300,8 +299,8 @@ fn card(s: &State, t: &Theme, event_id: &Arc<str>, index: usize, preview: &LinkP
             el()
                 .key(format!("{event_id}-preview-{index}-hide"))
                 .role("button")
-                .label("Hide link previews")
-                .help("Hide the link previews of this message")
+                .label(tr!("Hide link previews"))
+                .help(tr!("Hide the link previews of this message"))
                 .focusable(true)
                 .cursor(Cursor::Pointer)
                 .size(28.0, 28.0)
@@ -343,11 +342,11 @@ pub fn room_toggle(s: &State, t: &Theme, room: &Arc<str>, encrypted: bool) -> El
     }
     let on = session.map(|session| session.features.url_previews.enabled(s, room, encrypted)).unwrap_or(false);
     let help = if encrypted {
-        "Link previews are off by default in encrypted rooms because your homeserver learns every link it previews. Turning them on sends the links in this room to your homeserver."
+        tr!("Link previews are off by default in encrypted rooms because your homeserver learns every link it previews. Turning them on sends the links in this room to your homeserver.")
     } else {
-        "Show link previews under messages in this room."
+        tr!("Show link previews under messages in this room.")
     };
-    toggle(t, "room-settings-url-previews", "URL previews", Some(help), on, true, |s, on, _| set_room_enabled(s, on))
+    toggle(t, "room-settings-url-previews", tr!("URL previews"), Some(help), on, true, |s, on, _| set_room_enabled(s, on))
 }
 
 fn set_room_enabled(s: &mut State, enabled: bool) {

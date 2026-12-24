@@ -12,6 +12,7 @@ use ferrune_core::{
     Command, Event, Jump, Landing,
     vm::{Pagination, TimelineRow},
 };
+use ferrune_l10n::{tr, trn};
 use imbl::Vector;
 use rune::{Beat, Color, Cursor, El, Sequence, Tx, VisibleRows, el, icon, row, text};
 
@@ -225,7 +226,7 @@ pub fn apply(s: &mut State, event: Event, tx: &mut Tx) {
                         // Reading on from the end of history failed; scrolling there tries again.
                         view.nav.newer = Pagination::Idle;
                     }
-                    s.toast(format!("Couldn't show the message: {why}"), true);
+                    s.toast(tr!("Couldn't show the message: {why}", why), true);
                 }
             }
         }
@@ -472,7 +473,7 @@ pub fn highlight(t: &Theme, view: &RoomView, event_id: Option<&str>) -> Option<E
 /// a jump is loading.
 pub fn top_bar(t: &Theme, view: &RoomView) -> Option<El> {
     let content = if view.nav.loading {
-        status_pill(t, "Loading message…").key("jump-loading")
+        status_pill(t, tr!("Loading message…")).key("jump-loading")
     } else if offers_unread(view) {
         pill(t)
             .key("unread-bar")
@@ -482,7 +483,7 @@ pub fn top_bar(t: &Theme, view: &RoomView) -> Option<El> {
                 row()
                     .key("jump-to-unread")
                     .role("button")
-                    .label("Jump to first unread message")
+                    .label(tr!("Jump to first unread message"))
                     .focusable(true)
                     .cursor(Cursor::Pointer)
                     .h(34.0)
@@ -493,10 +494,10 @@ pub fn top_bar(t: &Theme, view: &RoomView) -> Option<El> {
                     .radius(17.0)
                     .hover_fill(t.bg_tertiary_hovered)
                     .child(icon(&icons::ARROW_UP, 18.0).color(t.icon_primary))
-                    .child(text("Jump to first unread").font(font::BODY_SM_SEMI).color(t.text_primary))
+                    .child(text(tr!("Jump to first unread")).font(font::BODY_SM_SEMI).color(t.text_primary))
                     .on_press(to_unread),
             )
-            .child(icon_button(t, "dismiss-unread", &icons::CLOSE, "Mark as read", 28.0).on_press(dismiss_unread))
+            .child(icon_button(t, "dismiss-unread", &icons::CLOSE, tr!("Mark as read"), 28.0).on_press(dismiss_unread))
     } else {
         return None;
     };
@@ -511,7 +512,7 @@ pub fn newer_loading(t: &Theme, view: &RoomView) -> Option<El> {
             .key("newer-loading")
             .pin(Some(0.0), None, Some(0.0), Some(16.0))
             .center()
-            .child(status_pill(t, "Loading newer messages…"))
+            .child(status_pill(t, tr!("Loading newer messages…")))
     })
 }
 
@@ -536,11 +537,9 @@ pub fn latest_button(t: &Theme, view: &RoomView) -> Option<El> {
     }
     let (unread, mentions) = view.details.as_ref().map_or((0, 0), |d| (d.unread_messages, d.unread_mentions));
     let label = match (unread, mentions) {
-        (0, _) => "Jump to latest message".to_owned(),
-        (1, 0) => "Jump to latest message, 1 unread message".to_owned(),
-        (n, 0) => format!("Jump to latest message, {n} unread messages"),
-        (n, 1) => format!("Jump to latest message, {n} unread, 1 mention"),
-        (n, m) => format!("Jump to latest message, {n} unread, {m} mentions"),
+        (0, _) => tr!("Jump to latest message").to_owned(),
+        (n, 0) => trn!("Jump to latest message, {n} unread message", "Jump to latest message, {n} unread messages", n),
+        (unread, n) => trn!("Jump to latest message, {unread} unread, {n} mention", "Jump to latest message, {unread} unread, {n} mentions", n, unread),
     };
     let mut button = el()
         .key("jump-to-latest")

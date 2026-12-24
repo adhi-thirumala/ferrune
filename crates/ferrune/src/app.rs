@@ -14,6 +14,7 @@ use ferrune_core::{
         RoomSummary, Security, TimelineRow, Typing, Verification,
     },
 };
+use ferrune_l10n::tr;
 use imbl::Vector;
 use rune::{TextEdit, Tx, Waker};
 
@@ -357,7 +358,7 @@ impl State {
             Event::OpenUrl(url) => {
                 // Sign-in pages carry secrets in their address.
                 if let Err(err) = tx.open_url_redacted(&url) {
-                    self.toast(format!("Couldn't open your browser ({err:?}). Open this link: {url}"), true);
+                    self.toast(tr!("Couldn't open your browser ({err}). Open this link: {url}", err = format_args!("{err:?}"), url), true);
                 }
             }
             Event::LoggedIn(account) => {
