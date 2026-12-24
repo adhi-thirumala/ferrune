@@ -1,5 +1,6 @@
 //! The popup that offers a new version, and the updater's news.
 
+use ferrune_l10n::tr;
 use rune::{El, Tx, row};
 use rune_kit::{Progress, Toast, ToastRegion};
 use rune_update::service::QuitDecision;
@@ -16,7 +17,7 @@ use crate::{
 pub fn poll(s: &mut State, tx: &mut Tx) {
     let polled = s.updates.poll();
     if let Some(err) = polled.error {
-        s.toast(format!("Couldn't install the update: {err}"), true);
+        s.toast(tr!("Couldn't install the update: {err}", err), true);
     }
     if polled.quit {
         tx.quit();
@@ -32,7 +33,7 @@ pub fn may_restart(s: &State) -> QuitDecision {
 pub fn open_release(s: &mut State, version: &str, tx: &mut Tx) {
     let url = release_url(version);
     if let Err(err) = tx.open_url(&url) {
-        s.toast(format!("Couldn't open your browser ({err:?}). Open this link: {url}"), true);
+        s.toast(tr!("Couldn't open your browser ({err}). Open this link: {url}", err = format_args!("{err:?}"), url), true);
     }
 }
 
@@ -44,24 +45,24 @@ pub fn popup(s: &State, t: &Theme) -> Option<El> {
     }
     let (status, version) = s.updates.prompt()?;
     let (title, line) = match status {
-        Status::Available { installs: true, .. } => ("Update available", format!("Ferrune {version} is available.")),
+        Status::Available { installs: true, .. } => (tr!("Update available"), tr!("Ferrune {version} is available.", version)),
         Status::Available { installs: false, .. } => {
-            ("Update available", format!("Ferrune {version} is available. Download it from the release page."))
+            (tr!("Update available"), tr!("Ferrune {version} is available. Download it from the release page.", version))
         }
-        Status::Ready { .. } => ("Update ready", format!("Restart Ferrune when it suits you to finish updating to {version}.")),
-        Status::Failed { error, .. } => ("Update failed", format!("Couldn't update to Ferrune {version}: {error}")),
-        _ => ("Updating Ferrune", format!("Downloading Ferrune {version}. You can keep using Ferrune.")),
+        Status::Ready { .. } => (tr!("Update ready"), tr!("Restart Ferrune when it suits you to finish updating to {version}.", version)),
+        Status::Failed { error, .. } => (tr!("Update failed"), tr!("Couldn't update to Ferrune {version}: {error}", version, error)),
+        _ => (tr!("Updating Ferrune"), tr!("Downloading Ferrune {version}. You can keep using Ferrune.", version)),
     };
     let mut actions = row().gap(8.0).pt(4.0);
     actions = match status {
-        Status::Available { installs: true, .. } => actions.child(download(t, "update-popup-get", "Update now")),
-        Status::Available { installs: false, .. } => actions.child(release(t, "update-popup-get", "Open release page", Kind::Primary, version)),
+        Status::Available { installs: true, .. } => actions.child(download(t, "update-popup-get", tr!("Update now"))),
+        Status::Available { installs: false, .. } => actions.child(release(t, "update-popup-get", tr!("Open release page"), Kind::Primary, version)),
         Status::Ready { .. } => actions.child(restart(t, "update-popup-restart")),
-        Status::Failed { .. } => actions.child(download(t, "update-popup-get", "Try again")),
+        Status::Failed { .. } => actions.child(download(t, "update-popup-get", tr!("Try again"))),
         _ => actions,
     };
     if let Status::Available { installs: true, .. } | Status::Ready { .. } = status {
-        actions = actions.child(release(t, "update-popup-notes", "What's new", Kind::Secondary, version));
+        actions = actions.child(release(t, "update-popup-notes", tr!("What's new"), Kind::Secondary, version));
     }
     let kit = t.kit();
     let dismissed = version.to_owned();
@@ -80,7 +81,7 @@ pub fn download(t: &Theme, key: &str, label: &str) -> El {
 }
 
 pub fn restart(t: &Theme, key: &str) -> El {
-    button(t, key, "Restart to update", Kind::Primary, false).on_press(|s: &mut State| s.updates.restart())
+    button(t, key, tr!("Restart to update"), Kind::Primary, false).on_press(|s: &mut State| s.updates.restart())
 }
 
 pub fn release(t: &Theme, key: &str, label: &str, kind: Kind, version: &str) -> El {
@@ -96,5 +97,5 @@ pub fn progress(t: &Theme, status: &Status) -> Option<El> {
         _ => return None,
     };
     let bar = Progress::new(fraction).height(4.0).color(t.bg_accent).track_color(t.bg_subtle_primary);
-    Some(bar.build(&t.kit()).label("Update progress"))
+    Some(bar.build(&t.kit()).label(tr!("Update progress")))
 }

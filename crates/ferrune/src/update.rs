@@ -15,6 +15,7 @@ use std::{
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use ferrune_l10n::{Msg, msg};
 use rune::{Waker, prefs::Prefs};
 use rune_update::{
     config::UpdaterConfig,
@@ -432,7 +433,7 @@ fn platform(installer: Option<Installer>, source: &Source, config: UpdaterConfig
 /// Says that a release exists. It has no way to download or install one.
 struct Notifier(Arc<UpdateEngine>);
 
-const NOT_OURS: &str = "Ferrune can't replace this copy of itself";
+const NOT_OURS: Msg = msg!("Ferrune can't replace this copy of itself");
 
 impl Platform for Notifier {
     fn version(&self) -> &str {
@@ -440,8 +441,8 @@ impl Platform for Notifier {
     }
 
     fn check(&self) -> Result<Option<Target>, String> {
-        let os = TargetOs::current().ok_or(NOT_OURS)?;
-        let arch = TargetArch::current().ok_or(NOT_OURS)?;
+        let os = TargetOs::current().ok_or(NOT_OURS.tr())?;
+        let arch = TargetArch::current().ok_or(NOT_OURS.tr())?;
         let install = match os {
             TargetOs::Linux => InstallKind::Linux(LinuxPkgKind::Unknown),
             TargetOs::Macos => InstallKind::MacosApp,
@@ -458,11 +459,11 @@ impl Platform for Notifier {
     }
 
     fn stage(&self, _: Report<'_>) -> Result<(), String> {
-        Err(NOT_OURS.into())
+        Err(NOT_OURS.tr().into())
     }
 
     fn install(&self) -> Result<(), String> {
-        Err(NOT_OURS.into())
+        Err(NOT_OURS.tr().into())
     }
 }
 
