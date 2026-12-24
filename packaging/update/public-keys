@@ -1,8 +1,8 @@
-# Ed25519 public keys that Ferrune accepts update manifests from, one standard-base64 key per
-# line. They are built into the app (crates/ferrune/src/update.rs).
+# Ed25519 public keys that Ferrune for Windows and macOS accepts update manifests from, one
+# standard-base64 key per line. They are built into the app (crates/ferrune/src/update.rs).
 #
 # With no key here, Ferrune only says that a new version exists and links to the release: it never
-# downloads or installs anything.
+# downloads or installs anything. Linux packages contain no updater.
 #
 # To turn self-updating on, run once, outside the repository (the revision is Rune's in Cargo.toml):
 #

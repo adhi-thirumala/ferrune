@@ -43,6 +43,7 @@ pub struct State {
     next_toast: u64,
     pub desktop: Desktop,
     pub calls: crate::ui::call::Calls,
+    #[cfg(any(windows, target_os = "macos", test))]
     pub updates: crate::update::Updates,
     /// The open context menu where the system has no native ones (Linux).
     pub popup_menu: Option<rune::PopupMenuRequest>,
@@ -246,14 +247,11 @@ impl State {
             next_toast: 0,
             desktop,
             calls: crate::ui::call::Calls::default(),
+            #[cfg(any(windows, target_os = "macos", test))]
             updates: crate::update::Updates::off(),
             popup_menu: None,
             sounds: crate::sounds::Sounds::default(),
         }
-    }
-
-    pub fn with_updates(self, updates: crate::update::Updates) -> Self {
-        Self { updates, ..self }
     }
 
     pub fn setup(&mut self, waker: Waker) {

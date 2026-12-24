@@ -8,6 +8,7 @@ mod notifications;
 mod preferences;
 mod security;
 mod sessions;
+#[cfg(any(windows, target_os = "macos", test))]
 mod updates;
 
 use std::{path::PathBuf, sync::Arc};
@@ -226,9 +227,6 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
                         view.form = None;
                         view.error = None;
                     }
-                    if tab == Tab::Help {
-                        s.updates.watch();
-                    }
                 })
         }));
     let data = &session.settings_data;
@@ -239,7 +237,13 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
         Tab::Appearance => appearance::view(s, t),
         Tab::Preferences => preferences::view(s, t),
         Tab::Security => security::view(s, session, view, t),
-        Tab::Help => help::view(s, session, t),
+        Tab::Help => help::view(session, t),
+    };
+    #[cfg(any(windows, target_os = "macos", test))]
+    let body = match view.tab {
+        Tab::Help => body.child(updates::about(s, t)),
+        Tab::Preferences => body.child(updates::preferences(s, t)),
+        _ => body,
     };
     let content = col()
         .grow(1.0)

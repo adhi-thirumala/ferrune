@@ -32,6 +32,7 @@ pub mod stickers;
 pub mod switcher;
 pub mod threads;
 mod time;
+#[cfg(any(windows, target_os = "macos", test))]
 pub mod update;
 pub mod uploads;
 pub mod url_preview;
@@ -74,6 +75,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = Theme::get(dark);
     // Overlays (menus, dialogs, viewers) stack above the window in this order.
     let mut layer = Vec::new();
+    #[cfg(any(windows, target_os = "macos", test))]
+    layer.extend(update::popup(s, t));
     let body = match &s.phase {
         Phase::Starting => splash(t),
         Phase::RestoreFailed(err) => login::restore_failed(err, t),
@@ -83,7 +86,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if !s.toasts.is_empty() {
         layer.push(toasts(s, t));
     }
-    layer.extend(update::toast(s, t));
     if let Some(menu) = &s.popup_menu {
         let menu = rune_kit::Menu::from_popup_menu("popup-menu", menu, |s: &mut State, picked, tx: &mut Tx| {
             s.popup_menu = None;

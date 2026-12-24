@@ -38,7 +38,7 @@
               wayland libxkbcommon libxcb libx11
               libxcomposite libxdamage libxext libxfixes libxrandr
               vulkan-loader libglvnd libdrm libgbm libva
-              fontconfig icu openssl
+              fontconfig icu
               alsa-lib libpulseaudio libopus pipewire
               glib gstreamer gst-plugins-base
             ];

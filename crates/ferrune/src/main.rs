@@ -14,6 +14,7 @@ mod secrets;
 mod sounds;
 mod theme;
 mod ui;
+#[cfg(any(windows, target_os = "macos", test))]
 mod update;
 
 use std::sync::Arc;
@@ -21,11 +22,12 @@ use std::sync::Arc;
 use ferrune_core::{Command, Config, Engine};
 use rune::{App, AppSpec, Tx, WindowHandle, dirs::AppDirs, prefs::Prefs};
 
-use crate::{app::State, desktop::Desktop, update::Updates};
+use crate::{app::State, desktop::Desktop};
 
 const APP_ID: &str = "im.ferrune.Ferrune";
 
 fn main() {
+    #[cfg(any(windows, target_os = "macos"))]
     update::startup();
     let headless = rune::is_headless();
     rune::set_app_id(APP_ID);
@@ -89,12 +91,16 @@ fn main() {
             return;
         }
     };
-    let updates = Updates::start(handle.clone(), &dirs, &desktop.prefs);
-    app = app.init(move || State::new(Some(engine), desktop).with_updates(updates)).on_ready(move |_| {
+    app = app.init(move || State::new(Some(engine), desktop)).on_ready(move |_| {
         handle.update(|s: &mut State, tx: &mut Tx| {
             s.desktop.apply_fonts(tx);
             s.send(Command::Restore);
         });
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let (app, dirs) = (handle.clone(), dirs.clone());
+            handle.update(move |s: &mut State, _| update::start(s, app, &dirs));
+        }
     });
     app.run();
 }

@@ -3,7 +3,7 @@
 use rune::{El, LoginItemStatus, Tx, col};
 use rune_kit::Checkbox;
 
-use super::{description, section, toggle, updates};
+use super::{description, section, toggle};
 use crate::{app::State, theme::Theme, ui::composer};
 
 pub(super) fn view(s: &State, t: &Theme) -> El {
@@ -43,7 +43,7 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
         true,
         |s, on, tx| s.desktop.update(|p| p.url_previews = on, tx),
     ));
-    col().child(startup).child(composer_section(s, t)).child(spelling(s, t)).child(timeline).child(updates::preferences(s, t))
+    col().child(startup).child(composer_section(s, t)).child(spelling(s, t)).child(timeline)
 }
 
 fn composer_section(s: &State, t: &Theme) -> El {

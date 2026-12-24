@@ -309,12 +309,14 @@ jobs:
           if-no-files-found: error
 
       # What `rune bundle` built and its hashes, for the update manifest. Every platform's receipt
-      # has the same name.
+      # has the same name. Linux packages don't update themselves.
       - name: Name bundle receipt
+        if: matrix.platform != 'linux'
         shell: bash
         run: mv dist/ferrune.bundle.json "dist/${{ matrix.name }}.bundle.json"
 
       - name: Upload bundle receipt
+        if: matrix.platform != 'linux'
         uses: actions/upload-artifact@v7
         with:
           name: receipt-${{ matrix.name }}

@@ -39,8 +39,10 @@ use crate::{
         spaces::{AddDialog, LeaveChoice, LeaveDialog},
         switcher::Switcher,
     },
-    update::Status,
 };
+
+#[cfg(any(windows, target_os = "macos", test))]
+use crate::update::Status;
 
 type Scene = (&'static str, fn(&mut State));
 
@@ -618,20 +620,20 @@ pub const SCENES: &[Scene] = &[
         });
     }),
     // Updates
-    ("update-downloading", |s| updates(s, Tab::Help, Status::Downloading { version: "0.2.0".into(), fraction: Some(0.42) })),
-    ("update-ready", |s| updates(s, Tab::Help, Status::Ready { version: "0.2.0".into() })),
-    ("update-available", |s| updates(s, Tab::Help, Status::Available { version: "0.2.0".into() })),
-    ("update-current", |s| updates(s, Tab::Help, Status::UpToDate)),
-    ("update-failed", |s| updates(s, Tab::Help, Status::Failed("Ed25519 signature verification failed against all trusted public keys".into()))),
+    #[cfg(any(windows, target_os = "macos", test))]
+    ("update-popup", |s| popup(s, Status::Available { version: "0.2.0".into(), installs: true })),
+    #[cfg(any(windows, target_os = "macos", test))]
+    ("update-popup-release", |s| popup(s, Status::Available { version: "0.2.0".into(), installs: false })),
+    #[cfg(any(windows, target_os = "macos", test))]
+    ("update-popup-progress", |s| popup(s, Status::Downloading { version: "0.2.0".into(), fraction: Some(0.42) })),
+    #[cfg(any(windows, target_os = "macos", test))]
+    ("update-popup-ready", |s| popup(s, Status::Ready { version: "0.2.0".into() })),
+    #[cfg(any(windows, target_os = "macos", test))]
+    ("update-popup-failed", |s| popup(s, Status::Failed { version: Some("0.2.0".into()), error: "checksum mismatch".into() })),
+    #[cfg(any(windows, target_os = "macos", test))]
+    ("update-help", |s| updates(s, Tab::Help, Status::Available { version: "0.2.0".into(), installs: true })),
+    #[cfg(any(windows, target_os = "macos", test))]
     ("update-preferences", |s| updates(s, Tab::Preferences, Status::UpToDate)),
-    ("update-toast", |s| {
-        home(s);
-        s.updates.status = Status::Ready { version: "0.2.0".into() };
-    }),
-    ("update-toast-available", |s| {
-        home(s);
-        s.updates.status = Status::Available { version: "0.2.0".into() };
-    }),
     ("toasts", |s| {
         home(s);
         s.toast("Link copied", false);
@@ -1453,12 +1455,16 @@ pub fn home(s: &mut State) {
     }));
 }
 
-/// The settings dialog on `tab` of a Ferrune that installs its own updates; the toast is put off.
+#[cfg(any(windows, target_os = "macos", test))]
+fn popup(s: &mut State, status: Status) {
+    home(s);
+    s.updates.status = status;
+}
+
+#[cfg(any(windows, target_os = "macos", test))]
 fn updates(s: &mut State, tab: Tab, status: Status) {
     settings(s, tab);
     s.updates.status = status;
-    s.updates.installs = true;
-    s.desktop.prefs.deferred_update = Some(("0.2.0".into(), i64::MAX));
 }
 
 /// The settings dialog on `tab`, with what the engine reports for a password account.

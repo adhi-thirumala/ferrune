@@ -60,9 +60,6 @@ const SPELLCHECK: &str = "composer.spellcheck";
 const SPELL_LANGUAGES: &str = "composer.spellcheck_languages";
 const DIRECTORY_SERVERS: &str = "directory.servers";
 const PLACEMENT: &str = "window.placement";
-const AUTO_UPDATE: &str = "updates.automatic";
-const UPDATE_ON_QUIT: &str = "updates.on_quit";
-const DEFERRED_UPDATE: &str = "updates.deferred";
 
 /// [`WindowPlacement`] as a plain tuple `Prefs` can store.
 type SavedPlacement = ((i32, i32), (u32, u32), f64, bool, bool, Option<((i32, i32), (u32, u32))>);
@@ -172,12 +169,6 @@ pub struct Preferences {
     pub url_previews: bool,
     /// Closing the window keeps Ferrune running in the tray.
     pub close_to_tray: bool,
-    /// Look for new versions in the background.
-    pub auto_update: bool,
-    /// Quitting installs an update that has been downloaded.
-    pub update_on_quit: bool,
-    /// The version the person put off, and until when (Unix seconds).
-    pub deferred_update: Option<(String, i64)>,
     /// Write messages as rich text instead of Markdown.
     pub rich_text: bool,
     /// Show the composer's formatting toolbar.
@@ -226,9 +217,6 @@ impl Default for Preferences {
             previews: true,
             url_previews: true,
             close_to_tray: false,
-            auto_update: true,
-            update_on_quit: true,
-            deferred_update: None,
             rich_text: false,
             format_bar: false,
             spellcheck: true,
@@ -356,9 +344,6 @@ impl Desktop {
             previews: store.get(PREVIEWS).unwrap_or(defaults.previews),
             url_previews: store.get(URL_PREVIEWS).unwrap_or(defaults.url_previews),
             close_to_tray: store.get(CLOSE_TO_TRAY).unwrap_or(defaults.close_to_tray),
-            auto_update: store.get(AUTO_UPDATE).unwrap_or(defaults.auto_update),
-            update_on_quit: store.get(UPDATE_ON_QUIT).unwrap_or(defaults.update_on_quit),
-            deferred_update: store.get(DEFERRED_UPDATE),
             rich_text: store.get(RICH_TEXT).unwrap_or(defaults.rich_text),
             format_bar: store.get(FORMAT_BAR).unwrap_or(defaults.format_bar),
             spellcheck: store.get(SPELLCHECK).unwrap_or(defaults.spellcheck),
@@ -394,6 +379,12 @@ impl Desktop {
     /// The window is the one the person is using.
     pub fn focused(&self) -> bool {
         self.focused
+    }
+
+    /// The saved preferences, for the updater to keep its own with.
+    #[cfg(any(windows, target_os = "macos"))]
+    pub fn store(&self) -> Arc<Mutex<Prefs>> {
+        self.store.clone()
     }
 
     pub fn has_tray(&self) -> bool {
@@ -468,8 +459,6 @@ impl Desktop {
             (PREVIEWS, old.previews, new.previews),
             (URL_PREVIEWS, old.url_previews, new.url_previews),
             (CLOSE_TO_TRAY, old.close_to_tray, new.close_to_tray),
-            (AUTO_UPDATE, old.auto_update, new.auto_update),
-            (UPDATE_ON_QUIT, old.update_on_quit, new.update_on_quit),
             (RICH_TEXT, old.rich_text, new.rich_text),
             (FORMAT_BAR, old.format_bar, new.format_bar),
             (SPELLCHECK, old.spellcheck, new.spellcheck),
@@ -485,20 +474,9 @@ impl Desktop {
         if old.directory_servers != new.directory_servers {
             writes.push((DIRECTORY_SERVERS, Saved::List(new.directory_servers.clone())));
         }
-        if !writes.is_empty() {
-            self.save(writes);
+        if writes.is_empty() {
+            return;
         }
-    }
-
-    /// Stops offering `version` until then (Unix seconds).
-    pub fn defer_update(&mut self, version: String, until: i64) {
-        let deferred = (version, until);
-        self.prefs.deferred_update = Some(deferred.clone());
-        self.save(vec![(DEFERRED_UPDATE, Saved::Deferred(deferred))]);
-    }
-
-    /// Writes preferences off the UI thread.
-    fn save(&self, writes: Vec<(&'static str, Saved)>) {
         let store = self.store.clone();
         let spawned = rune::task::spawn("ferrune save preferences", move || {
             let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
@@ -507,7 +485,6 @@ impl Desktop {
                     Saved::Text(text) => store.set(key, text),
                     Saved::Size(size) => store.set(key, &size),
                     Saved::Flag(flag) => store.set(key, &flag),
-                    Saved::Deferred(deferred) => store.set(key, &deferred),
                     Saved::List(list) => store.set(key, &list),
                     Saved::Owned(text) => store.set(key, &text),
                 };
@@ -632,7 +609,6 @@ enum Saved {
     Text(&'static str),
     Size(u8),
     Flag(bool),
-    Deferred((String, i64)),
     List(Vec<String>),
     Owned(String),
 }
@@ -682,6 +658,7 @@ pub fn on_window(s: &mut State, window: WindowHandle) {
 
 pub fn on_focus(s: &mut State, focused: bool, _: &mut Tx) {
     s.desktop.focused = focused;
+    #[cfg(any(windows, target_os = "macos", test))]
     s.updates.set_focused(focused);
     navigate::on_focus(s);
 }
@@ -699,12 +676,11 @@ pub fn on_placement(s: &mut State, placement: WindowPlacement, _: &mut Tx) -> bo
     false
 }
 
-/// Ends the engine, which writes unsaved drafts, lets a downloaded update install, and saves where
-/// the window is, so the next launch reopens it there.
+/// Ends the engine, which writes unsaved drafts, and saves where the window is, so the next
+/// launch reopens it there.
 pub fn on_quit(s: &mut State, _: &mut Tx) {
     s.sounds.stop();
     drop(s.engine.take());
-    s.updates.quit();
     let Some(p) = s.desktop.placement else { return };
     let saved: SavedPlacement = (p.position, p.content_size, p.scale, p.maximized, p.full_screen, p.restore);
     let mut store = s.desktop.store.lock().unwrap_or_else(|e| e.into_inner());

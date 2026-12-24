@@ -20,6 +20,9 @@ jiff.workspace = true
 url.workspace = true
 emojis.workspace = true
 ruma.workspace = true
+
+# The updater. Linux packages leave updates to their package manager.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 rune-update.workspace = true
 base64.workspace = true
 
@@ -29,6 +32,7 @@ rune-update = { workspace = true, features = ["win-install"] }
 
 [dev-dependencies]
 rune-update = { workspace = true, features = ["packaging"] }
+base64.workspace = true
 tempfile.workspace = true
 
 [lints]
