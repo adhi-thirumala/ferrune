@@ -493,7 +493,7 @@ fn menu(
         }
         if can_remove {
             let (v, r) = (view_id.clone(), row_id.clone());
-            menu = menu.item(item(tr!("Remove"), &icons::DELETE).danger(true).on_select(move |s: &mut State| {
+            menu = menu.item(item(tr!(ctx: "a message", "Remove"), &icons::DELETE).danger(true).on_select(move |s: &mut State| {
                 close_menu(s);
                 open_remove(s, &v, &r);
             }));
@@ -868,7 +868,7 @@ fn remove_dialog(t: &Theme, remove: &Remove, layer: &mut Vec<El>) {
                         session.features.message_menu.remove = None;
                     }
                 }))
-                .child(push_button(t, "remove-submit", tr!("Remove"), Kind::Destructive, true).on_press(|s: &mut State| {
+                .child(push_button(t, "remove-submit", tr!(ctx: "a message", "Remove"), Kind::Destructive, true).on_press(|s: &mut State| {
                     let Some((view, item, reason)) = remove_mut(s).map(|remove| {
                         let reason = Some(remove.reason.text.trim().to_owned()).filter(|reason| !reason.is_empty());
                         (remove.view.clone(), remove.item.clone(), reason)

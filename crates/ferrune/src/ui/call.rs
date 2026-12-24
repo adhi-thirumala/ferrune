@@ -546,7 +546,7 @@ pub fn rings(s: &State, session: &Session, t: &Theme) -> Option<El> {
                                     }),
                             )
                             .child(
-                                button(t, &format!("call-ring-accept-{}", ring.notification), tr!("Accept"), Kind::Primary, false)
+                                button(t, &format!("call-ring-accept-{}", ring.notification), tr!(ctx: "a call", "Accept"), Kind::Primary, false)
                                     .grow(1.0)
                                     .on_press(move |s: &mut State, tx: &mut Tx| {
                                         s.calls.rings.retain(|r| r.notification != accept.notification);

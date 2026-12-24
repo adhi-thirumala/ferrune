@@ -856,7 +856,7 @@ fn leave_dialog(s: &State, t: &Theme, leave: &LeaveDialog, layer: &mut Vec<El>) 
         let choices = [
             (LeaveChoice::All, tr!("Leave all rooms"), tr!("Leave the space and every room in it.")),
             (LeaveChoice::SpaceOnly, tr!("Leave only this space"), tr!("Leave the space but stay in its rooms.")),
-            (LeaveChoice::Some, tr!("Choose rooms"), tr!("Leave only the rooms you select.")),
+            (LeaveChoice::Some, tr!("Choose rooms"), tr!("Leave the space and only the rooms you select.")),
         ];
         let selected = leave.choice;
         body = body.child(col().gap(2.0).children(choices.into_iter().map(|(choice, label, help)| {

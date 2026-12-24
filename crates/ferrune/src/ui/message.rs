@@ -813,7 +813,7 @@ fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, ev
     let can_delete = event.own || details.is_some_and(|d| d.can_redact_others);
     if can_delete && !matches!(event.content, Content::Redacted) {
         let (view_id, row_id) = (view.id.clone(), event.id.clone());
-        bar = bar.child(action(t, &format!("{}-delete", event.id), &icons::DELETE, tr!("Remove"), move |s: &mut State, _: &mut Tx| {
+        bar = bar.child(action(t, &format!("{}-delete", event.id), &icons::DELETE, tr!(ctx: "a message", "Remove"), move |s: &mut State, _: &mut Tx| {
             message_menu::open_remove(s, &view_id, &row_id);
         }));
     }

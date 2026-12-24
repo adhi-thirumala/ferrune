@@ -911,7 +911,7 @@ fn moderate(t: &Theme, user: &Arc<str>, name: &str, action: Moderation, reason: 
         Moderation::Kick => (
             tr!("Remove {name}?", name),
             tr!("They can rejoin if the room is public or they're invited again."),
-            tr!("Remove"),
+            tr!(ctx: "a person from a room", "Remove"),
         ),
         _ => (
             tr!("Ban {name}?", name),

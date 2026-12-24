@@ -267,11 +267,11 @@ fn history(config: &RoomConfig, t: &Theme) -> El {
         (HistoryAccess::Anyone, tr!("Anyone"), tr!("Even people who aren't in the room.")),
         (
             HistoryAccess::Shared,
-            tr!("Members only, since you select this option"),
+            tr!("Members only, from the moment you select this option"),
             tr!("New members see everything sent from now on, including before they joined."),
         ),
-        (HistoryAccess::Invited, tr!("Members only, since they were invited"), tr!("New members see what was sent after their invitation.")),
-        (HistoryAccess::Joined, tr!("Members only, since they joined"), tr!("New members see only what is sent after they join.")),
+        (HistoryAccess::Invited, tr!("Members only, from the moment they were invited"), tr!("New members see what was sent after their invitation.")),
+        (HistoryAccess::Joined, tr!("Members only, from the moment they joined"), tr!("New members see only what is sent after they join.")),
     ];
     let group = choices
         .into_iter()

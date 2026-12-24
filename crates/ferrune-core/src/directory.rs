@@ -165,7 +165,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
     match command {
         Command::CreateRoom(room) => {
             ctx.tasks().spawn(async move {
-                match create(&client, room).await {
+                match create(&ctx, &client, room).await {
                     Ok(id) => ctx.emit(Event::Navigate(Arc::from(id.as_str()))),
                     Err(err) => ctx.error(msg!("Couldn't create the room"), err),
                 }
@@ -286,7 +286,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
     None
 }
 
-async fn create(client: &Client, room: NewRoom) -> Result<OwnedRoomId, Problem> {
+async fn create(ctx: &Ctx, client: &Client, room: NewRoom) -> Result<OwnedRoomId, Problem> {
     let user_id = |user: &Arc<str>| UserId::parse(&**user).map_err(|err| problem!(tr!("{problem}: {reason}", problem = user, reason = err)));
     let invite = room.invite.iter().map(user_id).collect::<Result<_, _>>()?;
     let parent = match &room.parent {
@@ -327,11 +327,10 @@ async fn create(client: &Client, room: NewRoom) -> Result<OwnedRoomId, Problem> 
     }
     let created = client.create_room(request).await?;
     let id = created.room_id().to_owned();
-    if let Some(parent) = parent {
-        parent
-            .send_state_event_for_key(&id, SpaceChildEventContent::new(via))
-            .await
-            .map_err(|err| problem!(tr!("created, but couldn't add it to the space: {reason}", reason = err)))?;
+    if let Some(parent) = parent
+        && let Err(err) = parent.send_state_event_for_key(&id, SpaceChildEventContent::new(via)).await
+    {
+        ctx.error(msg!("The room was created, but couldn't be added to the space"), err);
     }
     Ok(id)
 }

@@ -440,7 +440,7 @@ msgid "Decline"
 msgstr ""
 
 #: crates/ferrune/src/ui/call.rs
-#: crates/ferrune/src/ui/room.rs
+msgctxt "a call"
 msgid "Accept"
 msgstr ""
 
@@ -881,9 +881,6 @@ msgid "Link"
 msgstr ""
 
 #: crates/ferrune/src/ui/composer_dialogs.rs
-#: crates/ferrune/src/ui/create_room.rs
-#: crates/ferrune/src/ui/message.rs
-#: crates/ferrune/src/ui/message_menu.rs
 #: crates/ferrune/src/ui/room_settings/general.rs
 #: crates/ferrune/src/ui/settings/account.rs
 #: crates/ferrune/src/ui/spaces.rs
@@ -1166,6 +1163,11 @@ msgstr ""
 
 #: crates/ferrune/src/ui/create_room.rs
 msgid "They can rejoin if the room is public or they're invited again."
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgctxt "a person from a room"
+msgid "Remove"
 msgstr ""
 
 #: crates/ferrune/src/ui/create_room.rs
@@ -2439,6 +2441,12 @@ msgid "Pin"
 msgstr ""
 
 #: crates/ferrune/src/ui/message.rs
+#: crates/ferrune/src/ui/message_menu.rs
+msgctxt "a message"
+msgid "Remove"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
 msgid "Add to my stickers"
 msgstr ""
 
@@ -2860,6 +2868,10 @@ msgid "You can accept the invitation to start chatting, or decline it."
 msgstr ""
 
 #: crates/ferrune/src/ui/room.rs
+msgid "Accept"
+msgstr ""
+
+#: crates/ferrune/src/ui/room.rs
 msgid "Loading older messages…"
 msgstr ""
 
@@ -3116,7 +3128,7 @@ msgid "Even people who aren't in the room."
 msgstr ""
 
 #: crates/ferrune/src/ui/room_settings/access.rs
-msgid "Members only, since you select this option"
+msgid "Members only, from the moment you select this option"
 msgstr ""
 
 #: crates/ferrune/src/ui/room_settings/access.rs
@@ -3124,7 +3136,7 @@ msgid "New members see everything sent from now on, including before they joined
 msgstr ""
 
 #: crates/ferrune/src/ui/room_settings/access.rs
-msgid "Members only, since they were invited"
+msgid "Members only, from the moment they were invited"
 msgstr ""
 
 #: crates/ferrune/src/ui/room_settings/access.rs
@@ -3132,7 +3144,7 @@ msgid "New members see what was sent after their invitation."
 msgstr ""
 
 #: crates/ferrune/src/ui/room_settings/access.rs
-msgid "Members only, since they joined"
+msgid "Members only, from the moment they joined"
 msgstr ""
 
 #: crates/ferrune/src/ui/room_settings/access.rs
@@ -5781,7 +5793,7 @@ msgid "Choose rooms"
 msgstr ""
 
 #: crates/ferrune/src/ui/spaces.rs
-msgid "Leave only the rooms you select."
+msgid "Leave the space and only the rooms you select."
 msgstr ""
 
 #: crates/ferrune/src/ui/spaces.rs
@@ -7168,7 +7180,7 @@ msgid "you aren't in the space {space}"
 msgstr ""
 
 #: crates/ferrune-core/src/directory.rs
-msgid "created, but couldn't add it to the space: {reason}"
+msgid "The room was created, but couldn't be added to the space"
 msgstr ""
 
 #: crates/ferrune-core/src/directory.rs
