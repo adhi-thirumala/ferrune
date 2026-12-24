@@ -46,6 +46,9 @@ const PAUSE_WANTED: Duration = Duration::from_millis(100);
 /// After a failed page, offline say.
 const RETRY: Duration = Duration::from_secs(30);
 
+/// How long one page may take.
+const PAGE_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// The index can't be kept on disk on Windows (see [`super::index_store`]), so each start
 /// builds it again from the event store.
 const REBUILD: bool = cfg!(windows);
@@ -283,7 +286,8 @@ impl Crawler {
         let Some(gap) = self.rooms.get(room.room_id()).and_then(|progress| progress.gaps.last()).cloned() else { return Ok(()) };
         let mut options = MessagesOptions::backward().from(gap.from.as_deref());
         options.limit = uint!(100);
-        let messages = room.messages(options).await?;
+        // The SDK retries without end, which would keep the other rooms waiting.
+        let messages = tokio::time::timeout(PAGE_TIMEOUT, room.messages(options)).await??;
 
         let mut events = messages.chunk;
         let reached = gap.until.as_ref().and_then(|until| events.iter().position(|event| event.event_id() == Some(until)));
