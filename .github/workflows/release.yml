@@ -29,6 +29,7 @@ jobs:
       rune_rev: ${{ steps.meta.outputs.rune_rev }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
       should_release: ${{ steps.check.outputs.should_release }}
+      sign_updates: ${{ steps.update_key.outputs.sign_updates }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -81,6 +82,39 @@ jobs:
             echo "Release $TAG does not exist; proceeding."
             echo "should_release=true" >> "$GITHUB_OUTPUT"
           fi
+
+      # Optional: UPDATE_SIGNING_KEY signs the manifest that installed copies update from.
+      # packaging/update/public-keys says how to create it. Installed copies accept only the
+      # keys in that file, so a release whose key doesn't match it would strand them.
+      - name: Check update signing key
+        id: update_key
+        if: steps.check.outputs.should_release == 'true'
+        shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          trusted="$(sed -e 's/[[:space:]]//g' -e '/^#/d' -e '/^$/d' packaging/update/public-keys)"
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            if [ -n "$trusted" ]; then
+              echo "::error::packaging/update/public-keys lists a key, but the UPDATE_SIGNING_KEY secret isn't set"
+              exit 1
+            fi
+            echo "No update signing key; this release only announces itself to installed copies."
+            echo "sign_updates=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # openssl reads the 32-byte seed as PKCS#8 and derives its public key.
+          public="$(
+            {
+              printf '\x30\x2e\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x70\x04\x22\x04\x20'
+              printf '%s' "$UPDATE_SIGNING_KEY" | tr -d '[:space:]' | openssl base64 -d -A
+            } | openssl pkey -inform DER -pubout -outform DER | tail -c 32 | openssl base64 -A
+          )"
+          if ! grep -qxF "$public" <<< "$trusted"; then
+            echo "::error::UPDATE_SIGNING_KEY's public key ($public) isn't in packaging/update/public-keys"
+            exit 1
+          fi
+          echo "sign_updates=true" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.name }}
@@ -238,7 +272,7 @@ jobs:
           # shellcheck disable=SC2016
           nix develop --command bash -euo pipefail -c '
             export PATH="$HOME/.cargo/bin:/usr/bin:/bin:$PATH"
-            args=(-p ferrune --format dmg --out-dir dist)
+            args=(-p ferrune --format dmg,app-zip --out-dir dist)
             if [ -n "${APPLE_NOTARY_PROFILE:-}" ] || \
                { [ -n "${APPLE_NOTARY_KEY:-}" ] && [ -n "${APPLE_NOTARY_KEY_ID:-}" ] && [ -n "${APPLE_NOTARY_ISSUER_ID:-}" ]; }; then
               args+=(--notarize)
@@ -259,7 +293,7 @@ jobs:
           WINDOWS_SIGN_TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGN_TIMESTAMP_URL }}
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
-          rune bundle -p ferrune --format win-setup --out-dir dist
+          rune bundle -p ferrune --format win-setup,win-zip --out-dir dist
 
       - name: Upload installers
         uses: actions/upload-artifact@v7
@@ -269,7 +303,22 @@ jobs:
             dist/*.deb
             dist/*.rpm
             dist/*.dmg
+            dist/*.app.zip
             dist/*-setup.exe
+            dist/*-windows-*.zip
+          if-no-files-found: error
+
+      # What `rune bundle` built and its hashes, for the update manifest. Every platform's receipt
+      # has the same name.
+      - name: Name bundle receipt
+        shell: bash
+        run: mv dist/ferrune.bundle.json "dist/${{ matrix.name }}.bundle.json"
+
+      - name: Upload bundle receipt
+        uses: actions/upload-artifact@v7
+        with:
+          name: receipt-${{ matrix.name }}
+          path: dist/${{ matrix.name }}.bundle.json
           if-no-files-found: error
 
   release:
@@ -283,8 +332,47 @@ jobs:
       - name: Download installers
         uses: actions/download-artifact@v8
         with:
+          pattern: installers-*
           path: dist
           merge-multiple: true
+
+      - name: Download bundle receipts
+        if: needs.version.outputs.sign_updates == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: receipt-*
+          path: receipts
+          merge-multiple: true
+
+      - name: Install Rust toolchain
+        if: needs.version.outputs.sign_updates == 'true'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install update signing tool
+        if: needs.version.outputs.sign_updates == 'true'
+        shell: bash
+        env:
+          RUNE_REV: ${{ needs.version.outputs.rune_rev }}
+        run: |
+          cargo install --git https://github.com/anomalyco/rune --rev "$RUNE_REV" --locked \
+            --no-default-features --features manifest-sign --bin rune-update-sign rune-update
+
+      # Payload links name this release's tag, so a manifest never points at a later build. The
+      # sequence only has to grow: installed copies refuse a manifest older than one they've seen.
+      - name: Sign update manifest
+        if: needs.version.outputs.sign_updates == 'true'
+        shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          DOWNLOADS: https://github.com/${{ github.repository }}/releases/download/${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          args=(--app im.ferrune.Ferrune --artifact desktop --channel stable)
+          args+=(--version "$VERSION" --sequence "$(date +%s)" --key-env UPDATE_SIGNING_KEY)
+          for receipt in receipts/*.bundle.json; do
+            args+=(--from-bundle "$receipt@$DOWNLOADS")
+          done
+          rune-update-sign manifest "${args[@]}" --out dist/latest.json
 
       - name: Publish GitHub Release
         shell: bash
