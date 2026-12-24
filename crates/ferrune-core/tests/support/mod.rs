@@ -239,6 +239,17 @@ pub struct Model {
     // Room files and chat export
     pub files: Option<ferrune_core::RoomFiles>,
     pub exports: Vec<ferrune_core::ExportState>,
+    // Search
+    pub search: Option<SearchResults>,
+    pub indexing: Option<ferrune_core::Indexing>,
+}
+
+/// The results of the last answered search.
+pub struct SearchResults {
+    pub query: ferrune_core::SearchQuery,
+    pub hits: Vec<ferrune_core::SearchHit>,
+    pub more: bool,
+    pub server_error: Option<Arc<str>>,
 }
 
 impl Model {
@@ -370,8 +381,34 @@ impl Model {
             },
             Event::History(ferrune_core::HistoryUpdate::Files(files)) => self.files = Some(files),
             Event::History(ferrune_core::HistoryUpdate::Export(state)) => self.exports.push(state),
+            Event::Search(update) => self.apply_search(update),
             #[allow(unreachable_patterns)]
             _ => {}
+        }
+    }
+
+    fn apply_search(&mut self, update: ferrune_core::SearchUpdate) {
+        use ferrune_core::SearchUpdate;
+        match update {
+            SearchUpdate::Page { query, append: false, hits, more, server_error } => {
+                self.search = Some(SearchResults { query, hits, more, server_error });
+            }
+            SearchUpdate::Page { query, hits, more, server_error, .. } => {
+                if let Some(search) = self.search.as_mut().filter(|search| search.query == query) {
+                    search.hits.extend(hits);
+                    search.more = more;
+                    search.server_error = server_error;
+                }
+            }
+            SearchUpdate::Failed { query, error } => panic!("search for {query:?} failed: {error}"),
+            SearchUpdate::Changed { event, text } => {
+                let Some(search) = &mut self.search else { return };
+                match text {
+                    Some(text) => search.hits.iter_mut().filter(|hit| hit.event == event).for_each(|hit| hit.text = text.clone()),
+                    None => search.hits.retain(|hit| hit.event != event),
+                }
+            }
+            SearchUpdate::Indexing(indexing) => self.indexing = Some(indexing),
         }
     }
 

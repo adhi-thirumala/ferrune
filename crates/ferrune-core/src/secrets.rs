@@ -26,7 +26,7 @@ pub trait SecretStore: Send + Sync + 'static {
 pub(crate) struct StoredSession {
     pub homeserver: Url,
     pub auth: StoredAuth,
-    /// Encrypts the SQLite state, crypto and event-cache stores.
+    /// Encrypts the SQLite state, crypto and event-cache stores, and the search index.
     pub passphrase: Zeroizing<String>,
 }
 

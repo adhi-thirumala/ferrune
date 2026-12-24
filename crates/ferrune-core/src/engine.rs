@@ -207,9 +207,9 @@ struct Features {
 }
 
 impl Features {
-    fn start(ctx: &Arc<Ctx>, client: &Client) -> Self {
+    fn start(ctx: &Arc<Ctx>, client: &Client, search: Search) -> Self {
         Self {
-            search: Search::start(ctx.clone(), client.clone()),
+            search,
             history: History::start(ctx.clone(), client.clone()),
             url_previews: UrlPreviews::start(ctx.clone(), client.clone()),
             room_settings: RoomSettings::start(ctx.clone(), client.clone()),
@@ -559,6 +559,8 @@ async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_s
     let settings = Settings::start(ctx.clone(), client.clone()).await;
     // Registers the ring handler, so it too must run before the first sync response.
     let calls = Calls::start(ctx.clone(), client.clone());
+    // Follows sync to index what it skips, so it must see the first response as well.
+    let search = Search::start(ctx.clone(), client.clone());
     sync.start().await;
 
     let watchers = vec![
@@ -568,7 +570,7 @@ async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_s
     ];
     let crypto = Crypto::start(ctx.clone(), client.clone());
     let spaces = Spaces::start(ctx.clone(), client.clone()).await;
-    let features = Features::start(ctx, &client);
+    let features = Features::start(ctx, &client, search);
     client.send_queue().enable_upload_progress(true);
     ctx.tasks().spawn(crate::drafts::announce(ctx.clone(), client.clone()));
     Ok(Session { ctx: ctx.clone(), client, sync, rooms, open: None, crypto, settings, spaces, calls, features, _watchers: watchers })
