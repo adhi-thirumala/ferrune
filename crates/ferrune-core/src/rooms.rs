@@ -94,6 +94,11 @@ impl RoomList {
         self.apply_filter();
     }
 
+    /// Reports every row again, which starting the filter over does.
+    pub fn language_changed(&self) {
+        self.apply_filter();
+    }
+
     pub fn load_more(&self) {
         self.ops.send(ListOp::More).ok();
     }

@@ -1,73 +1,102 @@
 //! Preferences: how Ferrune runs on this computer.
 
+use ferrune_core::Command;
+use ferrune_l10n::{Language, Msg, msg, tr};
 use rune::{El, LoginItemStatus, Tx, col};
-use rune_kit::Checkbox;
+use rune_kit::{Checkbox, ControlSize, Select, SelectAppearance, SelectOption};
 
-use super::{description, section, toggle};
-use crate::{app::State, theme::Theme, ui::composer};
+use super::{SettingsView, description, section, toggle, view_mut};
+use crate::{app::State, desktop::SYSTEM_LANGUAGE, theme::Theme, ui::composer};
 
-pub(super) fn view(s: &State, t: &Theme) -> El {
+pub(super) fn view(s: &State, view: &SettingsView, t: &Theme, pickers: &mut Vec<El>) -> El {
     let desktop = &s.desktop;
     let (login_on, login_help) = match desktop.login_item {
-        None => (false, "Checking with the system…"),
-        Some(LoginItemStatus::Enabled) => (true, "Ferrune opens when you sign in to this computer."),
-        Some(LoginItemStatus::Disabled) => (false, "Ferrune opens when you sign in to this computer."),
-        Some(LoginItemStatus::RequiresApproval) => (true, "Waiting for your approval in the system's login items settings."),
-        Some(LoginItemStatus::NotFound) => (false, "Install Ferrune as an app to open it at sign-in."),
-        Some(LoginItemStatus::Unsupported) => (false, "Not available on this system."),
+        None => (false, tr!("Checking with the system…")),
+        Some(LoginItemStatus::Enabled) => (true, tr!("Ferrune opens when you sign in to this computer.")),
+        Some(LoginItemStatus::Disabled) => (false, tr!("Ferrune opens when you sign in to this computer.")),
+        Some(LoginItemStatus::RequiresApproval) => (true, tr!("Waiting for your approval in the system's login items settings.")),
+        Some(LoginItemStatus::NotFound) => (false, tr!("Install Ferrune as an app to open it at sign-in.")),
+        Some(LoginItemStatus::Unsupported) => (false, tr!("Not available on this system.")),
     };
     let login_supported = matches!(
         desktop.login_item,
         Some(LoginItemStatus::Enabled | LoginItemStatus::Disabled | LoginItemStatus::RequiresApproval)
     );
     let tray = desktop.has_tray();
-    let startup = section(t, "Desktop")
-        .child(toggle(t, "settings-launch-at-login", "Start automatically after signing in to the computer", Some(login_help), login_on, login_supported, |s, on, _| {
+    let startup = section(t, tr!("Desktop"))
+        .child(toggle(t, "settings-launch-at-login", tr!("Start automatically after signing in to the computer"), Some(login_help), login_on, login_supported, |s, on, _| {
             s.desktop.set_launch_at_login(on)
         }))
         .child(toggle(
             t,
             "settings-close-to-tray",
-            "Keep running in the system tray when the window is closed",
-            Some(if tray { "Use the tray icon to show Ferrune again or quit." } else { "No system tray is available." }),
+            tr!("Keep running in the system tray when the window is closed"),
+            Some(if tray { tr!("Use the tray icon to show Ferrune again or quit.") } else { tr!("No system tray is available.") }),
             desktop.prefs.close_to_tray && tray,
             tray,
             |s, on, tx| s.desktop.update(|p| p.close_to_tray = on, tx),
         ));
-    let maps = section(t, "Maps").child(toggle(
+    let maps = section(t, tr!("Maps")).child(toggle(
         t,
         "settings-maps",
-        "Show maps of shared locations",
-        Some("Maps come from your homeserver's map server or OpenStreetMap, which can see which places you look at."),
+        tr!("Show maps of shared locations"),
+        Some(tr!("Maps come from your homeserver's map server or OpenStreetMap, which can see which places you look at.")),
         desktop.prefs.maps,
         true,
         |s, on, tx| s.desktop.update(|p| p.maps = on, tx),
     ));
-    let timeline = section(t, "Timeline").child(toggle(
+    let timeline = section(t, tr!("Timeline")).child(toggle(
         t,
         "settings-url-previews",
-        "Enable inline URL previews by default",
-        Some("Show a preview under messages with links in rooms that aren't encrypted. Encrypted rooms are off by default because your homeserver learns every link it previews."),
+        tr!("Enable inline URL previews by default"),
+        Some(tr!("Show a preview under messages with links in rooms that aren't encrypted. Encrypted rooms are off by default because your homeserver learns every link it previews.")),
         desktop.prefs.url_previews,
         true,
         |s, on, tx| s.desktop.update(|p| p.url_previews = on, tx),
     ));
-    col().child(startup).child(composer_section(s, t)).child(spelling(s, t)).child(timeline).child(maps)
+    col().child(language_section(s, view, t, pickers)).child(startup).child(composer_section(s, t)).child(spelling(s, t)).child(timeline).child(maps)
+}
+
+fn language_section(s: &State, view: &SettingsView, t: &Theme, pickers: &mut Vec<El>) -> El {
+    // Every language goes by its own name, so people find theirs whatever the interface speaks.
+    let languages = Language::ALL.map(|language| SelectOption::new(language.tag(), language.name()));
+    let options = std::iter::once(SelectOption::new(SYSTEM_LANGUAGE, tr!("System default"))).chain(languages);
+    let picker = Select::options("settings-language", options)
+        .label(tr!("Language"))
+        .appearance(SelectAppearance::Field)
+        .control_size(ControlSize::ExtraLarge)
+        .current(Some(s.desktop.prefs.language.map_or(SYSTEM_LANGUAGE, Language::tag)))
+        .open(view.language_open)
+        .on_toggle(|s: &mut State| open_languages(s, true))
+        .on_close(|s: &mut State| open_languages(s, false))
+        .on_choose(|s: &mut State, tag, tx| {
+            open_languages(s, false);
+            s.desktop.update(|p| p.language = Language::from_tag(tag), tx);
+            s.send(Command::LanguageChanged);
+        })
+        .build(&t.kit(), pickers);
+    section(t, tr!("Language")).child(picker)
+}
+
+fn open_languages(s: &mut State, open: bool) {
+    if let Some(view) = view_mut(s) {
+        view.language_open = open;
+    }
 }
 
 fn composer_section(s: &State, t: &Theme) -> El {
     let prefs = &s.desktop.prefs;
-    section(t, "Composer")
+    section(t, tr!("Composer"))
         .child(toggle(
             t,
             "settings-rich-text",
-            "Write messages in the rich text editor",
-            Some("Shows formatting as you type instead of Markdown."),
+            tr!("Write messages in the rich text editor"),
+            Some(tr!("Shows formatting as you type instead of Markdown.")),
             prefs.rich_text,
             true,
             composer::set_rich,
         ))
-        .child(toggle(t, "settings-format-bar", "Show the formatting toolbar", None, prefs.format_bar, true, |s, on, tx| {
+        .child(toggle(t, "settings-format-bar", tr!("Show the formatting toolbar"), None, prefs.format_bar, true, |s, on, tx| {
             s.desktop.update(|p| p.format_bar = on, tx)
         }))
 }
@@ -75,25 +104,25 @@ fn composer_section(s: &State, t: &Theme) -> El {
 fn spelling(s: &State, t: &Theme) -> El {
     let desktop = &s.desktop;
     let on = desktop.prefs.spellcheck;
-    let section = section(t, "Spell check").child(toggle(
+    let section = section(t, tr!("Spell check")).child(toggle(
         t,
         "settings-spellcheck",
-        "Check spelling while typing",
-        Some("Right-click a marked word for suggestions."),
+        tr!("Check spelling while typing"),
+        Some(tr!("Right-click a marked word for suggestions.")),
         on,
         true,
         |s, on, tx| s.desktop.update(|p| p.spellcheck = on, tx),
     ));
     if desktop.dictionaries.is_empty() {
         let note = if cfg!(target_os = "linux") {
-            "No dictionaries are installed. Install Hunspell dictionaries for your languages with your system's package manager."
+            tr!("No dictionaries are installed. Install Hunspell dictionaries for your languages with your system's package manager.")
         } else {
-            "The system chooses the language of what you type."
+            tr!("The system chooses the language of what you type.")
         };
         return section.child(description(t, note));
     }
     let checking = rune::spell::languages();
-    section.child(description(t, "Languages")).children(desktop.dictionaries.iter().map(|tag| {
+    section.child(description(t, tr!("Languages"))).children(desktop.dictionaries.iter().map(|tag| {
         let chosen = checking.contains(tag);
         // The last one stays: the switch above is how to stop checking.
         let enabled = on && !(chosen && checking.len() == 1);
@@ -119,43 +148,43 @@ fn language(t: &Theme, tag: &str, on: bool, enabled: bool, action: impl Fn(&mut 
 }
 
 /// Hunspell dictionaries only come with their tags, which the system can't name on Linux.
-const LANGUAGES: [(&str, &str); 36] = [
-    ("ar", "Arabic"),
-    ("bg", "Bulgarian"),
-    ("br", "Breton"),
-    ("ca", "Catalan"),
-    ("cs", "Czech"),
-    ("da", "Danish"),
-    ("de", "German"),
-    ("el", "Greek"),
-    ("en", "English"),
-    ("es", "Spanish"),
-    ("et", "Estonian"),
-    ("eu", "Basque"),
-    ("fa", "Persian"),
-    ("fr", "French"),
-    ("gl", "Galician"),
-    ("he", "Hebrew"),
-    ("hi", "Hindi"),
-    ("hr", "Croatian"),
-    ("hu", "Hungarian"),
-    ("id", "Indonesian"),
-    ("is", "Icelandic"),
-    ("it", "Italian"),
-    ("ko", "Korean"),
-    ("lt", "Lithuanian"),
-    ("lv", "Latvian"),
-    ("nl", "Dutch"),
-    ("pl", "Polish"),
-    ("pt", "Portuguese"),
-    ("ro", "Romanian"),
-    ("ru", "Russian"),
-    ("sk", "Slovak"),
-    ("sl", "Slovenian"),
-    ("sv", "Swedish"),
-    ("tr", "Turkish"),
-    ("uk", "Ukrainian"),
-    ("vi", "Vietnamese"),
+const LANGUAGES: [(&str, Msg); 36] = [
+    ("ar", msg!(ctx: "language", "Arabic")),
+    ("bg", msg!(ctx: "language", "Bulgarian")),
+    ("br", msg!(ctx: "language", "Breton")),
+    ("ca", msg!(ctx: "language", "Catalan")),
+    ("cs", msg!(ctx: "language", "Czech")),
+    ("da", msg!(ctx: "language", "Danish")),
+    ("de", msg!(ctx: "language", "German")),
+    ("el", msg!(ctx: "language", "Greek")),
+    ("en", msg!(ctx: "language", "English")),
+    ("es", msg!(ctx: "language", "Spanish")),
+    ("et", msg!(ctx: "language", "Estonian")),
+    ("eu", msg!(ctx: "language", "Basque")),
+    ("fa", msg!(ctx: "language", "Persian")),
+    ("fr", msg!(ctx: "language", "French")),
+    ("gl", msg!(ctx: "language", "Galician")),
+    ("he", msg!(ctx: "language", "Hebrew")),
+    ("hi", msg!(ctx: "language", "Hindi")),
+    ("hr", msg!(ctx: "language", "Croatian")),
+    ("hu", msg!(ctx: "language", "Hungarian")),
+    ("id", msg!(ctx: "language", "Indonesian")),
+    ("is", msg!(ctx: "language", "Icelandic")),
+    ("it", msg!(ctx: "language", "Italian")),
+    ("ko", msg!(ctx: "language", "Korean")),
+    ("lt", msg!(ctx: "language", "Lithuanian")),
+    ("lv", msg!(ctx: "language", "Latvian")),
+    ("nl", msg!(ctx: "language", "Dutch")),
+    ("pl", msg!(ctx: "language", "Polish")),
+    ("pt", msg!(ctx: "language", "Portuguese")),
+    ("ro", msg!(ctx: "language", "Romanian")),
+    ("ru", msg!(ctx: "language", "Russian")),
+    ("sk", msg!(ctx: "language", "Slovak")),
+    ("sl", msg!(ctx: "language", "Slovenian")),
+    ("sv", msg!(ctx: "language", "Swedish")),
+    ("tr", msg!(ctx: "language", "Turkish")),
+    ("uk", msg!(ctx: "language", "Ukrainian")),
+    ("vi", msg!(ctx: "language", "Vietnamese")),
 ];
 
 fn language_name(tag: &str) -> String {
@@ -165,8 +194,8 @@ fn language_name(tag: &str) -> String {
     }
     let (base, region) = tag.split_once('-').unwrap_or((tag, ""));
     match LANGUAGES.iter().find(|(known, _)| *known == base) {
-        Some((_, name)) if region.is_empty() => (*name).to_owned(),
-        Some((_, name)) => format!("{name} ({region})"),
+        Some((_, name)) if region.is_empty() => name.tr().to_owned(),
+        Some((_, name)) => tr!("{language} ({region})", language = name.tr(), region),
         None => name,
     }
 }

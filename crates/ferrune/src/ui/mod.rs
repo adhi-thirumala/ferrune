@@ -290,6 +290,9 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
                 return true;
             }
             if let Some(view) = &mut session.settings {
+                if std::mem::take(&mut view.language_open) {
+                    return true;
+                }
                 if view.form.take().is_none() {
                     session.settings = None;
                 }

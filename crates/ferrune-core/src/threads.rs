@@ -21,6 +21,7 @@ use crate::{
     Command, Event,
     convert::{convert_content, one_line, profile_avatar, profile_name},
     engine::{Ctx, Task},
+    language::converted,
     timeline::{PAGE, TimelineEvent, can_redact_others, message_command, next_generation, watch_items},
     vm::{MediaRef, Pagination},
 };
@@ -166,17 +167,15 @@ impl ThreadList {
 }
 
 async fn watch_list(ctx: Arc<Ctx>, room: Arc<str>, service: Arc<ThreadListService>) {
-    let (items, mut diffs) = service.subscribe_to_items_updates();
+    let (items, diffs) = service.subscribe_to_items_updates();
+    let (values, diffs) = converted(items, diffs, ctx.language(), |item| summary(&item));
+    let mut diffs = std::pin::pin!(diffs);
     let mut pagination = service.subscribe_to_pagination_state_updates();
-    let values = items.iter().map(summary).collect();
     ctx.emit(Event::Threads { room: room.clone(), diffs: vec![VectorDiff::Reset { values }] });
     loop {
         tokio::select! {
-            batch = diffs.next() => match batch {
-                Some(batch) => {
-                    let diffs = batch.into_iter().map(|diff| diff.map(|item| summary(&item))).collect();
-                    ctx.emit(Event::Threads { room: room.clone(), diffs });
-                }
+            diffs = diffs.next() => match diffs {
+                Some(diffs) => ctx.emit(Event::Threads { room: room.clone(), diffs }),
                 None => break,
             },
             Some(state) = pagination.next() => {

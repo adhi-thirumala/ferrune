@@ -80,6 +80,8 @@ pub struct SettingsView {
     pub sans_font: TextEdit,
     /// The custom monospace font's name, edited in Appearance.
     pub mono_font: TextEdit,
+    /// The language picker in Preferences is open.
+    pub language_open: bool,
     pub form: Option<Form>,
     /// The request waiting for the engine's answer.
     pub busy: Option<SettingsOp>,
@@ -124,6 +126,7 @@ pub fn open(s: &mut State, tab: Tab) {
         keyword: TextEdit::default(),
         sans_font: TextEdit::new(system_font.as_str()),
         mono_font: TextEdit::new(monospace_font.as_str()),
+        language_open: false,
         form: None,
         busy: None,
         error: None,
@@ -222,18 +225,21 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
                 .on_press(move |s: &mut State| {
                     if let Some(view) = view_mut(s) {
                         view.tab = tab;
+                        view.language_open = false;
                         view.form = None;
                         view.error = None;
                     }
                 })
         }));
     let data = &session.settings_data;
+    // Open pickers, which go above the dialog.
+    let mut pickers = Vec::new();
     let body = match view.tab {
         Tab::Account => account::view(s, session, view, t),
         Tab::Sessions => sessions::view(session, view, t),
         Tab::Notifications => notifications::view(s, data, view, t),
         Tab::Appearance => appearance::view(s, t),
-        Tab::Preferences => preferences::view(s, t),
+        Tab::Preferences => preferences::view(s, view, t, &mut pickers),
         Tab::Security => security::view(s, session, view, t),
         Tab::Help => help::view(session, t),
     };
@@ -272,6 +278,7 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
         .on_close(close)
         .child(row().w_full().h_full().fill(t.bg_canvas).child(nav).child(content))
         .build(&kit, layer);
+    layer.append(&mut pickers);
     if let Some(form) = &view.form {
         form_dialog(t, view, form).build(&kit, layer);
     }

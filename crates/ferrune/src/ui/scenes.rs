@@ -1797,6 +1797,7 @@ fn settings(s: &mut State, tab: Tab) {
         keyword: TextEdit::default(),
         sans_font: TextEdit::new(system_font.as_str()),
         mono_font: TextEdit::new(monospace_font.as_str()),
+        language_open: false,
         form: None,
         busy: None,
         error: None,

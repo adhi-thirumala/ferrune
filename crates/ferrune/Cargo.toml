@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 ferrune-core.workspace = true
+ferrune-l10n.workspace = true
 rune.workspace = true
 rune-notify.workspace = true
 rune-kit.workspace = true
@@ -21,6 +22,9 @@ url.workspace = true
 emojis.workspace = true
 robius-location.workspace = true
 ruma.workspace = true
+
+[dev-dependencies]
+ferrune-l10n = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

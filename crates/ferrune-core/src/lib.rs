@@ -21,6 +21,7 @@ pub mod geo;
 mod history;
 mod html;
 mod knocks;
+mod language;
 mod live_location;
 mod location;
 mod maps;
@@ -172,6 +173,9 @@ pub enum Command {
     /// What this account reveals to others while reading and typing; kept by the engine
     /// across sessions, so it applies before any room opens.
     SetPrivacy(Privacy),
+    /// The process's language (`ferrune_l10n::set_language`) is another one now: report the rows
+    /// again that hold text in the old one.
+    LanguageChanged,
 
     Media { media: MediaRef, size: MediaSize },
     /// Download the original file and write it to `path`.
