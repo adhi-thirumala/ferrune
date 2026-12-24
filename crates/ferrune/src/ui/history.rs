@@ -717,3 +717,50 @@ pub fn preview(session: &mut Session, files: RoomFiles, tab: FileTab) {
     (history.files, history.tab) = (Some(files), tab);
     history.arrange();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The app in the scene `name`, with no engine: tests play its part.
+    fn scene(name: &str) -> State {
+        let mut s = State::new(None, crate::desktop::Desktop::new(rune::prefs::Prefs::memory(), "logs".into()));
+        let (_, build) = crate::ui::scenes::SCENES.iter().find(|(scene, _)| *scene == name).expect("a scene");
+        build(&mut s);
+        s
+    }
+
+    fn state(s: &State) -> FilesState {
+        history(s).and_then(|h| h.files.as_ref()).expect("files").state.clone()
+    }
+
+    fn found(s: &mut State, state: FilesState) {
+        let files = history(s).and_then(|h| h.files.clone()).expect("files");
+        apply(s, HistoryUpdate::Files(RoomFiles { state, ..files }), &mut Tx::default());
+    }
+
+    #[test]
+    fn a_short_list_looks_further_by_itself_until_the_engine_pauses() {
+        let mut s = scene("room-files");
+        found(&mut s, FilesState::Idle);
+        assert_eq!(state(&s), FilesState::Loading, "too few files to scroll for more");
+        found(&mut s, FilesState::Paused);
+        assert_eq!(state(&s), FilesState::Paused, "going on is up to the user");
+        more(&mut s);
+        assert_eq!(state(&s), FilesState::Loading);
+        found(&mut s, FilesState::End);
+        more(&mut s);
+        assert_eq!(state(&s), FilesState::End);
+    }
+
+    #[test]
+    fn a_running_export_stays_open_and_cancelling_returns_to_the_choices() {
+        let mut s = scene("export-progress");
+        close_export(&mut s);
+        assert!(running(export_mut(&mut s).expect("still open")));
+        apply(&mut s, HistoryUpdate::Export(ExportState::Cancelled), &mut Tx::default());
+        assert_eq!(export_mut(&mut s).expect("still open").state, None);
+        close_export(&mut s);
+        assert!(export_mut(&mut s).is_none());
+    }
+}
