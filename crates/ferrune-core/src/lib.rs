@@ -72,7 +72,7 @@ pub use room_settings::{
     RoomConfig, RoomEdit, RoomSettingsRequest, RoomSettingsUpdate, RoomUser, RoomVersion, RoomVersions, SpaceOption,
     UpgradeStep, Upgraded,
 };
-pub use search::{SearchRequest, SearchUpdate};
+pub use search::{Highlighted, Indexing, SearchHit, SearchQuery, SearchRequest, SearchUpdate};
 pub use secrets::SecretStore;
 pub use settings::{AccountInfo, AccountPage, CrossSigning, SettingsOp, SettingsRequest, SettingsUpdate};
 pub use spaces::{
