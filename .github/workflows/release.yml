@@ -159,7 +159,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cargo/bin/rune*
-          key: rune-cli-${{ runner.os }}-${{ needs.version.outputs.rune_rev }}
+          key: rune-cli-${{ runner.os }}-${{ runner.arch }}-${{ needs.version.outputs.rune_rev }}
 
       - name: Install Nix
         if: matrix.platform != 'windows'
