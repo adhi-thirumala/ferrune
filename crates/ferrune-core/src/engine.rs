@@ -5,7 +5,7 @@
 
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -19,7 +19,10 @@ use matrix_sdk::{
     },
 };
 use matrix_sdk_ui::sync_service::{self, SyncService};
-use tokio::{sync::mpsc, task::AbortHandle};
+use tokio::{
+    sync::{mpsc, oneshot},
+    task::AbortHandle,
+};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tracing::{error, warn};
 
@@ -29,6 +32,8 @@ use crate::{
     directory, room_admin,
     history::History,
     knocks::Knocks,
+    live_location::{self, LiveLocations},
+    maps::Maps,
     room_settings::RoomSettings,
     search::Search,
     url_previews::UrlPreviews,
@@ -138,12 +143,29 @@ pub(crate) enum Internal {
 pub(crate) struct Tasks {
     tracker: TaskTracker,
     cancel: CancellationToken,
+    /// Closes when the last task of [`Self::spawn_in_order`] is over.
+    last: Arc<Mutex<Option<oneshot::Receiver<()>>>>,
 }
 
 impl Tasks {
     /// Runs `future` until it finishes or the session ends.
     pub fn spawn(&self, future: impl Future<Output = ()> + Send + 'static) {
         self.tracker.spawn(self.cancel.clone().run_until_cancelled_owned(future));
+    }
+
+    /// Like [`Self::spawn`], but starts `future` only once the ones given here before it are
+    /// over, so messages are sent in the order they were written.
+    pub fn spawn_in_order(&self, future: impl Future<Output = ()> + Send + 'static) {
+        let (over, next) = oneshot::channel::<()>();
+        let previous = self.last.lock().unwrap().replace(next);
+        self.spawn(async move {
+            let _over = over;
+            if let Some(previous) = previous {
+                // Always an error: the sender is only ever dropped.
+                _ = previous.await;
+            }
+            future.await;
+        });
     }
 
     /// Runs `future` until it finishes, the session ends or the returned [`Task`] drops.
@@ -203,17 +225,21 @@ struct Features {
     url_previews: UrlPreviews,
     room_settings: RoomSettings,
     knocks: Knocks,
+    maps: Maps,
+    live_locations: LiveLocations,
     stickers: Stickers,
 }
 
 impl Features {
-    fn start(ctx: &Arc<Ctx>, client: &Client) -> Self {
+    fn start(ctx: &Arc<Ctx>, client: &Client, search: Search) -> Self {
         Self {
-            search: Search::start(ctx.clone(), client.clone()),
+            search,
             history: History::start(ctx.clone(), client.clone()),
             url_previews: UrlPreviews::start(ctx.clone(), client.clone()),
             room_settings: RoomSettings::start(ctx.clone(), client.clone()),
             knocks: Knocks::start(ctx.clone(), client.clone()),
+            maps: Maps::start(ctx.clone(), client.clone()),
+            live_locations: LiveLocations::start(ctx.clone(), client.clone()),
             stickers: Stickers::start(ctx.clone(), client.clone()),
         }
     }
@@ -376,6 +402,7 @@ async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, lookups: &mut auth::Lookups, 
         Command::Logout => {
             if let Phase::Active(session) = std::mem::replace(phase, Phase::LoggedOut) {
                 let client = session.end().await;
+                live_location::stop_all(&client).await;
                 auth::logout(ctx, &client).await;
                 ctx.emit(Event::LoggedOut { reason: None });
             }
@@ -496,6 +523,8 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         Command::UrlPreview(request) => session.features.url_previews.handle(request),
         Command::RoomSettings(request) => session.features.room_settings.handle(request),
         Command::Knock(request) => session.features.knocks.handle(request),
+        Command::Map(request) => session.features.maps.handle(request),
+        Command::LiveLocation(request) => session.features.live_locations.handle(request),
         Command::Sticker(request) if !matches!(&request, crate::StickerRequest::Send { .. }) => {
             session.features.stickers.handle(request);
         }
@@ -559,6 +588,8 @@ async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_s
     let settings = Settings::start(ctx.clone(), client.clone()).await;
     // Registers the ring handler, so it too must run before the first sync response.
     let calls = Calls::start(ctx.clone(), client.clone());
+    // Follows sync to index what it skips, so it must see the first response as well.
+    let search = Search::start(ctx.clone(), client.clone());
     sync.start().await;
 
     let watchers = vec![
@@ -568,7 +599,7 @@ async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_s
     ];
     let crypto = Crypto::start(ctx.clone(), client.clone());
     let spaces = Spaces::start(ctx.clone(), client.clone()).await;
-    let features = Features::start(ctx, &client);
+    let features = Features::start(ctx, &client, search);
     client.send_queue().enable_upload_progress(true);
     ctx.tasks().spawn(crate::drafts::announce(ctx.clone(), client.clone()));
     Ok(Session { ctx: ctx.clone(), client, sync, rooms, open: None, crypto, settings, spaces, calls, features, _watchers: watchers })
@@ -657,7 +688,7 @@ mod tests {
         let tasks = Tasks::default();
         tasks.spawn(std::future::pending());
         let _watcher = tasks.task(std::future::pending());
-        let (hung_up, hang_up) = tokio::sync::oneshot::channel();
+        let (hung_up, hang_up) = oneshot::channel();
         tasks.spawn_to_end(async move {
             tokio::time::sleep(Duration::from_millis(20)).await;
             hung_up.send(()).ok();

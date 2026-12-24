@@ -35,6 +35,23 @@ pub(crate) fn cameras() -> Result<Vec<Device>, CallError> {
         .collect())
 }
 
+/// Whether we may use cameras. Where the system guards them (macOS), this asks the user the first
+/// time and waits for the answer.
+pub(crate) async fn allowed() -> bool {
+    #[cfg(target_os = "macos")]
+    if !nokhwa::nokhwa_check() {
+        let (answer, answered) = tokio::sync::oneshot::channel();
+        let answer = std::sync::Mutex::new(Some(answer));
+        nokhwa::nokhwa_initialize(move |granted| {
+            if let Some(answer) = answer.lock().expect("answer lock").take() {
+                answer.send(granted).ok();
+            }
+        });
+        return answered.await.unwrap_or(false);
+    }
+    true
+}
+
 pub(crate) struct Camera {
     pub id: String,
 }

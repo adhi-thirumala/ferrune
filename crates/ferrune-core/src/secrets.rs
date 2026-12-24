@@ -26,7 +26,7 @@ pub trait SecretStore: Send + Sync + 'static {
 pub(crate) struct StoredSession {
     pub homeserver: Url,
     pub auth: StoredAuth,
-    /// Encrypts the SQLite state, crypto and event-cache stores.
+    /// Encrypts the SQLite state, crypto and event-cache stores, and the search index.
     pub passphrase: Zeroizing<String>,
 }
 
@@ -70,6 +70,11 @@ pub(crate) struct Paths {
 impl Paths {
     pub fn index(&self) -> PathBuf {
         self.data.join("account.json")
+    }
+
+    /// Map tiles, which show the places looked at.
+    pub fn tiles(&self) -> PathBuf {
+        self.cache.join("tiles")
     }
 
     pub fn store(&self, name: &str) -> (PathBuf, PathBuf) {

@@ -3,7 +3,7 @@
 use std::{collections::{HashMap, HashSet}, sync::Arc};
 
 use ferrune_core::{
-    AccountInfo, Brand, BrowserTask, CrossSigning, Device, DirectoryNetwork, EmailNeed, IdentityProvider, JoinRequest,
+    AccountInfo, Brand, BrowserTask, CrossSigning, Device, DirectoryNetwork, EmailNeed, IdentityChange, IdentityProvider, JoinRequest,
     JoinRule, LinkPreview, Moderation, Policy, PublicRoom, PushSettings, RegisterFailure, RegisterField, ResetTicket,
     Role, RoomMember, RoomNetworkChoice, RoomPreview, RoomTypeFilterChoice, ServerInfo, SpaceCandidate, SpaceChild,
     SpaceHome, SpaceLeaveRoom, SpaceSummary, Stage, StagedFile, Sticker, StickerPack, StickerUsage, SyncStatus, ThreadReply,
@@ -12,6 +12,7 @@ use ferrune_core::{
         Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, MediaSize, Member, NotifyMode, Pagination,
         Poll, PollAnswer, Reaction, ReplyPreview, RichText,
         ReadReceipt, RoomDetails, RoomFilter, RoomSummary, Security, SendState, Shield, StateKind, TextKind, TimelineRow, Typing, Verification,
+        VerificationPeer, VerificationStage, QrCode, ScanCamera,
         DeviceTrust, Permissions, Recovery, ThreadInfo,
     },
 };
@@ -19,9 +20,12 @@ use imbl::Vector;
 use rune::TextEdit;
 use rune_kit::ImageZoom;
 
+use ferrune_core::{Highlighted, Indexing, SearchHit, SearchQuery};
 use ferrune_core::{
     CallDeviceList, CallDevices, CallParticipant, CallPhase, CallState, IncomingCall, ScreenSource, ScreenSourceKind,
     VideoFeed,
+    geo::{Place, TileId},
+    vm::{LiveLocation, Location},
 };
 
 use crate::{
@@ -33,8 +37,11 @@ use crate::{
         composer::{self, ComposerDialog},
         emoji_picker::{EmojiState, Target},
         lightbox::Lightbox,
+        location,
         create_room::{CreateForm, Explore, ExploreMenu, RoomDialog, UserSearch},
         room_info::{Panel, RightPanel},
+        search::{SearchState, Status},
+        security::ResetStep,
         settings::{Form, SettingsData, SettingsView, Tab},
         spaces::{AddDialog, LeaveChoice, LeaveDialog},
         switcher::Switcher,
@@ -119,15 +126,56 @@ pub const SCENES: &[Scene] = &[
         home(s);
         session(s).dialog = Some(Dialog::ConfirmIdentity);
     }),
-    ("emoji", |s| {
+    ("verify-lost", |s| {
         home(s);
-        session(s).verification = Some(Verification::Emoji(
-            [("🐶", "Dog"), ("🔑", "Key"), ("🎅", "Santa"), ("🚀", "Rocket"), ("🌍", "Globe"), ("⚓", "Anchor"), ("🎸", "Guitar")]
-                .into_iter()
-                .map(|(a, b)| (Arc::from(a), Arc::from(b)))
-                .collect(),
-        ));
+        session(s).security = Security { trust: DeviceTrust::Unverified, recovery: Recovery::Disabled, ..Security::default() };
+        session(s).dialog = Some(Dialog::ConfirmIdentity);
     }),
+    ("recovery-key", |s| {
+        home(s);
+        session(s).dialog = Some(Dialog::EnterRecoveryKey { key: TextEdit::default().secure(), busy: false });
+    }),
+    ("emoji", |s| {
+        let emoji = [("🐶", "Dog"), ("🔑", "Key"), ("🎅", "Santa"), ("🚀", "Rocket"), ("🌍", "Globe"), ("⚓", "Anchor"), ("🎸", "Guitar")];
+        verification(s, true, VerificationStage::Emoji(emoji.into_iter().map(|(a, b)| (Arc::from(a), Arc::from(b))).collect()));
+    }),
+    ("verify-incoming", |s| {
+        verification(s, true, VerificationStage::Incoming { device: "PHONEXYZ".into(), device_name: Some("Element X (Android)".into()) })
+    }),
+    ("verify-incoming-user", |s| verification(s, false, VerificationStage::Incoming { device: "BOBPHONE".into(), device_name: None })),
+    ("verify-qr", |s| {
+        // As long as a real code, so it has as many modules.
+        verification(s, true, VerificationStage::Choose { code: Some(QrCode::preview(&[0x5a; 122])), scan: true, emoji: true })
+    }),
+    ("verify-qr-user", |s| {
+        verification(s, false, VerificationStage::Choose { code: Some(QrCode::preview(&[0x5a; 122])), scan: false, emoji: true })
+    }),
+    ("verify-choose", |s| verification(s, true, VerificationStage::Choose { code: None, scan: true, emoji: true })),
+    ("verify-scan", |s| {
+        let hint = Some("That code is from another verification. Scan the code shown now.".into());
+        verification(s, true, VerificationStage::Scanning { camera: ScanCamera::Live(VideoFeed::new()), hint });
+        let surface = session(s).features.security.camera_surface().expect("a live camera");
+        surface.push_bytes(rune::native_surface::synthetic(1280, 720, 40), 1).expect("valid picture");
+    }),
+    ("verify-scan-failed", |s| {
+        verification(s, true, VerificationStage::Scanning { camera: ScanCamera::Failed("No camera was found.".into()), hint: None })
+    }),
+    ("verify-scanned", |s| verification(s, false, VerificationStage::Scanned)),
+    ("verify-reciprocated", |s| verification(s, true, VerificationStage::Reciprocated)),
+    ("verify-done", |s| verification(s, false, VerificationStage::Done)),
+    ("verify-cancelled", |s| {
+        verification(s, true, VerificationStage::Cancelled("The verification timed out. Start it again when both sides are ready.".into()))
+    }),
+    ("reset-identity", |s| reset(s, ResetStep::Confirm)),
+    ("reset-identity-password", |s| {
+        let error = Some("That password isn't right. Try again.".into());
+        reset(s, ResetStep::Password { password: TextEdit::default().secure(), error })
+    }),
+    ("reset-identity-approve", |s| reset(s, ResetStep::Approve("https://account.example.org/reset".into()))),
+    ("reset-identity-working", |s| reset(s, ResetStep::Working)),
+    ("reset-identity-failed", |s| reset(s, ResetStep::Failed("Your identity couldn't be reset: the server didn't answer in time".into()))),
+    ("identity-changed", |s| identity_changed(s, true)),
+    ("identity-reset", |s| identity_changed(s, false)),
     ("receipts", |s| {
         home(s);
         let room = session(s).room.as_mut().expect("home opens a room");
@@ -573,6 +621,46 @@ pub const SCENES: &[Scene] = &[
             reason: TextEdit::new("Spam"),
         });
     }),
+    // Search
+    ("search", |s| {
+        search(s, "filter chips", false);
+        let search = &mut session(s).features.search;
+        search.hits.retain(|hit| &*hit.room == "!design:example.org");
+        search.indexing = Indexing { rooms: Arc::new(["!design:example.org".into()]), total: 12 };
+    }),
+    ("search-all", |s| search(s, "filter chips", true)),
+    ("search-empty", |s| {
+        search(s, "heliotrope", false);
+        session(s).features.search.hits.clear();
+    }),
+    ("search-start", |s| {
+        right(s, Panel::Search);
+    }),
+    ("search-loading", |s| {
+        search(s, "filter", false);
+        let search = &mut session(s).features.search;
+        search.hits.clear();
+        search.status = Status::Searching;
+    }),
+    ("search-failed", |s| {
+        search(s, "filter", false);
+        session(s).features.search.status = Status::Failed("the index is locked".into());
+    }),
+    ("search-dialog", |s| {
+        search(s, "filter chips", true);
+        let session = session(s);
+        session.room = None;
+        session.selected = None;
+        session.features.search.dialog = true;
+        session.features.search.indexing = Indexing { rooms: Arc::new(["!ops:example.org".into()]), total: 12 };
+        session.features.search.server_error = Some("the server doesn't support search".into());
+    }),
+    ("search-room-list", |s| {
+        home(s);
+        let session = session(s);
+        session.search = TextEdit::new("bo");
+        session.rooms.retain(|room| room.name.to_lowercase().contains("bo"));
+    }),
     // Calls
     ("call", |s| call(s, false)),
     ("call-screen-share", |s| call(s, true)),
@@ -634,6 +722,52 @@ pub const SCENES: &[Scene] = &[
     ("update-help", |s| updates(s, Tab::Help, Status::Available { version: "0.2.0".into(), installs: true })),
     #[cfg(any(windows, target_os = "macos", test))]
     ("update-preferences", |s| updates(s, Tab::Preferences, Status::UpToDate)),
+    // Shared places
+    ("location-ask", |s| places(s, false)),
+    ("location", |s| places(s, true)),
+    ("location-bubbles", |s| {
+        places(s, true);
+        s.desktop.prefs.message_layout = MessageLayout::Bubbles;
+        let room = session(s).room.as_mut().expect("home opens a room");
+        room.items.set(3, shared_place("own", "@alice:example.org", "Alice", true));
+    }),
+    ("location-place", |s| {
+        places(s, true);
+        location::preview_place(s, "pin");
+    }),
+    ("location-share", |s| {
+        places(s, true);
+        location::preview_share(s, Some(tower()));
+    }),
+    ("location-share-ask", |s| {
+        places(s, false);
+        location::preview_share(s, None);
+    }),
+    ("location-live", |s| {
+        places(s, true);
+        let until = now() + 40 * 60_000;
+        location::preview_sharing(s, until);
+        let live = |id: &str, sender: &str, name: &str, minutes_ago: i64, live: bool| {
+            let content = Content::LiveLocation(LiveLocation {
+                place: Some(tower()),
+                description: None,
+                updated: Some(now() - 60_000),
+                live,
+                until,
+            });
+            Arc::new(TimelineRow::Event(Box::new(EventRow { content, editable: false, ..message(id, sender, name, minutes_ago, "") })))
+        };
+        let room = session(s).room.as_mut().expect("home opens a room");
+        room.items.truncate(2);
+        room.items.push_back(live("ended", "@bob:example.org", "Bob", 30, false));
+        room.items.push_back(live("live", "@alice:example.org", "Alice", 20, true));
+    }),
+    ("location-thread", |s| {
+        thread(s);
+        location::preview_maps(s, &[tower()], street_tile);
+        let thread = session(s).room.as_mut().and_then(|room| room.right.thread.as_mut()).expect("a thread is open");
+        thread.items.push_back(shared_place("pin", "@bob:example.org", "Bob", false));
+    }),
     ("toasts", |s| {
         home(s);
         s.toast("Link copied", false);
@@ -813,6 +947,74 @@ fn call(s: &mut State, presenting: bool) {
     }
 }
 
+/// A verification with another device of ours (`own`) or with Bob.
+fn verification(s: &mut State, own: bool, stage: VerificationStage) {
+    home(s);
+    let (user, name) = if own { ("@alice:example.org", "Alice") } else { ("@bob:example.org", "Bob") };
+    let peer = VerificationPeer { user: user.into(), name: name.into(), own };
+    crate::ui::security::show_verification(s, Some(Verification { peer, stage }));
+}
+
+fn reset(s: &mut State, step: ResetStep) {
+    home(s);
+    session(s).dialog = Some(Dialog::ResetIdentity(step));
+}
+
+/// Bob's identity isn't the one we knew, or had verified.
+fn identity_changed(s: &mut State, was_verified: bool) {
+    home(s);
+    let change = IdentityChange { user: "@bob:example.org".into(), name: "Bob".into(), was_verified };
+    session(s).features.security.set_identities("!design:example.org".into(), Arc::new([change]));
+}
+
+fn tower() -> Place {
+    Place::new(48.8584, 2.2945).expect("on Earth")
+}
+
+fn shared_place(id: &str, sender: &str, name: &str, own: bool) -> Arc<TimelineRow> {
+    let content = Content::Location(Location {
+        place: Some(tower()),
+        body: "Location geo:48.8584,2.2945".into(),
+        description: None,
+        own,
+        ts: Some(now() - 60_000),
+    });
+    Arc::new(TimelineRow::Event(Box::new(EventRow { content, editable: false, ..message(id, sender, name, 1, "") })))
+}
+
+/// A pin of Bob's and Carol's own position in the room, before or after maps are allowed.
+fn places(s: &mut State, maps: bool) {
+    home(s);
+    if maps {
+        location::preview_maps(s, &[tower()], street_tile);
+    }
+    let room = session(s).room.as_mut().expect("home opens a room");
+    room.items.truncate(2);
+    room.items.push_back(shared_place("pin", "@bob:example.org", "Bob", false));
+    room.items.push_back(shared_place("own", "@carol:example.org", "Carol", true));
+}
+
+/// A map tile drawn here: blocks, streets, a park and a river that run on into the next tile.
+fn street_tile(tile: TileId) -> Vec<u8> {
+    let mut pixels = Vec::with_capacity(256 * 256 * 4);
+    for row in 0..256u32 {
+        for column in 0..256u32 {
+            let (x, y) = (tile.x % 64 * 256 + column, tile.y % 64 * 256 + row);
+            let river = (y as f32 - 300.0 * (x as f32 / 420.0).sin()).rem_euclid(1500.0) < 70.0;
+            let street = x % 96 < 7 || (y + x / 5) % 72 < 6;
+            let park = (x / 96 + (y + x / 5) / 72 * 3) % 7 == 0;
+            let [r, g, b] = match (river, street, park) {
+                (true, ..) => [170, 211, 223],
+                (_, true, _) => [255, 255, 255],
+                (.., true) => [200, 230, 190],
+                _ => [232, 226, 216],
+            };
+            pixels.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    pixels
+}
+
 fn session(s: &mut State) -> &mut Session {
     s.session_mut().expect("scene has a session")
 }
@@ -850,6 +1052,52 @@ fn message_source(s: &mut State) {
 fn right(s: &mut State, panel: Panel) {
     home(s);
     session(s).room.as_mut().expect("home opens a room").right.open = panel;
+}
+
+/// Results of searching for `typed` in the panel beside the room.
+fn search(s: &mut State, typed: &str, everywhere: bool) {
+    right(s, Panel::Search);
+    let hit = |room: &str, room_name: &str, sender: &str, name: &str, minutes_ago: i64, text: &str| {
+        let matches = ["filter", "chips"].iter().flat_map(|word| text.match_indices(word)).map(|(at, word)| at as u32..(at + word.len()) as u32);
+        let mut matches: Vec<_> = matches.collect();
+        matches.sort_unstable_by_key(|range| range.start);
+        SearchHit {
+            room: room.into(),
+            room_name: room_name.into(),
+            room_avatar: None,
+            event: format!("$hit{minutes_ago}").into(),
+            sender: sender.into(),
+            sender_name: name.into(),
+            sender_avatar: None,
+            ts: now() - minutes_ago * 60_000,
+            text: Highlighted { text: text.into(), matches: matches.into() },
+        }
+    };
+    let (design, rust) = ("!design:example.org", "!rust:example.org");
+    let hits = vec![
+        hit(design, "Design", "@bob:example.org", "Bob", 6, "Can we look at the filter chips together?"),
+        hit(rust, "Rust Matrix SDK", "@carol:example.org", "Carol", 60 * 5, "The room list filter now drives the chips, so switching between them no longer refetches anything"),
+        hit(
+            design,
+            "Design",
+            "@erin:example.org",
+            "Erin",
+            60 * 24 * 2,
+            "…and that leaves the filter row. I tried the chips at 28 and at 32 points, with and without a border, and the smaller ones with a border read best next to the search field. The selected chips need the solid dark fill in light mode and the light one in dark mode, or they disappear. Will push the change…",
+        ),
+        hit("!bob:example.org", "Bob", "@alice:example.org", "Alice", 60 * 24 * 9, "filter-chips.png · chips with the new filter icon"),
+        hit(design, "Design", "@alice:example.org", "Alice", 60 * 24 * 400, "First sketch of the filter chips"),
+    ];
+    let session = session(s);
+    let room = session.room.as_ref().filter(|_| !everywhere).map(|room| room.id.clone());
+    session.features.search = SearchState {
+        field: TextEdit::new(typed),
+        everywhere,
+        query: Some(SearchQuery { room, text: typed.into() }),
+        hits,
+        version: 1,
+        ..SearchState::default()
+    };
 }
 
 fn members() -> Arc<[RoomMember]> {
