@@ -42,6 +42,7 @@ use url::Url;
 use crate::{
     Event, Zeroizing,
     engine::{Ctx, Internal, Task},
+    search,
     secrets::{AccountIndex, StoredAuth, StoredSession, random_hex},
 };
 
@@ -219,6 +220,7 @@ async fn build_client(ctx: &Ctx, server: &str, store: &str, passphrase: &str) ->
     let (data, cache) = ctx.paths.store(store);
     Client::builder()
         .server_name_or_homeserver_url(server)
+        .search_index_store(search::index_store(&data, passphrase))
         .sqlite_store_with_cache_path(data, cache, Some(passphrase))
         .handle_refresh_tokens()
         .with_encryption_settings(EncryptionSettings {
