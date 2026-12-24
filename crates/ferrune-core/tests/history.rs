@@ -96,9 +96,12 @@ fn browse(encrypted: bool) {
     }
 
     a.send(Command::History(HistoryRequest::OpenFiles(room.clone())));
-    let first = a.wait("the first page", |m| m.files.clone().filter(|f| f.state != FilesState::Loading));
+    // The last photo may still be on its way back from the server, and then arrives live.
+    let first = a.wait("the first page, newest first", |m| {
+        let files = m.files.as_ref().filter(|f| f.state != FilesState::Loading)?;
+        files.media.front().filter(|f| &*f.media.name == "photo-44.png").map(|_| files.clone())
+    });
     assert!(first.media.len() >= 40, "a page of media, got {}", first.media.len());
-    assert_eq!(&*first.media[0].media.name, "photo-44.png", "newest first");
     let files = all_files(&mut a, FileTab::Media);
     let expected: Vec<_> = (0..45).rev().map(|i| format!("photo-{i:02}.png")).collect();
     assert_eq!(names(&files, FileTab::Media), expected, "each photo once, newest first");
@@ -384,7 +387,7 @@ fn cancelled_exports_leave_nothing() {
     a.wait("writing to start", |m| m.exports.iter().any(|s| matches!(s, ExportState::Writing { .. })).then_some(()));
     assert!(!listing(out.path()).is_empty(), "the export is under way");
     a.send(Command::History(HistoryRequest::CancelExport));
-    a.wait("the end", |m| m.exports.iter().any(|s| *s == ExportState::Cancelled).then_some(()));
+    a.wait("the end", |m| m.exports.contains(&ExportState::Cancelled).then_some(()));
     assert_eq!(listing(out.path()), Vec::<String>::new());
 
     // Signing out stops one too.
