@@ -17,7 +17,7 @@ use std::{
 };
 
 use ferrune_core::{
-    Command, NewRoom, SearchHit, SearchQuery, SearchRequest, SyncStatus, Zeroizing,
+    Command, JoinRule, NewRoom, SearchHit, SearchQuery, SearchRequest, SyncStatus, Zeroizing,
     vm::{DeviceTrust, Recovery},
 };
 use support::{Device, SearchResults, User};
@@ -27,7 +27,7 @@ fn create_room(device: &mut Device, name: &str, encrypted: bool, invite: &[&User
     device.send(Command::CreateRoom(NewRoom {
         name: name.into(),
         topic: String::new(),
-        public: false,
+        join_rule: JoinRule::Invite,
         encrypted,
         space: false,
         parent: None,

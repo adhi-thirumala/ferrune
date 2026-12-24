@@ -1,29 +1,34 @@
 //! Finding and making rooms: create room or space, start a direct chat, the user directory,
 //! the public room directory and joining by address or matrix.to link.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use matrix_sdk::{
     Client,
     ruma::{
-        MatrixToUri, MatrixUri, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, RoomId, RoomOrAliasId, ServerName, UInt,
-        UserId,
+        MatrixToUri, MatrixUri, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, RoomId, RoomOrAliasId, RoomVersionId,
+        ServerName, UInt, UserId,
         api::client::{
             directory::get_public_rooms_filtered,
             room::{
                 Visibility,
                 create_room::v3::{CreationContent, Request as CreateRoomRequest, RoomPreset},
             },
+            thirdparty::get_protocols,
         },
-        directory::Filter,
+        directory::{Filter, RoomNetwork, RoomTypeFilter},
         events::{
             EmptyStateKey, InitialStateEvent,
-            room::encryption::RoomEncryptionEventContent,
+            room::{
+                encryption::RoomEncryptionEventContent,
+                join_rules::{JoinRule as RumaJoinRule, RoomJoinRulesEventContent},
+            },
             space::{child::SpaceChildEventContent, parent::SpaceParentEventContent},
         },
         matrix_uri::MatrixId,
-        room::RoomType,
+        room::{JoinRuleKind, JoinRuleSummary, RoomType},
         serde::Raw,
+        thirdparty::Protocol,
     },
 };
 
@@ -36,13 +41,101 @@ use crate::{
 /// Results per user directory or public room search.
 const LIMIT: u32 = 30;
 
+/// How a room can be joined, as the create dialog, the directory, previews and space children
+/// report it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JoinRule {
+    /// Anyone can join without an invite.
+    Public,
+    /// Only invited users can join.
+    #[default]
+    Invite,
+    /// Users can ask to join and an admin approves or denies them.
+    Knock,
+    /// Users in an allowed space can join.
+    Restricted,
+    /// Users in an allowed space can join, or anyone else can ask to join.
+    KnockRestricted,
+    /// A join rule this client doesn't know.
+    Other,
+}
+
+impl JoinRule {
+    pub fn is_knock(self) -> bool {
+        matches!(self, Self::Knock | Self::KnockRestricted)
+    }
+
+    /// Whether joining directly (without knocking) can work.
+    pub fn can_join(self) -> bool {
+        matches!(self, Self::Public | Self::Restricted)
+    }
+}
+
+impl From<&JoinRuleSummary> for JoinRule {
+    fn from(rule: &JoinRuleSummary) -> Self {
+        match rule {
+            JoinRuleSummary::Public => Self::Public,
+            JoinRuleSummary::Invite => Self::Invite,
+            JoinRuleSummary::Knock => Self::Knock,
+            JoinRuleSummary::Restricted(_) => Self::Restricted,
+            JoinRuleSummary::KnockRestricted(_) => Self::KnockRestricted,
+            _ => Self::Other,
+        }
+    }
+}
+
+impl From<JoinRuleKind> for JoinRule {
+    fn from(rule: JoinRuleKind) -> Self {
+        match rule {
+            JoinRuleKind::Public => Self::Public,
+            JoinRuleKind::Invite => Self::Invite,
+            JoinRuleKind::Knock => Self::Knock,
+            JoinRuleKind::Restricted => Self::Restricted,
+            JoinRuleKind::KnockRestricted => Self::KnockRestricted,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// Which rooms a directory search returns.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RoomTypeFilterChoice {
+    /// Rooms and spaces alike.
+    #[default]
+    All,
+    /// Rooms only.
+    Rooms,
+    /// Spaces only.
+    Spaces,
+}
+
+/// Which network a directory search draws from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum RoomNetworkChoice {
+    /// Rooms on the Matrix homeserver directory.
+    #[default]
+    Matrix,
+    /// Rooms from every network the homeserver knows about.
+    All,
+    /// One third-party network instance, by its instance ID.
+    ThirdParty(Arc<str>),
+}
+
+/// A third-party network instance the homeserver can search.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DirectoryNetwork {
+    pub protocol: Arc<str>,
+    pub instance_id: Arc<str>,
+    pub description: Arc<str>,
+}
+
 /// What the create room dialog asks for.
 #[derive(Debug)]
 pub struct NewRoom {
     pub name: String,
     pub topic: String,
-    /// Anyone can find and join it; private rooms are invite only.
-    pub public: bool,
+    /// Who can join: invite only, by asking to join, or anyone.
+    pub join_rule: JoinRule,
     pub encrypted: bool,
     pub space: bool,
     /// Add the new room to this space.
@@ -59,6 +152,7 @@ pub struct PublicRoom {
     pub alias: Option<Arc<str>>,
     pub avatar: Option<MediaRef>,
     pub members: u64,
+    pub join_rule: JoinRule,
     pub is_space: bool,
     pub joined: bool,
 }
@@ -117,18 +211,25 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
                 ctx.emit(Event::UserDirectory { query, users: users.into() });
             });
         }
-        Command::SearchPublicRooms { query, server, since } => {
+        Command::SearchPublicRooms { query, server, since, network, room_type } => {
             ctx.tasks().spawn(async move {
-                let server = match server.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(ServerName::parse) {
+                let echoed_server = server.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+                let server = match echoed_server.as_deref().map(ServerName::parse) {
                     Some(Ok(server)) => Some(server),
                     Some(Err(err)) => return ctx.error("That isn't a server name", err),
                     None => None,
                 };
                 let mut filter = Filter::new();
                 filter.generic_search_term = Some(query.trim().to_owned()).filter(|q| !q.is_empty());
+                filter.room_types = match room_type {
+                    RoomTypeFilterChoice::All => Vec::new(),
+                    RoomTypeFilterChoice::Rooms => vec![RoomTypeFilter::Default],
+                    RoomTypeFilterChoice::Spaces => vec![RoomTypeFilter::Space],
+                };
                 let mut request = get_public_rooms_filtered::v3::Request::new();
                 request.filter = filter;
                 request.server = server;
+                request.room_network = room_network(&network);
                 request.limit = Some(UInt::from(LIMIT));
                 request.since = since.clone();
                 let response = match client.public_rooms_filtered(request).await {
@@ -151,24 +252,32 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
                         alias: room.canonical_alias.as_ref().map(|a| Arc::from(a.as_str())),
                         avatar: room.avatar_url.as_deref().map(MediaRef::plain),
                         members: room.num_joined_members.into(),
+                        join_rule: room.join_rule.into(),
                         is_space: room.room_type == Some(RoomType::Space),
                     })
                     .collect();
-                ctx.emit(Event::PublicRooms { query, append: since.is_some(), rooms, next: response.next_batch });
+                ctx.emit(Event::PublicRooms {
+                    query,
+                    append: since.is_some(),
+                    rooms,
+                    next: response.next_batch,
+                    server: echoed_server,
+                    network,
+                    room_type,
+                });
+            });
+        }
+        Command::DirectoryNetworks => {
+            ctx.tasks().spawn(async move {
+                let request = get_protocols::v3::Request::new();
+                match client.send(request).await {
+                    Ok(response) => ctx.emit(Event::DirectoryNetworks { networks: networks(response.protocols) }),
+                    Err(err) => ctx.error("Couldn't load the room directory networks", err),
+                }
             });
         }
         Command::JoinByAddress { address, via } => {
-            ctx.tasks().spawn(async move {
-                let (target, mut servers) = match parse_address(address.trim()) {
-                    Ok(parsed) => parsed,
-                    Err(err) => return ctx.error("Couldn't join", err),
-                };
-                servers.extend(via.iter().filter_map(|server| ServerName::parse(&**server).ok()));
-                match client.join_room_by_id_or_alias(&target, &servers).await {
-                    Ok(room) => ctx.emit(Event::Navigate(Arc::from(room.room_id().as_str()))),
-                    Err(err) => ctx.error(&format!("Couldn't join {target}"), err),
-                }
-            });
+            ctx.tasks().spawn(async move { crate::knocks::join_address(ctx, client, address, via).await });
         }
         command => return Some(command),
     }
@@ -187,18 +296,26 @@ async fn create(client: &Client, room: NewRoom) -> Result<OwnedRoomId, String> {
     // Rooms are filed under a space through our own server, which we know is in both.
     let via: Vec<OwnedServerName> = client.user_id().map(|user| user.server_name().to_owned()).into_iter().collect();
     let mut request = CreateRoomRequest::new();
+    let public = room.join_rule == JoinRule::Public;
+    let knock = room.join_rule == JoinRule::Knock;
     request.name = Some(room.name.trim().to_owned()).filter(|n| !n.is_empty());
     request.topic = Some(room.topic.trim().to_owned()).filter(|t| !t.is_empty());
     request.invite = invite;
-    request.preset = Some(if room.public { RoomPreset::PublicChat } else { RoomPreset::PrivateChat });
-    request.visibility = if room.public { Visibility::Public } else { Visibility::Private };
+    request.preset = Some(if public { RoomPreset::PublicChat } else { RoomPreset::PrivateChat });
+    request.visibility = if public { Visibility::Public } else { Visibility::Private };
     if room.space {
         let mut creation = CreationContent::new();
         creation.room_type = Some(RoomType::Space);
         request.creation_content = Some(Raw::new(&creation).map_err(|err| err.to_string())?);
-    } else if room.encrypted {
+    } else if room.encrypted && !public {
         let encryption = InitialStateEvent::new(EmptyStateKey, RoomEncryptionEventContent::with_recommended_defaults());
         request.initial_state.push(encryption.to_raw_any());
+    }
+    if knock {
+        // Knocking needs room version 7 or newer.
+        let rules = InitialStateEvent::new(EmptyStateKey, RoomJoinRulesEventContent::new(RumaJoinRule::Knock));
+        request.initial_state.push(rules.to_raw_any());
+        request.room_version = knock_version(client).await;
     }
     if let Some(parent) = &parent {
         let mut content = SpaceParentEventContent::new(via.clone());
@@ -216,8 +333,46 @@ async fn create(client: &Client, room: NewRoom) -> Result<OwnedRoomId, String> {
     Ok(id)
 }
 
+/// A room version supporting knock join rules, when the server's default is too old for it.
+async fn knock_version(client: &Client) -> Option<RoomVersionId> {
+    match client.homeserver_capabilities().room_versions().await {
+        Ok(capabilities) if supports_knock(&capabilities.default) => None,
+        Ok(capabilities) => capabilities.available.keys().find(|version| supports_knock(version)).cloned().or(Some(RoomVersionId::V7)),
+        Err(_) => Some(RoomVersionId::V7),
+    }
+}
+
+fn supports_knock(version: &RoomVersionId) -> bool {
+    !matches!(version, RoomVersionId::V1 | RoomVersionId::V2 | RoomVersionId::V3 | RoomVersionId::V4 | RoomVersionId::V5 | RoomVersionId::V6)
+}
+
+fn room_network(network: &RoomNetworkChoice) -> RoomNetwork {
+    match network {
+        RoomNetworkChoice::Matrix => RoomNetwork::Matrix,
+        RoomNetworkChoice::All => RoomNetwork::All,
+        RoomNetworkChoice::ThirdParty(instance) => RoomNetwork::ThirdParty(instance.to_string()),
+    }
+}
+
+/// The third-party network instances a homeserver offers for directory searches.
+fn networks(protocols: BTreeMap<String, Protocol>) -> Box<[DirectoryNetwork]> {
+    let mut networks = Vec::new();
+    for (protocol, entry) in protocols {
+        for instance in entry.instances {
+            let instance_id = instance.instance_id.unwrap_or_else(|| instance.network_id.clone());
+            let description = if instance.desc.trim().is_empty() { instance.network_id } else { instance.desc };
+            networks.push(DirectoryNetwork {
+                protocol: Arc::from(protocol.as_str()),
+                instance_id: Arc::from(instance_id),
+                description: Arc::from(description),
+            });
+        }
+    }
+    networks.into()
+}
+
 /// A room ID or alias, bare or as a `matrix:` / matrix.to link, with the link's `via` servers.
-fn parse_address(address: &str) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>), String> {
+pub(crate) fn parse_address(address: &str) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>), String> {
     if let Ok(target) = RoomOrAliasId::parse(address) {
         return Ok((target, Vec::new()));
     }
@@ -239,7 +394,7 @@ fn parse_address(address: &str) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerNa
 
 #[cfg(test)]
 mod tests {
-    use super::parse_address;
+    use super::{parse_address, room_network, networks, RoomNetworkChoice};
 
     #[test]
     fn addresses_parse_as_element_accepts_them() {
@@ -256,5 +411,41 @@ mod tests {
 
         assert!(parse_address("https://matrix.to/#/@alice:example.org").is_err());
         assert!(parse_address("rust").is_err());
+    }
+
+    #[test]
+    fn protocol_instances_become_networks() {
+        let json = r#"{
+            "irc": {
+                "user_fields": ["nickname"],
+                "location_fields": ["channel"],
+                "icon": "mxc://example.org/irc",
+                "field_types": {},
+                "instances": [
+                    {
+                        "desc": "Freenode IRC",
+                        "fields": {},
+                        "network_id": "freenode",
+                        "instance_id": "irc-freenode"
+                    },
+                    {
+                        "desc": "",
+                        "fields": {},
+                        "network_id": "libera"
+                    }
+                ]
+            }
+        }"#;
+        let protocols: std::collections::BTreeMap<String, ruma::thirdparty::Protocol> =
+            serde_json::from_str(json).expect("fixture parses");
+        let networks = networks(protocols);
+        assert_eq!(networks.len(), 2);
+        assert_eq!((&*networks[0].protocol, &*networks[0].instance_id, &*networks[0].description), ("irc", "irc-freenode", "Freenode IRC"));
+        assert_eq!((&*networks[1].protocol, &*networks[1].instance_id, &*networks[1].description), ("irc", "libera", "libera"));
+
+        let third = RoomNetworkChoice::ThirdParty("irc-freenode".into());
+        assert_eq!(room_network(&third), ruma::directory::RoomNetwork::ThirdParty("irc-freenode".into()));
+        assert_eq!(room_network(&RoomNetworkChoice::All), ruma::directory::RoomNetwork::All);
+        assert_eq!(room_network(&RoomNetworkChoice::Matrix), ruma::directory::RoomNetwork::Matrix);
     }
 }

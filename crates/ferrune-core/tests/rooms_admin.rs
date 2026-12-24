@@ -12,14 +12,16 @@ mod support;
 
 use std::sync::Arc;
 
-use ferrune_core::{Command, Moderation, NewRoom, Role, RoomEdit, vm::NotifyMode};
+use ferrune_core::{
+    Command, JoinRule, Moderation, NewRoom, RoomEdit, Role, RoomNetworkChoice, RoomTypeFilterChoice, vm::NotifyMode,
+};
 use support::{Device, User, text_of};
 
 fn new_room(name: &str) -> NewRoom {
     NewRoom {
         name: name.into(),
         topic: String::new(),
-        public: false,
+        join_rule: JoinRule::Invite,
         encrypted: true,
         space: false,
         parent: None,
@@ -142,7 +144,7 @@ fn spaces_directory_and_direct_chats() {
     let mut a = Device::login("alice", &alice);
     let mut b = Device::login("bob", &bob);
 
-    let space = navigate(&mut a, Command::CreateRoom(NewRoom { space: true, public: true, ..new_room("Guild") }));
+    let space = navigate(&mut a, Command::CreateRoom(NewRoom { space: true, join_rule: JoinRule::Public, ..new_room("Guild") }));
     let child = navigate(&mut a, Command::CreateRoom(NewRoom { parent: Some(space.clone()), ..new_room("General") }));
     let outside = navigate(&mut a, Command::CreateRoom(new_room("Elsewhere")));
     a.wait("space in the space bar", |m| m.spaces.iter().find(|s| s.id == space && &*s.name == "Guild" && s.rooms == 1).map(drop));
@@ -159,7 +161,13 @@ fn spaces_directory_and_direct_chats() {
     a.wait("all rooms again", |m| m.summary(&outside).map(drop));
 
     // Bob finds the public space in the directory and joins it, then its child by ID.
-    b.send(Command::SearchPublicRooms { query: "Guild".into(), server: None, since: None });
+    b.send(Command::SearchPublicRooms {
+        query: "Guild".into(),
+        server: None,
+        since: None,
+        network: RoomNetworkChoice::Matrix,
+        room_type: RoomTypeFilterChoice::All,
+    });
     let found = b.wait("public room search", |m| m.public_rooms.as_ref().filter(|(q, _)| q == "Guild").map(|(_, rooms)| rooms.clone()));
     let listed = found.iter().find(|r| r.id == space).expect("the space is listed");
     assert!(listed.is_space && !listed.joined);

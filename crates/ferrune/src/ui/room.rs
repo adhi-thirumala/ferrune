@@ -32,6 +32,9 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
         if details.is_invite {
             return column.child(invite(t, details));
         }
+        if details.knocked {
+            return column.child(knocked(t, details));
+        }
         if let Some(banner) = call::banner(s, session, t, details) {
             column = column.child(banner);
         }
@@ -44,8 +47,8 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
     } else {
         column = column.child(el().h(64.0).border_sides([0.0, 0.0, 1.0, 0.0], t.separator));
     }
-    column = column.child(timeline(view, t));
-    if !view.typing.names.is_empty() {
+    column = column.child(timeline(s, view, t));
+    if !view.typing.names.is_empty() && s.desktop.prefs.show_typing {
         column = column.child(typing_line(t, view));
     }
     let can_send = view.details.as_ref().is_none_or(|d| d.can_send && !d.tombstoned);
@@ -129,6 +132,28 @@ fn header(s: &State, t: &Theme, view: &RoomView, details: &RoomDetails) -> El {
         .child(room_info::header_button(t, view))
 }
 
+fn knocked(t: &Theme, details: &RoomDetails) -> El {
+    let id = details.id.clone();
+    col()
+        .grow(1.0)
+        .center()
+        .gap(16.0)
+        .padding(32.0)
+        .child(icon(&icons::ASK_TO_JOIN, 40.0).color(t.icon_secondary))
+        .child(text("Request to join sent").font(font::HEADING_SM).color(t.text_primary))
+        .child(
+            text(format!("An admin of {} will need to approve your request before you can join.", details.name))
+                .font(font::BODY_MD)
+                .color(t.text_secondary)
+                .wrap()
+                .align(rune::Align::Center),
+        )
+        .child(
+            button(t, "knock-cancel", "Cancel request", Kind::Secondary, true)
+                .on_press(move |s: &mut State| s.send(Command::Knock(ferrune_core::KnockRequest::Cancel { room: id.clone() }))),
+        )
+}
+
 fn invite(t: &Theme, details: &RoomDetails) -> El {
     let who = details.inviter.as_deref().unwrap_or("Someone");
     let (accept, decline) = (details.id.clone(), details.id.clone());
@@ -143,7 +168,7 @@ fn invite(t: &Theme, details: &RoomDetails) -> El {
         )
 }
 
-fn timeline(view: &RoomView, t: &Theme) -> El {
+fn timeline(s: &State, view: &RoomView, t: &Theme) -> El {
     let rows = col()
         .key("timeline-rows")
         .w_full()
@@ -164,7 +189,7 @@ fn timeline(view: &RoomView, t: &Theme) -> El {
                 }
             },
         )
-        .virtual_rows_version((view.version, view.hover.clone(), t.dark));
+        .virtual_rows_version((view.version, view.hover.clone(), t.dark, s.desktop.revision));
     let mut header = col().w_full();
     if view.pagination == Pagination::Loading {
         header = header.child(row().h(40.0).center().child(text("Loading older messages…").font(font::BODY_SM).color(t.text_secondary)));
