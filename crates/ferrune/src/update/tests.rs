@@ -435,9 +435,9 @@ fn an_unreachable_server_is_only_reported_when_the_person_asked() {
     };
     let fixture = Fixture::new();
     let mut app = fixture.start_on(&unreachable, true, Some(fixture.installer()), vec![fixture.key.public_key]);
-    app.until(|status| *status == Status::Checking);
-    let seen = app.until(|status| *status != Status::Checking);
-    assert_eq!(seen.last(), Some(&Status::Idle));
+    // Refused at once, so the check can be over before this sees it running.
+    app.pump(|updates| updates.service.as_ref().is_some_and(|service| matches!(service.snapshot().state, View::Error(_))));
+    assert_eq!(app.status(), Status::Idle);
     assert!(!app.popup() && app.rt.state.toasts.is_empty());
 
     let status = app.check();
