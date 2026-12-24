@@ -291,10 +291,10 @@ fn upgrading_moves_people_and_spaces_to_the_new_room() {
     });
 
     a.wait("the old room", |m| m.summary(&old).map(drop));
-    let config = open_settings(&mut a, &old);
-    assert_eq!(&*config.version, "6");
-    assert!(!config.supports_knock && !config.supports_spaces, "version 6 rooms can't be asked to join");
-    let version = config.version_for(|v| v.spaces).expect("a version with space access").clone();
+    let before = open_settings(&mut a, &old);
+    assert_eq!(&*before.version, "6");
+    assert!(!before.supports_knock && !before.supports_spaces, "version 6 rooms can't be asked to join");
+    let version = before.version_for(|v| v.spaces).expect("a version with space access").clone();
     assert!(version.stable && version.spaces);
     a.wait("the room in the space", |m| m.spaces.iter().find(|s| s.id == space && s.rooms == 1).map(drop));
 
@@ -308,9 +308,10 @@ fn upgrading_moves_people_and_spaces_to_the_new_room() {
     assert!(upgraded.problems.is_empty(), "{:?}", upgraded.problems);
     let new = upgraded.room;
 
-    let settings = open_settings(&mut a, &new);
+    open_settings(&mut a, &new);
+    // The upgrade is done once the server has the access; the sync brings it a moment later.
+    let settings = config(&mut a, &new, "the access asked for", |c| c.access == access);
     assert_eq!((&settings.version, settings.name.as_deref()), (&version.id, Some("Harbour")));
-    assert_eq!(settings.access, access);
     assert_eq!(settings.predecessor.as_ref().map(|link| &link.id), Some(&old));
 
     // The space lists the new room where the old one was.
