@@ -107,6 +107,14 @@ impl VideoFeed {
         self.0.sink.lock().expect("feed lock").take();
     }
 
+    /// Sends one picture to the sink, on this thread.
+    pub(crate) fn show(&self, buffer: &I420Buffer) {
+        let sink = self.0.sink.lock().expect("feed lock").clone();
+        if let Some(sink) = sink {
+            sink.frame(&VideoFrame { buffer });
+        }
+    }
+
     /// Starts forwarding the pictures of `track`: the current Tokio runtime receives them and
     /// the conversion threads hand them to the sink. Forwarding stops when the track ends or the
     /// returned task is aborted.

@@ -19,7 +19,7 @@ use ferrune_core::{
     Zeroizing,
     vm::{
         Account, Content, EventRow, Member, Pagination, RoomDetails, RoomSummary, Security, TimelineRow, Typing,
-        Verification,
+        Verification, VerificationStage,
     },
 };
 use matrix_sdk::{
@@ -240,6 +240,10 @@ pub struct Model {
     pub calls_ended: usize,
     pub rings: Vec<ferrune_core::IncomingCall>,
     pub screen_sources: Option<Vec<ferrune_core::ScreenSource>>,
+    // Encryption
+    pub reset: Option<ferrune_core::IdentityReset>,
+    pub identities: HashMap<Arc<str>, Arc<[ferrune_core::IdentityChange]>>,
+    pub locations: Vec<ferrune_core::LocationUpdate>,
     // Composer
     /// Stored drafts by room, as Markdown.
     pub stored_drafts: Option<Vec<(Arc<str>, String)>>,
@@ -251,6 +255,17 @@ pub struct Model {
     // Link previews
     pub previews: HashMap<Arc<str>, Option<ferrune_core::LinkPreview>>,
     pub preview_rooms: HashMap<Arc<str>, Option<bool>>,
+    // Search
+    pub search: Option<SearchResults>,
+    pub indexing: Option<ferrune_core::Indexing>,
+}
+
+/// The results of the last answered search.
+pub struct SearchResults {
+    pub query: ferrune_core::SearchQuery,
+    pub hits: Vec<ferrune_core::SearchHit>,
+    pub more: bool,
+    pub server_error: Option<Arc<str>>,
 }
 
 impl Model {
@@ -366,6 +381,11 @@ impl Model {
                 ferrune_core::SettingsUpdate::Done { op, result } => self.settings_done.push((op, result)),
                 _ => {}
             },
+            Event::Crypto(ferrune_core::CryptoUpdate::Reset(reset)) => self.reset = reset,
+            Event::Crypto(ferrune_core::CryptoUpdate::Identities { room, changes }) => {
+                self.identities.insert(room, changes);
+            }
+            Event::Location(update) => self.locations.push(update),
             Event::Draft(ferrune_core::DraftUpdate::Stored(stored)) => self.stored_drafts = Some(stored.into()),
             Event::Draft(ferrune_core::DraftUpdate::Restored { view, draft }) => {
                 self.drafts.insert(view, draft);
@@ -386,9 +406,39 @@ impl Model {
                 ferrune_core::StickerUpdate::Packs { packs, .. } => self.sticker_packs = Some(packs),
                 ferrune_core::StickerUpdate::Added { .. } => {}
             },
+            Event::Search(update) => self.apply_search(update),
             #[allow(unreachable_patterns)]
             _ => {}
         }
+    }
+
+    fn apply_search(&mut self, update: ferrune_core::SearchUpdate) {
+        use ferrune_core::SearchUpdate;
+        match update {
+            SearchUpdate::Page { query, append: false, hits, more, server_error } => {
+                self.search = Some(SearchResults { query, hits, more, server_error });
+            }
+            SearchUpdate::Page { query, hits, more, server_error, .. } => {
+                if let Some(search) = self.search.as_mut().filter(|search| search.query == query) {
+                    search.hits.extend(hits);
+                    search.more = more;
+                    search.server_error = server_error;
+                }
+            }
+            SearchUpdate::Failed { query, error } => panic!("search for {query:?} failed: {error}"),
+            SearchUpdate::Changed { event, text } => {
+                let Some(search) = &mut self.search else { return };
+                match text {
+                    Some(text) => search.hits.iter_mut().filter(|hit| hit.event == event).for_each(|hit| hit.text = text.clone()),
+                    None => search.hits.retain(|hit| hit.event != event),
+                }
+            }
+            SearchUpdate::Indexing(indexing) => self.indexing = Some(indexing),
+        }
+    }
+
+    pub fn stage(&self) -> Option<&VerificationStage> {
+        self.verification.as_ref().map(|v| &v.stage)
     }
 
     pub fn summary(&self, room: &str) -> Option<&RoomSummary> {

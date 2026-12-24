@@ -9,11 +9,16 @@ rust-version.workspace = true
 [dependencies]
 livekit = { version = "0.14", default-features = false, features = ["native", "rustls-tls-native-roots", "glib-main-loop"] }
 nokhwa = { version = "0.10.11", features = ["input-native"] }
+rqrr.workspace = true
+image.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 thiserror.workspace = true
 futures-util.workspace = true
 rayon.workspace = true
+
+[dev-dependencies]
+qrcode.workspace = true
 
 [lints]
 workspace = true

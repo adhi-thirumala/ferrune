@@ -37,7 +37,7 @@ use crate::{
     Command, Event, MessageBody,
     compose::mentions_of,
     convert::timeline_row,
-    attachments, drafts,
+    attachments, crypto, drafts,
     engine::{Ctx, Internal, Task},
     location, members, message_actions, polls, room_actions, room_admin, stickers,
     threads::{OpenThread, ThreadList},
@@ -165,6 +165,7 @@ impl OpenRoom {
         open.show_live(Landing::Latest).await;
         drafts::restore(ctx.clone(), live, id.clone());
         open._tasks.push(watch_typing(ctx.clone(), id, &room));
+        open._tasks.push(crypto::watch_identities(ctx.clone(), room.clone()));
         open._tasks.push(watch_details(ctx, room));
         open
     }
@@ -534,7 +535,7 @@ async fn open_pinned(ctx: Arc<Ctx>, room: &Room, id: Arc<str>) -> Option<(Arc<Ti
 pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: Command) -> Option<Command> {
     match command {
         Command::Send { body, reply_to, mentions } => {
-            ctx.tasks().spawn(async move {
+            ctx.tasks().spawn_in_order(async move {
                 let content = body.into_content(&mentions);
                 let result = match reply_to.as_deref().map(EventId::parse) {
                     Some(Ok(event_id)) => timeline.send_reply(content, event_id).await.map(drop),

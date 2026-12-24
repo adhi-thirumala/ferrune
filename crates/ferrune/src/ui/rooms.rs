@@ -13,7 +13,7 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
-        spaces, time,
+        location, search, spaces, time,
         widgets::{avatar, badge, dot, field, icon_button},
     },
 };
@@ -50,7 +50,7 @@ pub fn space_bar(s: &State, session: &Session, t: &Theme) -> El {
 }
 
 pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
-    let search = row()
+    let search_field = row()
         .px(8.0)
         .gap(8.0)
         .center_y()
@@ -90,11 +90,15 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
         .gap(4.0)
         .fill(t.bg_canvas)
         .border_sides([0.0, 1.0, 0.0, 0.0], t.separator)
-        .child(search)
+        .child(search_field)
         .child(header)
-        .child(chips);
+        .child(chips)
+        .children(search::room_list_entry(t, session));
     if let Some(banner) = security_banner(t, session) {
         panel = panel.child(banner);
+    }
+    if let Some(reminder) = location::reminder(session, t) {
+        panel = panel.child(reminder);
     }
     panel.child(list(s, session, t))
 }
@@ -141,7 +145,7 @@ fn chip(t: &Theme, session: &Session, filter: RoomFilter) -> El {
 fn security_banner(t: &Theme, session: &Session) -> Option<El> {
     let security = session.security;
     let (title, body, action, open): (&str, &str, &str, fn(&mut State)) = match (security.trust, security.recovery) {
-        (DeviceTrust::Unverified, _) if security.has_other_devices || security.recovery != Recovery::Disabled => (
+        (DeviceTrust::Unverified, _) => (
             "Verify this device",
             "Verify to access your encrypted message history and show other users you trust this device.",
             "Verify",

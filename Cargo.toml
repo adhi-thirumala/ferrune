@@ -45,8 +45,11 @@ imagesize = "0.15"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 ogg = "0.9"
 opus-rs = "0.1.42"
+qrcode = { version = "0.15", default-features = false }
+rqrr = { version = "0.11", default-features = false }
 pulldown-cmark = { version = "0.13", default-features = false }
 emojis = "0.9"
+robius-location = "0.3.1"
 sha2 = "0.10"
 base64 = "0.22"
 hex = "0.4"
@@ -63,6 +66,18 @@ all = { level = "warn", priority = -1 }
 
 [profile.dev]
 incremental = true
+
+# Opening a session derives a key per store with 200,000 PBKDF2 rounds, which takes over 20 s
+# of CPU without optimization.
+[profile.dev.package]
+matrix-sdk-store-encryption.opt-level = 3
+pbkdf2.opt-level = 3
+hmac.opt-level = 3
+sha2.opt-level = 3
+digest.opt-level = 3
+block-buffer.opt-level = 3
+crypto-common.opt-level = 3
+hybrid-array.opt-level = 3
 
 [profile.release]
 lto = "fat"

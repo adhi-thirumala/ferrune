@@ -861,7 +861,8 @@ fn content(s: &State, t: &Theme, view: &RoomView, event: &EventRow, style: &RowS
             .child(player::audio(s, t, view, event, media))
             .children(media.caption.as_ref().map(|caption| rich_text_in(t, caption, ink, style.layout.text()))),
         Content::File(media) => file(t, media),
-        Content::Location { body } => location::content(s, t, view, event, body),
+        Content::Location(shared) => location::content(s, t, view, event, shared),
+        Content::LiveLocation(share) => location::live(s, t, view, event, share),
         Content::Poll(poll) => polls::content(s, t, view, event, poll),
         Content::Redacted => muted_line_ink(t, &icons::DELETE, "Message deleted", style, ink),
         Content::Undecryptable { reason } => muted_line_ink(t, &icons::LOCK_SOLID, reason, style, ink),

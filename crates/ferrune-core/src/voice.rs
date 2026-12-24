@@ -50,7 +50,7 @@ pub enum VoiceRequest {
 /// Runs a request against `timeline`, the open room's or its open thread's.
 pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: VoiceRequest) {
     let VoiceRequest::Send { voice, reply_to } = request;
-    ctx.tasks().spawn(async move {
+    ctx.tasks().spawn_in_order(async move {
         let info = BaseAudioInfo {
             duration: Some(voice.duration),
             size: UInt::new(voice.ogg.len() as u64),

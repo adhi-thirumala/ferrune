@@ -42,6 +42,7 @@ use url::Url;
 use crate::{
     Event, Zeroizing,
     engine::{Ctx, Internal, Task},
+    search,
     secrets::{AccountIndex, StoredAuth, StoredSession, random_hex},
 };
 
@@ -219,6 +220,7 @@ async fn build_client(ctx: &Ctx, server: &str, store: &str, passphrase: &str) ->
     let (data, cache) = ctx.paths.store(store);
     Client::builder()
         .server_name_or_homeserver_url(server)
+        .search_index_store(search::index_store(&data, passphrase))
         .sqlite_store_with_cache_path(data, cache, Some(passphrase))
         .handle_refresh_tokens()
         .with_encryption_settings(EncryptionSettings {
@@ -460,7 +462,7 @@ pub(crate) async fn logout(ctx: &Ctx, client: &Client) {
     forget(ctx).await;
 }
 
-/// Deletes the saved session: credentials, index and both store folders.
+/// Deletes the saved session: credentials, index, both store folders and the map tiles.
 pub(crate) async fn forget(ctx: &Ctx) {
     let Ok(bytes) = tokio::fs::read(ctx.paths.index()).await else { return };
     let Ok(index) = serde_json::from_slice::<AccountIndex>(&bytes) else { return };
@@ -474,5 +476,6 @@ pub(crate) async fn forget(ctx: &Ctx) {
         tokio::fs::remove_file(ctx.paths.index()),
         tokio::fs::remove_dir_all(data),
         tokio::fs::remove_dir_all(cache),
+        tokio::fs::remove_dir_all(ctx.paths.tiles()),
     );
 }
