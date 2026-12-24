@@ -44,7 +44,7 @@ fn room_of_two(encrypted: bool) -> (Device, Device, User, Arc<str>) {
     (a, b, alice, room)
 }
 
-fn say(device: &Device, body: impl Into<String>) {
+fn say(device: &Device, body: impl Into<ferrune_core::MessageBody>) {
     device.send(Command::Send { body: body.into(), reply_to: None, mentions: Box::new([]) });
 }
 

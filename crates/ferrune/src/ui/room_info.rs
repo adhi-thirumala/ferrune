@@ -157,7 +157,7 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> Option<El> {
         Panel::Search => super::search::panel(s, session, t),
         Panel::Threads => threads::list_panel(room, t),
         Panel::Thread => match &room.right.thread {
-            Some(thread) => threads::thread_panel(s, room, thread, t),
+            Some(thread) => threads::thread_panel(s, session, room, thread, t),
             None => threads::list_panel(room, t),
         },
     };

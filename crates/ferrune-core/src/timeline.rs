@@ -17,32 +17,29 @@ use eyeball_im::{Vector, VectorDiff};
 use futures_util::{Stream, StreamExt};
 use matrix_sdk::{
     Room,
-    attachment::{AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo},
     event_cache::PaginationStatus,
     event_handler::EventHandlerDropGuard,
     room::edit::EditedContent,
     ruma::{
-        EventId, OwnedEventId, OwnedUserId, UInt, UserId,
+        EventId, OwnedEventId, OwnedUserId,
         api::client::receipt::create_receipt::v3::ReceiptType,
-        events::{
-            Mentions,
-            room::message::{RoomMessageEventContent, RoomMessageEventContentWithoutRelation},
-        },
+        events::room::message::{MessageType, RoomMessageEventContent},
     },
 };
 use matrix_sdk_ui::timeline::{
-    AttachmentConfig, AttachmentSource, RoomExt, SendTarget, Timeline, TimelineEventFocusThreadMode, TimelineFocus,
+    Error as TimelineError, RoomExt, SendTarget, Timeline, TimelineEventFocusThreadMode, TimelineEventItemId, TimelineFocus,
     TimelineItem, TimelineReadReceiptTracking,
 };
 use serde::Deserialize;
 use tracing::warn;
 
 use crate::{
-    Command, Event,
+    Command, Event, MessageBody,
+    compose::mentions_of,
     convert::timeline_row,
     attachments, drafts,
     engine::{Ctx, Internal, Task},
-    location, members, message_actions, polls, room_admin, stickers,
+    location, members, message_actions, polls, room_actions, room_admin, stickers,
     threads::{OpenThread, ThreadList},
     vm::{Pagination, RoomDetails, TimelineRow, Typing},
     voice,
@@ -157,14 +154,16 @@ impl OpenRoom {
         // Thread replies live in the thread panel; the room shows their roots' summaries.
         let live = TimelineFocus::Live { hide_threaded_events: true };
         let builder = room.timeline_builder().with_focus(live).track_read_marker_and_receipts(RECEIPTS);
-        match builder.build().await {
-            Ok(timeline) => open.live = Some(Arc::new(timeline)),
+        let live = match builder.build().await {
+            Ok(timeline) => Arc::new(timeline),
             Err(err) => {
                 ctx.error("Couldn't open the timeline", err);
                 return open;
             }
-        }
+        };
+        open.live = Some(live.clone());
         open.show_live(Landing::Latest).await;
+        drafts::restore(ctx.clone(), live, id.clone());
         open._tasks.push(watch_typing(ctx.clone(), id, &room));
         open._tasks.push(watch_details(ctx, room));
         open
@@ -536,8 +535,7 @@ pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: C
     match command {
         Command::Send { body, reply_to, mentions } => {
             ctx.tasks().spawn(async move {
-                let mentions = Mentions::with_user_ids(mentions.iter().filter_map(|id| UserId::parse(&**id).ok()));
-                let content = RoomMessageEventContentWithoutRelation::text_markdown(body).add_mentions(mentions);
+                let content = body.into_content(&mentions);
                 let result = match reply_to.as_deref().map(EventId::parse) {
                     Some(Ok(event_id)) => timeline.send_reply(content, event_id).await.map(drop),
                     _ => timeline.send(RoomMessageEventContent::from(content).into()).await.map(drop),
@@ -547,10 +545,9 @@ pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: C
                 }
             });
         }
-        Command::Edit { item, body } => {
+        Command::Edit { item, body, mentions } => {
             ctx.tasks().spawn(async move {
-                let content = EditedContent::RoomMessage(RoomMessageEventContentWithoutRelation::text_markdown(body));
-                if let Err(err) = timeline.edit(&item.0, content).await {
+                if let Err(err) = edit(&timeline, &item.0, body, &mentions).await {
                     ctx.error("Couldn't edit the message", err);
                 }
             });
@@ -574,6 +571,8 @@ pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: C
                 if let Err(err) = timeline.retry_send(&item.0, SendTarget::Event).await {
                     ctx.error("Couldn't retry sending", err);
                 }
+                // A network failure stops the room's whole queue until someone starts it again.
+                timeline.room().send_queue().set_enabled(true);
             });
         }
         Command::CancelSend(item) => {
@@ -583,63 +582,42 @@ pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: C
                 }
             });
         }
-        Command::SendFile(path) => {
-            let mime = mime_guess::from_path(&path).first_or_octet_stream();
-            ctx.tasks().spawn(send_file(ctx, timeline, AttachmentSource::File(path), mime));
-        }
-        Command::SendData { bytes, name } => {
-            let mime = mime_guess::from_path(&name).first_or_octet_stream();
-            ctx.tasks().spawn(send_file(ctx, timeline, AttachmentSource::Data { bytes, filename: name }, mime));
-        }
         Command::Poll(request) => polls::handle(ctx, timeline, request),
         Command::Sticker(request) => stickers::handle(ctx, timeline, request),
         Command::Location(request) => location::handle(ctx, timeline, request),
         Command::Attachment(request) => attachments::handle(ctx, timeline, request),
         Command::Voice(request) => voice::handle(ctx, timeline, request),
         Command::Draft(request) => drafts::handle(ctx, timeline, request),
+        Command::RoomAction(action) => room_actions::handle(ctx, timeline.room().clone(), action),
         Command::MessageAction(request) => message_actions::handle(ctx, timeline, request),
         command => return Some(command),
     }
     None
 }
 
-async fn send_file(ctx: Arc<Ctx>, timeline: Arc<Timeline>, mut source: AttachmentSource, mime: mime_guess::Mime) {
-    // The SDK only puts the size into the event when told, in the info variant matching the
-    // MIME type; receivers show it next to the file and lay images out at their real aspect
-    // ratio before downloading them, so images also carry their dimensions (read from the header).
-    // An image file is read up front: its bytes give the dimensions and are what gets uploaded.
-    let is_image = mime.type_() == mime_guess::mime::IMAGE;
-    if is_image && let AttachmentSource::File(path) = &source {
-        match tokio::fs::read(path).await {
-            Ok(bytes) => {
-                let filename = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                source = AttachmentSource::Data { bytes, filename };
-            }
-            Err(err) => return ctx.error("Couldn't send the file", err),
+/// Replaces the text of message `id`, or the caption if it is a file.
+async fn edit(timeline: &Timeline, id: &TimelineEventItemId, body: MessageBody, mentions: &[Arc<str>]) -> Result<(), String> {
+    let items = timeline.items().await;
+    let item = items.iter().filter_map(|item| item.as_event()).find(|event| event.identifier() == *id);
+    let media = item.and_then(|event| event.content().as_message()).is_some_and(|message| {
+        matches!(message.msgtype(), MessageType::Image(_) | MessageType::Video(_) | MessageType::Audio(_) | MessageType::File(_))
+    });
+    let content = || {
+        if media {
+            let caption = (!body.is_empty()).then(|| body.clone().into_caption());
+            let (caption, formatted_caption) = caption.map_or((None, None), |caption| (Some(caption.body), caption.formatted));
+            EditedContent::MediaCaption { caption, formatted_caption, mentions: Some(mentions_of(mentions)) }
+        } else {
+            EditedContent::RoomMessage(body.clone().into_content(mentions))
         }
-    }
-    let size = match &source {
-        AttachmentSource::Data { bytes, .. } => Some(bytes.len() as u64),
-        AttachmentSource::File(path) => tokio::fs::metadata(path).await.ok().map(|meta| meta.len()),
-    }
-    .and_then(UInt::new);
-    let info = match mime.type_() {
-        mime_guess::mime::IMAGE => {
-            let dimensions = match &source {
-                AttachmentSource::Data { bytes, .. } => imagesize::blob_size(bytes).ok(),
-                AttachmentSource::File(_) => None,
-            };
-            let (width, height) = dimensions
-                .map_or((None, None), |d| (UInt::new(d.width as u64), UInt::new(d.height as u64)));
-            AttachmentInfo::Image(BaseImageInfo { width, height, size, ..Default::default() })
-        }
-        mime_guess::mime::VIDEO => AttachmentInfo::Video(BaseVideoInfo { size, ..Default::default() }),
-        mime_guess::mime::AUDIO => AttachmentInfo::Audio(BaseAudioInfo { size, ..Default::default() }),
-        _ => AttachmentInfo::File(BaseFileInfo { size }),
     };
-    let config = AttachmentConfig { info: Some(info), ..Default::default() };
-    if let Err(err) = timeline.send_attachment(source, mime, config).await {
-        ctx.error("Couldn't send the file", err);
+    match (timeline.edit(id, content()).await, id) {
+        // A restored draft can edit a message the timeline hasn't loaded.
+        (Err(TimelineError::EventNotInTimeline(_)), TimelineEventItemId::EventId(event)) => {
+            let content = timeline.room().make_edit_event(event, content()).await.map_err(|err| err.to_string())?;
+            timeline.send(content).await.map(drop).map_err(|err| err.to_string())
+        }
+        (result, _) => result.map_err(|err| err.to_string()),
     }
 }
 

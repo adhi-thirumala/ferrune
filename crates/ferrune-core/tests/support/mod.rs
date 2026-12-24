@@ -225,6 +225,12 @@ pub struct Model {
     pub calls_ended: usize,
     pub rings: Vec<ferrune_core::IncomingCall>,
     pub screen_sources: Option<Vec<ferrune_core::ScreenSource>>,
+    // Composer
+    /// Stored drafts by room, as Markdown.
+    pub stored_drafts: Option<Vec<(Arc<str>, String)>>,
+    /// The draft each room or thread was last opened with.
+    pub drafts: HashMap<Arc<str>, Option<ferrune_core::RestoredDraft>>,
+    pub staged: Option<(Vec<ferrune_core::StagedFile>, Option<u64>)>,
     // Message actions
     pub message_actions: Vec<ferrune_core::ActionUpdate>,
     // Link previews
@@ -339,6 +345,11 @@ impl Model {
                 ferrune_core::SettingsUpdate::Done { op, result } => self.settings_done.push((op, result)),
                 _ => {}
             },
+            Event::Draft(ferrune_core::DraftUpdate::Stored(stored)) => self.stored_drafts = Some(stored.into()),
+            Event::Draft(ferrune_core::DraftUpdate::Restored { view, draft }) => {
+                self.drafts.insert(view, draft);
+            }
+            Event::Attachment(ferrune_core::AttachmentUpdate::Staged { files, limit, .. }) => self.staged = Some((files, limit)),
             Event::MessageAction(update) => self.message_actions.push(update),
             Event::UrlPreview(update) => match update {
                 ferrune_core::PreviewUpdate::Previews(answers) => {
