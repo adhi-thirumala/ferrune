@@ -7,7 +7,7 @@ use ferrune_core::{
     vm::{Pagination, RoomDetails},
 };
 use rune::{
-    Color, Cursor, El, ScrollPos, ScrollSpec, Tx, col, el, icon, row, text,
+    El, ScrollPos, ScrollSpec, Tx, VisibleRows, col, el, icon, row, text,
 };
 
 use crate::{
@@ -17,12 +17,14 @@ use crate::{
     ui::{
         call, composer, knocks,
         message::{row_key, timeline_row},
+        navigate,
         room_info, search, threads,
         widgets::{Kind, avatar, button},
     },
 };
 
-/// Start loading older messages this close to the top.
+/// Start loading older messages this close to the top, and newer ones this close to the end of
+/// history.
 const PAGINATE_MARGIN: f32 = 800.0;
 
 pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
@@ -31,6 +33,9 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
         column = column.child(header(s, t, view, details));
         if details.is_invite {
             return column.child(invite(t, details));
+        }
+        if details.knocked {
+            return column.child(knocked(t, details));
         }
         if let Some(banner) = call::banner(s, session, t, details) {
             column = column.child(banner);
@@ -44,55 +49,15 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
     } else {
         column = column.child(el().h(64.0).border_sides([0.0, 0.0, 1.0, 0.0], t.separator));
     }
-    column = column.child(timeline(view, t));
-    if !view.typing.names.is_empty() {
+    column = column.child(timeline(s, view, t));
+    if !view.typing.names.is_empty() && s.desktop.prefs.show_typing {
         column = column.child(typing_line(t, view));
     }
     let can_send = view.details.as_ref().is_none_or(|d| d.can_send && !d.tombstoned);
     if !can_send {
         return column.child(read_only(t, view.details.as_ref()));
     }
-    column = column
-        .child(composer::view(s, session, view, t))
-        .on_drop_files(|s: &mut State, paths: &[std::path::PathBuf], _: &mut Tx| {
-            if let Some(view) = s.room_mut() {
-                view.drop_hover = false;
-            }
-            for path in paths {
-                s.send(Command::SendFile(path.clone()));
-            }
-        })
-        .on_drop_hover(|s: &mut State, over: bool, _: &mut Tx| {
-            if let Some(view) = s.room_mut() {
-                view.drop_hover = over;
-            }
-        });
-    if view.drop_hover {
-        column = column.child(drop_overlay(t));
-    }
-    column
-}
-
-/// Element's "Drop file here to upload" cover while files are dragged over the room.
-fn drop_overlay(t: &Theme) -> El {
-    col()
-        .key("drop-overlay")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .padding(16.0)
-        .child(
-            col()
-                .grow(1.0)
-                .w_full()
-                .center()
-                .gap(12.0)
-                .radius(16.0)
-                .fill(t.bg_canvas.alpha(0.92))
-                .border(2.0, t.border_accent_subtle)
-                .child(el().size(64.0, 64.0).radius(32.0).center().fill(t.bg_accent_subtle).child(icon(&icons::ATTACHMENT, 32.0).color(t.icon_accent)))
-                .child(text("Drop file here to upload").font(font::HEADING_SM).color(t.text_primary)),
-        )
+    composer::drop_target(column.child(composer::view(s, session, view, t)), t, view)
 }
 
 fn header(s: &State, t: &Theme, view: &RoomView, details: &RoomDetails) -> El {
@@ -129,6 +94,28 @@ fn header(s: &State, t: &Theme, view: &RoomView, details: &RoomDetails) -> El {
         .child(room_info::header_button(t, view))
 }
 
+fn knocked(t: &Theme, details: &RoomDetails) -> El {
+    let id = details.id.clone();
+    col()
+        .grow(1.0)
+        .center()
+        .gap(16.0)
+        .padding(32.0)
+        .child(icon(&icons::ASK_TO_JOIN, 40.0).color(t.icon_secondary))
+        .child(text("Request to join sent").font(font::HEADING_SM).color(t.text_primary))
+        .child(
+            text(format!("An admin of {} will need to approve your request before you can join.", details.name))
+                .font(font::BODY_MD)
+                .color(t.text_secondary)
+                .wrap()
+                .align(rune::Align::Center),
+        )
+        .child(
+            button(t, "knock-cancel", "Cancel request", Kind::Secondary, true)
+                .on_press(move |s: &mut State| s.send(Command::Knock(ferrune_core::KnockRequest::Cancel { room: id.clone() }))),
+        )
+}
+
 fn invite(t: &Theme, details: &RoomDetails) -> El {
     let who = details.inviter.as_deref().unwrap_or("Someone");
     let (accept, decline) = (details.id.clone(), details.id.clone());
@@ -143,7 +130,7 @@ fn invite(t: &Theme, details: &RoomDetails) -> El {
         )
 }
 
-fn timeline(view: &RoomView, t: &Theme) -> El {
+fn timeline(s: &State, view: &RoomView, t: &Theme) -> El {
     let rows = col()
         .key("timeline-rows")
         .w_full()
@@ -164,7 +151,8 @@ fn timeline(view: &RoomView, t: &Theme) -> El {
                 }
             },
         )
-        .virtual_rows_version((view.version, view.hover.clone(), t.dark));
+        .virtual_rows_version((view.version, view.hover.clone(), t.dark, s.desktop.revision))
+        .on_visible_rows_detail(|s: &mut State, rows: VisibleRows| navigate::on_visible_rows(s, &rows));
     let mut header = col().w_full();
     if view.pagination == Pagination::Loading {
         header = header.child(row().h(40.0).center().child(text("Loading older messages…").font(font::BODY_SM).color(t.text_secondary)));
@@ -175,46 +163,35 @@ fn timeline(view: &RoomView, t: &Theme) -> El {
         .label("Message list")
         .grow(1.0)
         .min_h(0.0)
-        .scroll(ScrollSpec::stick_bottom())
+        // History stays put as newer messages load below it.
+        .scroll(if view.nav.detached { ScrollSpec::default() } else { ScrollSpec::stick_bottom() })
         .scroll_anchor()
         .on_scroll_offset_state(on_timeline_scroll)
         .child(header)
         .child(rows);
-    let mut stack = el().grow(1.0).min_h(0.0).child(scroller.w_full().h_full());
-    if !view.at_bottom {
-        stack = stack.child(
-            el().key("jump-to-latest")
-                .role("button")
-                .label("Jump to latest message")
-                .help("Jump to latest message")
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .pin(None, None, Some(24.0), Some(16.0))
-                .size(40.0, 40.0)
-                .radius(20.0)
-                .center()
-                .fill(t.bg_canvas)
-                .border(1.0, t.border_interactive_secondary)
-                .shadow(2.0, 8.0, Color::BLACK.alpha(0.12))
-                .child(icon(&icons::ARROW_DOWN, 20.0).color(t.icon_primary))
-                .on_press(|_: &mut State, tx: &mut Tx| tx.scroll_to_bottom("timeline")),
-        );
-    }
-    stack
+    let stack = el().grow(1.0).min_h(0.0).child(scroller.w_full().h_full());
+    stack.children(navigate::top_bar(t, view)).children(navigate::newer_loading(t, view)).children(navigate::latest_button(t, view))
 }
 
 fn on_timeline_scroll(s: &mut State, pos: ScrollPos, _: &mut Tx) {
     let Some(view) = s.room_mut() else { return };
-    let at_bottom = pos.max[1] - pos.offset[1] < 8.0;
-    let became_bottom = at_bottom && !view.at_bottom;
-    view.at_bottom = at_bottom;
+    view.at_bottom = pos.max[1] - pos.offset[1] < 8.0;
+    page_near_edges(s, pos);
+    navigate::on_scroll(s);
+}
+
+/// Loads older or newer messages when the timeline at `pos` is close to where its rows end.
+pub fn page_near_edges(s: &mut State, pos: ScrollPos) {
+    let Some(view) = s.room_mut() else { return };
+    let below = pos.max[1] - pos.offset[1];
     let paginate = pos.offset[1] < PAGINATE_MARGIN && view.pagination == Pagination::Idle;
     if paginate {
         view.pagination = Pagination::Loading;
         s.send(Command::Paginate);
     }
-    if became_bottom {
-        s.send(Command::MarkRead);
+    if let Some(view) = s.room_mut().filter(|view| view.nav.detached && view.nav.newer == Pagination::Idle && below < PAGINATE_MARGIN) {
+        view.nav.newer = Pagination::Loading;
+        s.send(Command::PaginateNewer);
     }
 }
 

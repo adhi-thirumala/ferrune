@@ -42,11 +42,13 @@ getrandom = "0.4"
 linkify = "0.10"
 mime_guess = "2"
 imagesize = "0.15"
+pulldown-cmark = { version = "0.13", default-features = false }
 emojis = "0.9"
 sha2 = "0.10"
 base64 = "0.22"
 hex = "0.4"
 tempfile = "3"
+wiremock = "0.6.5"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

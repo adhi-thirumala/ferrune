@@ -1,5 +1,5 @@
-//! One timeline row: Element's modern layout with grouped senders, reply quotes, media,
-//! reactions, receipts and the hover action bar.
+//! One timeline row: Element's modern, IRC and bubble layouts with grouped senders, reply
+//! quotes, media, reactions, receipts and the hover action bar.
 
 use std::sync::Arc;
 
@@ -7,19 +7,21 @@ use ferrune_core::{
     Command,
     vm::{
         Block, Content, EventRow, Inline, InlineStyle, Media, MediaSize, ReadReceipt, ReplyPreview, RichText, SendState, Shield,
-        TextKind, TimelineRow,
+        StateKind, TextKind, TimelineRow,
     },
 };
-use rune::{Align, Color, Cursor, El, Link, ScrollSpec, Side, Span, SurfaceFit, Tx, col, el, icon, rich, row, text};
+use rune::{Align, Color, Cursor, El, Link, ScrollSpec, Side, Span, SurfaceFit, TextStyle, Tx, col, el, icon, rich, row, text};
 use rune_kit::Dialog;
 
 use crate::{
-    app::{ComposerMode, RoomView, State},
+    app::{RoomView, State},
+    desktop::{MessageLayout, Preferences},
     icons,
     theme::{Theme, font},
     ui::{
+        composer,
         emoji_picker::{self, Target},
-        lightbox, location, message_menu, player, polls, threads, time, url_preview,
+        lightbox, location, message_menu, navigate, player, polls, stickers, threads, time, uploads, url_preview,
         widgets::avatar,
     },
 };
@@ -29,7 +31,115 @@ const GROUP_MS: i64 = 5 * 60 * 1000;
 const GUTTER: f32 = 56.0;
 /// Send state, receipts and the shield, right of the message.
 const TRAILING: f32 = 64.0;
+/// The IRC layout's right-aligned sender column.
+const IRC_NAME: f32 = 120.0;
 pub const QUICK_REACTIONS: [&str; 5] = ["👍", "❤️", "😂", "😮", "🎉"];
+
+/// The chosen timeline layout, with the per-layout measurements and type in one place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Layout {
+    Modern { compact: bool },
+    Irc,
+    Bubbles,
+}
+
+impl Layout {
+    fn of(s: &State) -> Self {
+        match s.desktop.prefs.message_layout {
+            MessageLayout::Modern => Self::Modern { compact: s.desktop.prefs.compact_messages },
+            MessageLayout::Irc => Self::Irc,
+            MessageLayout::Bubbles => Self::Bubbles,
+        }
+    }
+
+    /// The body text style: compact Modern and IRC use the smaller scale.
+    fn text(self) -> TextStyle {
+        match self {
+            Self::Modern { compact: false } | Self::Bubbles => font::MESSAGE,
+            Self::Modern { compact: true } | Self::Irc => font::BODY_MD,
+        }
+    }
+
+    /// Top and bottom padding of a message row.
+    fn padding(self, grouped: bool) -> (f32, f32) {
+        match self {
+            Self::Modern { compact: false } => (if grouped { 2.0 } else { 12.0 }, 2.0),
+            Self::Modern { compact: true } => (if grouped { 1.0 } else { 8.0 }, 1.0),
+            Self::Irc => (if grouped { 1.0 } else { 3.0 }, 1.0),
+            Self::Bubbles => (if grouped { 2.0 } else { 10.0 }, 2.0),
+        }
+    }
+
+    /// Gap between a message's parts (reply, text, reactions…).
+    fn gap(self) -> f32 {
+        match self {
+            Self::Modern { compact: true } | Self::Irc => 2.0,
+            Self::Modern { compact: false } | Self::Bubbles => 4.0,
+        }
+    }
+
+    /// Width of the trailing column (send state, receipts, shield); bubbles carry it below.
+    fn trailing_width(self) -> f32 {
+        match self {
+            Self::Modern { .. } => TRAILING,
+            Self::Irc => 48.0,
+            Self::Bubbles => 0.0,
+        }
+    }
+}
+
+/// The decisions one row's layout makes, so its builders never re-read the preferences.
+#[derive(Clone, Copy)]
+struct RowStyle {
+    layout: Layout,
+    grouped: bool,
+    own: bool,
+    hovered: bool,
+    avatars: bool,
+    receipts: bool,
+    timestamps: bool,
+}
+
+impl RowStyle {
+    fn new(s: &State, event: &EventRow, grouped: bool, hovered: bool) -> Self {
+        let prefs = &s.desktop.prefs;
+        Self {
+            layout: Layout::of(s),
+            grouped,
+            own: event.own,
+            hovered,
+            avatars: prefs.show_avatars,
+            receipts: prefs.show_read_receipts,
+            timestamps: prefs.always_show_timestamps,
+        }
+    }
+}
+
+/// Colours message text uses; inside an own bubble it sits on the accent fill.
+#[derive(Clone, Copy)]
+struct Ink {
+    text: Color,
+    secondary: Color,
+    link: Color,
+    accent: Color,
+    code_bg: Color,
+}
+
+impl Ink {
+    fn plain(t: &Theme) -> Self {
+        Self { text: t.text_primary, secondary: t.text_secondary, link: t.text_link, accent: t.text_accent, code_bg: t.bg_subtle_secondary }
+    }
+
+    fn on_accent(t: &Theme) -> Self {
+        Self {
+            text: t.text_on_solid,
+            secondary: t.text_on_solid,
+            link: t.text_on_solid,
+            accent: t.text_on_solid,
+            code_bg: t.bg_canvas.alpha(0.2),
+        }
+    }
+}
 
 pub fn row_key(row: &TimelineRow) -> std::borrow::Cow<'_, str> {
     match row {
@@ -42,24 +152,66 @@ pub fn row_key(row: &TimelineRow) -> std::borrow::Cow<'_, str> {
 
 pub fn timeline_row(s: &State, view: &RoomView, index: usize, t: &Theme) -> El {
     let Some(item) = view.items.get(index) else { return el() };
+    let row = item_row(s, view, item, index, t);
+    let starts_unread = navigate::starts_unread(view, index);
+    let highlight = navigate::highlight(t, view, crate::app::event(item).and_then(|event| event.event_id.as_deref()));
+    if !starts_unread && highlight.is_none() {
+        return row;
+    }
+    let mut column = col().w_full();
+    if starts_unread {
+        column = column.child(divider("New messages", t.text_accent, t.border_accent_subtle));
+    }
+    column.child(col().w_full().children(highlight).child(row))
+}
+
+fn item_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, index: usize, t: &Theme) -> El {
     match &**item {
-        TimelineRow::DateDivider { ts } => divider(t, &time::divider(*ts)),
-        TimelineRow::ReadMarker => el().h(1.0).mx(16.0).my(4.0).fill(t.border_accent_subtle).label("New messages"),
+        TimelineRow::DateDivider { ts } => divider(&time::divider(*ts), t.text_secondary, t.separator),
+        // The account's marker moves while the room is open; the view keeps its own divider.
+        TimelineRow::ReadMarker => el(),
         TimelineRow::Start => el().h(24.0),
-        TimelineRow::Event(event) if !event.is_message() => state_row(t, event),
+        TimelineRow::Event(event) if !event.is_message() => {
+            if state_visible(&s.desktop.prefs, event) { state_row(s, t, event) } else { el() }
+        }
         TimelineRow::Event(event) => {
-            let grouped = index.checked_sub(1).and_then(|i| view.items.get(i)).is_some_and(|prev| match &**prev {
-                TimelineRow::Event(prev) => {
-                    prev.is_message() && prev.sender == event.sender && event.ts - prev.ts < GROUP_MS
-                }
-                _ => false,
-            });
+            let grouped = grouped(s, view, index, event);
             message_row(s, view, item, event, grouped, t)
         }
     }
 }
 
-fn divider(t: &Theme, label: &str) -> El {
+/// Whether a state row is shown under the person's visibility toggles.
+pub(super) fn state_visible(prefs: &Preferences, event: &EventRow) -> bool {
+    match &event.content {
+        Content::State { kind: StateKind::Membership, .. } => prefs.show_join_leave,
+        Content::State { kind: StateKind::Avatar, .. } => prefs.show_avatar_changes,
+        Content::State { kind: StateKind::DisplayName, .. } => prefs.show_name_changes,
+        _ => true,
+    }
+}
+
+/// Groups a message with the sender's previous visible message within five minutes, unless the
+/// "New messages" divider is between them.
+fn grouped(s: &State, view: &RoomView, index: usize, event: &EventRow) -> bool {
+    let mut at = index;
+    while !navigate::starts_unread(view, at)
+        && let Some(prev) = at.checked_sub(1).and_then(|i| view.items.get(i))
+    {
+        at -= 1;
+        match &**prev {
+            TimelineRow::ReadMarker => {}
+            TimelineRow::Event(prev) if !prev.is_message() && !state_visible(&s.desktop.prefs, prev) => {}
+            TimelineRow::Event(prev) => {
+                return prev.is_message() && prev.sender == event.sender && event.ts - prev.ts < GROUP_MS;
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
+fn divider(label: &str, ink: Color, line: Color) -> El {
     row()
         .role("separator")
         .label(label)
@@ -67,84 +219,257 @@ fn divider(t: &Theme, label: &str) -> El {
         .py(12.0)
         .gap(12.0)
         .center_y()
-        .child(el().h(1.0).grow(1.0).fill(t.separator))
-        .child(text(label).font(font::BODY_SM_SEMI).color(t.text_secondary))
-        .child(el().h(1.0).grow(1.0).fill(t.separator))
+        .child(el().h(1.0).grow(1.0).fill(line))
+        .child(text(label).font(font::BODY_SM_SEMI).color(ink))
+        .child(el().h(1.0).grow(1.0).fill(line))
 }
 
-fn state_row(t: &Theme, event: &EventRow) -> El {
-    let Content::State(line) = &event.content else { return el() };
-    row()
-        .key(event.id.as_ref())
-        .pl(GUTTER + 16.0)
-        .pr(16.0)
-        .py(2.0)
-        .child(text(line.as_ref()).font(font::BODY_SM).color(t.text_secondary).wrap().grow(1.0).shrink())
+fn state_row(s: &State, t: &Theme, event: &EventRow) -> El {
+    let Content::State { text: line, .. } = &event.content else { return el() };
+    match Layout::of(s) {
+        Layout::Modern { compact } => row()
+            .key(event.id.as_ref())
+            .pl(GUTTER + 16.0)
+            .pr(16.0)
+            .py(if compact { 1.0 } else { 2.0 })
+            .child(text(line.as_ref()).font(font::BODY_SM).color(t.text_secondary).wrap().grow(1.0).shrink()),
+        Layout::Irc => row()
+            .key(event.id.as_ref())
+            .px(16.0)
+            .py(1.0)
+            .gap(8.0)
+            .child(text(time::clock(event.ts)).font(font::BODY_XS).color(t.text_secondary).w(64.0).shrink())
+            .child(el().w(IRC_NAME).shrink())
+            .child(text(line.as_ref()).font(font::BODY_SM).color(t.text_secondary).wrap().grow(1.0).shrink()),
+        Layout::Bubbles => row()
+            .key(event.id.as_ref())
+            .w_full()
+            .justify_center()
+            .px(16.0)
+            .py(4.0)
+            .child(text(line.as_ref()).font(font::BODY_SM).color(t.text_secondary).wrap().align(Align::Center)),
+    }
 }
 
 fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow, grouped: bool, t: &Theme) -> El {
     let hovered = view.hover.as_deref() == Some(&*event.id) || view.menu.as_deref() == Some(&*event.id);
-    let (name_color, _) = t.id_color(&event.sender);
+    let style = RowStyle::new(s, event, grouped, hovered);
+    match style.layout {
+        Layout::Modern { .. } => modern_row(s, view, item, event, &style, t),
+        Layout::Irc => irc_row(s, view, item, event, &style, t),
+        Layout::Bubbles => bubble_row(s, view, item, event, &style, t),
+    }
+}
 
-    let gutter = if grouped {
-        let stamp = text(time::clock(event.ts)).font(font::BODY_XS).color(t.text_secondary).opacity(if hovered { 1.0 } else { 0.0 });
-        el().w(GUTTER).pt(4.0).child(stamp)
+/// The row's frame: key, semantics, padding, hover fill and hover tracking.
+fn row_frame(view: &RoomView, event: &EventRow, style: &RowStyle, t: &Theme) -> El {
+    let (id, hover_view) = (event.id.clone(), view.id.clone());
+    let (menu_view, menu_row) = (view.id.clone(), event.id.clone());
+    let (pt, pb) = style.layout.padding(style.grouped);
+    let fill = if !style.hovered {
+        Color::TRANSPARENT
+    } else if style.layout == Layout::Bubbles {
+        t.bg_subtle_primary
     } else {
-        el().w(GUTTER).pt(2.0).child(avatar(s, t, &event.sender, &event.sender_name, event.sender_avatar.as_ref(), 32.0))
+        t.bg_subtle_secondary
     };
+    row()
+        .key(event.id.as_ref())
+        .role("article")
+        .label(format!("{}: {}", event.sender_name, event.content.summary()))
+        .pl(16.0)
+        .pr(16.0)
+        .pt(pt)
+        .pb(pb)
+        .fill(fill)
+        .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
+            if let Some(view) = s.view_mut(&hover_view) {
+                if inside {
+                    view.hover = Some(id.clone());
+                } else if view.hover.as_deref() == Some(&*id) {
+                    view.hover = None;
+                }
+            }
+        })
+        .on_secondary_press(move |s: &mut State, press: rune::PointerPress, _: &mut Tx| {
+            message_menu::context(s, &menu_view, &menu_row, press);
+        })
+}
 
-    let mut body = col().grow(1.0).shrink().gap(4.0);
-    if !grouped {
-        body = body.child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(text(event.sender_name.as_ref()).font(font::BODY_MD_SEMI).color(name_color).shrink().truncate())
-                .child(text(time::clock(event.ts)).font(font::BODY_XS).color(t.text_secondary)),
-        );
+/// Sender name and timestamp above a message's body.
+fn header(t: &Theme, event: &EventRow, ink: Ink) -> El {
+    let (name_color, _) = t.id_color(&event.sender);
+    row()
+        .gap(8.0)
+        .center_y()
+        .child(text(event.sender_name.as_ref()).font(font::BODY_MD_SEMI).color(name_color).shrink().truncate())
+        .child(text(time::clock(event.ts)).font(font::BODY_XS).color(ink.secondary))
+}
+
+fn edited(ink: Ink) -> El {
+    text("(edited)").font(font::BODY_XS).color(ink.secondary)
+}
+
+/// The modern layout: avatar gutter, header, body and trailing column.
+fn modern_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow, style: &RowStyle, t: &Theme) -> El {
+    let ink = Ink::plain(t);
+    let gutter = if style.grouped {
+        let shown = style.hovered || style.timestamps;
+        let stamp = text(time::clock(event.ts)).font(font::BODY_XS).color(t.text_secondary).opacity(if shown { 1.0 } else { 0.0 });
+        el().w(GUTTER).pt(4.0).child(stamp)
+    } else if style.avatars {
+        el().w(GUTTER).pt(2.0).child(avatar(s, t, &event.sender, &event.sender_name, event.sender_avatar.as_ref(), 32.0))
+    } else {
+        el().w(GUTTER).pt(2.0)
+    };
+    let mut body = col().grow(1.0).shrink().gap(style.layout.gap());
+    if !style.grouped {
+        body = body.child(header(t, event, ink));
     }
     if let Some(reply) = &event.reply {
-        body = body.child(reply_quote(s, t, reply));
+        body = body.child(reply_quote(s, t, view, event, reply, style, ink));
     }
-    body = body.child(content(s, t, view, event)).children(url_preview::below(s, t, view, event));
+    body = body
+        .child(content(s, t, view, event, style, ink))
+        .children(uploads::progress(t, view, event))
+        .children(url_preview::below(s, t, view, event));
     if event.edited {
-        body = body.child(text("(edited)").font(font::BODY_XS).color(t.text_secondary));
+        body = body.child(edited(ink));
     }
-    if let (Some(thread), Some(root), false) = (&event.thread, &event.event_id, view.is_thread) {
-        let replies = format!("{} {}", thread.replies, if thread.replies == 1 { "reply" } else { "replies" });
-        let root = root.clone();
-        body = body.child(
-            row()
-                .key(format!("{}-thread", event.id))
-                .role("button")
-                .label(format!("Open thread, {replies}"))
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .gap(6.0)
-                .center_y()
-                .px(8.0)
-                .py(4.0)
-                .radius(8.0)
-                .fill(t.bg_subtle_secondary)
-                .hover_fill(t.bg_tertiary_hovered)
-                .self_start()
-                .max_w(560.0)
-                .child(icon(&icons::THREADS, 16.0).color(t.icon_secondary))
-                .child(text(replies).font(font::BODY_SM_SEMI).color(t.text_primary))
-                .child(text(thread.latest.as_deref().unwrap_or("")).font(font::BODY_SM).color(t.text_secondary).shrink().truncate())
-                .on_press(move |s: &mut State, tx: &mut Tx| threads::open(s, root.clone(), tx)),
-        );
+    if let Some(chip) = thread_chip(view, event, t) {
+        body = body.child(chip);
     }
     if !event.reactions.is_empty() {
         body = body.child(reactions(t, view, event));
     }
+    let mut frame = row_frame(view, event, style, t).child(gutter).child(body);
+    frame = frame.child(match trailing(s, t, view, event, style, ink) {
+        Some(bar) => bar.w(style.layout.trailing_width()),
+        None => row().w(style.layout.trailing_width()),
+    });
+    if style.hovered {
+        frame = frame.child(
+            action_bar(s, t, view, item, event).pin(None, Some(-14.0), Some(16.0 + style.layout.trailing_width() + 8.0), None),
+        );
+    }
+    frame
+}
 
-    let mut trailing = row().w(TRAILING).gap(4.0).justify_end().items_start().pt(2.0);
+/// The IRC layout: timestamp, right-aligned sender and the message on one line.
+fn irc_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow, style: &RowStyle, t: &Theme) -> El {
+    let ink = Ink::plain(t);
+    let stamp = text(time::clock(event.ts)).font(font::BODY_XS).color(t.text_secondary).w(64.0).shrink();
+    let name = if style.grouped {
+        el().w(IRC_NAME).shrink()
+    } else {
+        let (color, _) = t.id_color(&event.sender);
+        row()
+            .w(IRC_NAME)
+            .shrink()
+            .justify_end()
+            .child(text(event.sender_name.as_ref()).font(font::BODY_SM_SEMI).color(color).truncate())
+    };
+    let mut body = col().grow(1.0).shrink().min_w(0.0).gap(style.layout.gap());
+    if let Some(reply) = &event.reply {
+        body = body.child(reply_quote(s, t, view, event, reply, style, ink));
+    }
+    body = body
+        .child(content(s, t, view, event, style, ink))
+        .children(uploads::progress(t, view, event))
+        .children(url_preview::below(s, t, view, event));
+    if event.edited {
+        body = body.child(edited(ink));
+    }
+    if let Some(chip) = thread_chip(view, event, t) {
+        body = body.child(chip);
+    }
+    if !event.reactions.is_empty() {
+        body = body.child(reactions(t, view, event));
+    }
+    let mut frame = row_frame(view, event, style, t).gap(8.0).child(stamp).child(name).child(body);
+    frame = frame.child(match trailing(s, t, view, event, style, ink) {
+        Some(bar) => bar.w(style.layout.trailing_width()),
+        None => row().w(style.layout.trailing_width()),
+    });
+    if style.hovered {
+        frame = frame.child(
+            action_bar(s, t, view, item, event).pin(None, Some(-14.0), Some(16.0 + style.layout.trailing_width() + 8.0), None),
+        );
+    }
+    frame
+}
+
+/// The bubbles layout: own messages on the right in the accent colour, others on the left.
+fn bubble_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow, style: &RowStyle, t: &Theme) -> El {
+    let own = style.own;
+    // Only text knows how to sit on the accent fill; cards, media and polls keep a neutral bubble.
+    let accent = own && matches!(event.content, Content::Text { .. });
+    let ink = if accent { Ink::on_accent(t) } else { Ink::plain(t) };
+    let mut bubble = col()
+        .gap(style.layout.gap())
+        .padding(10.0)
+        .radius(16.0)
+        .fill(if accent { t.bg_accent } else { t.bg_subtle_secondary })
+        .max_w(560.0);
+    if let Some(reply) = &event.reply {
+        bubble = bubble.child(reply_quote(s, t, view, event, reply, style, ink));
+    }
+    bubble = bubble.child(content(s, t, view, event, style, ink)).children(uploads::progress(t, view, event));
+    if event.edited {
+        bubble = bubble.child(edited(ink));
+    }
+    let mut column = col().gap(style.layout.gap()).max_w(560.0).shrink().min_w(0.0);
+    if own {
+        column = column.items_end();
+    }
+    if !style.grouped {
+        column = column.child(header(t, event, Ink::plain(t)));
+    } else if style.hovered || style.timestamps {
+        column = column.child(text(time::clock(event.ts)).font(font::BODY_XS).color(t.text_secondary));
+    }
+    column = column.child(bubble).children(url_preview::below(s, t, view, event));
+    if let Some(chip) = thread_chip(view, event, t) {
+        column = column.child(chip);
+    }
+    if !event.reactions.is_empty() {
+        column = column.child(reactions(t, view, event));
+    }
+    if let Some(bar) = trailing(s, t, view, event, style, Ink::plain(t)) {
+        column = column.child(bar);
+    }
+    let avatar_el = (!style.grouped && style.avatars)
+        .then(|| el().pt(2.0).child(avatar(s, t, &event.sender, &event.sender_name, event.sender_avatar.as_ref(), 32.0)));
+    let frame = row_frame(view, event, style, t).gap(8.0).items_start();
+    let frame = if own { frame.justify_end() } else { frame.justify_start() };
+    let frame = match (own, avatar_el) {
+        (true, Some(avatar)) => frame.child(column).child(avatar),
+        (true, None) => frame.child(column),
+        (false, Some(avatar)) => frame.child(avatar).child(column),
+        (false, None) => frame.child(column),
+    };
+    if style.hovered {
+        // Above the bubble, clear of the sender's avatar.
+        let right = if own { 16.0 + 32.0 + 8.0 } else { 16.0 };
+        frame.child(action_bar(s, t, view, item, event).pin(None, Some(-12.0), Some(right), None))
+    } else {
+        frame
+    }
+}
+
+/// Send state, receipts and the shield beside or below a message; `None` when there is nothing.
+fn trailing(s: &State, t: &Theme, view: &RoomView, event: &EventRow, style: &RowStyle, ink: Ink) -> Option<El> {
+    let mut bar = row().gap(4.0).justify_end().items_start().pt(2.0);
+    let mut any = false;
     match &event.send {
-        SendState::Sending => trailing = trailing.child(text("Sending…").font(font::BODY_XS).color(t.text_secondary)),
+        // The upload's own line says it.
+        SendState::Sending | SendState::Uploading { .. } | SendState::Failed { .. } if uploads::is_upload(event) => {}
+        SendState::Sending | SendState::Uploading { .. } => {
+            bar = bar.child(text("Sending…").font(font::BODY_XS).color(ink.secondary));
+            any = true;
+        }
         SendState::Failed { recoverable, reason } => {
             let (item, view_id) = (event.item.clone(), view.id.clone());
-            trailing = trailing.child(
+            bar = bar.child(
                 row()
                     .key(format!("{}-retry", event.id))
                     .role("button")
@@ -158,42 +483,54 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
                     .child(text(if *recoverable { "Retry" } else { "Failed" }).font(font::BODY_XS).color(t.text_critical))
                     .on_press(move |s: &mut State| s.send_in(&view_id, Command::RetrySend(item.clone()))),
             );
+            any = true;
         }
-        SendState::Remote | SendState::Sent if !event.receipts.is_empty() => trailing = trailing.child(receipts(s, t, view, event)),
+        SendState::Remote | SendState::Sent if style.receipts && !event.receipts.is_empty() => {
+            bar = bar.child(receipts(s, t, view, event));
+            any = true;
+        }
         SendState::Remote | SendState::Sent => {}
     }
     match event.shield {
         Shield::None => {}
-        Shield::Grey(why) => trailing = trailing.child(icon(&icons::INFO, 14.0).color(t.icon_tertiary).help(why)),
-        Shield::Red(why) => trailing = trailing.child(icon(&icons::ERROR_SOLID, 14.0).color(t.icon_critical).help(why)),
+        Shield::Grey(why) => {
+            bar = bar.child(icon(&icons::INFO, 14.0).color(t.icon_tertiary).help(why));
+            any = true;
+        }
+        Shield::Red(why) => {
+            bar = bar.child(icon(&icons::ERROR_SOLID, 14.0).color(t.icon_critical).help(why));
+            any = true;
+        }
     }
+    any.then_some(bar)
+}
 
-    let (id, hover_view) = (event.id.clone(), view.id.clone());
-    let mut row_el = row()
-        .key(event.id.as_ref())
-        .role("article")
-        .label(format!("{}: {}", event.sender_name, event.content.summary()))
-        .pl(16.0)
-        .pr(16.0)
-        .pt(if grouped { 2.0 } else { 12.0 })
-        .pb(2.0)
-        .fill(if hovered { t.bg_subtle_secondary } else { Color::TRANSPARENT })
-        .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
-            if let Some(view) = s.view_mut(&hover_view) {
-                if inside {
-                    view.hover = Some(id.clone());
-                } else if view.hover.as_deref() == Some(&*id) {
-                    view.hover = None;
-                }
-            }
-        })
-        .child(gutter)
-        .child(body)
-        .child(trailing);
-    if hovered {
-        row_el = row_el.child(action_bar(s, t, view, item, event));
-    }
-    row_el
+/// The root's thread summary, below its message in the room timeline.
+fn thread_chip(view: &RoomView, event: &EventRow, t: &Theme) -> Option<El> {
+    let (Some(thread), Some(root), false) = (&event.thread, &event.event_id, view.is_thread) else { return None };
+    let replies = format!("{} {}", thread.replies, if thread.replies == 1 { "reply" } else { "replies" });
+    let root = root.clone();
+    Some(
+        row()
+            .key(format!("{}-thread", event.id))
+            .role("button")
+            .label(format!("Open thread, {replies}"))
+            .focusable(true)
+            .cursor(Cursor::Pointer)
+            .gap(6.0)
+            .center_y()
+            .px(8.0)
+            .py(4.0)
+            .radius(8.0)
+            .fill(t.bg_subtle_secondary)
+            .hover_fill(t.bg_tertiary_hovered)
+            .self_start()
+            .max_w(560.0)
+            .child(icon(&icons::THREADS, 16.0).color(t.icon_secondary))
+            .child(text(replies).font(font::BODY_SM_SEMI).color(t.text_primary))
+            .child(text(thread.latest.as_deref().unwrap_or("")).font(font::BODY_SM).color(t.text_secondary).shrink().truncate())
+            .on_press(move |s: &mut State, tx: &mut Tx| threads::open(s, root.clone(), tx)),
+    )
 }
 
 /// Receipts listed in the hover card before "and N more".
@@ -286,6 +623,9 @@ fn receipt_row(s: &State, t: &Theme, room: Option<&RoomView>, receipt: &ReadRece
 
 /// The hovered message's "Seen by" card and the full receipts dialog.
 pub fn receipts_layer(s: &State, t: &Theme, room: &RoomView, layer: &mut Vec<El>) {
+    if !s.desktop.prefs.show_read_receipts {
+        return;
+    }
     for view in std::iter::once(room).chain(room.right.thread.as_deref()) {
         let Some(id) = &view.receipts_hover else { continue };
         let Some(event) = view.items.iter().find_map(|row| crate::app::event(row).filter(|e| e.id == *id)) else { continue };
@@ -332,22 +672,37 @@ pub fn receipts_layer(s: &State, t: &Theme, room: &RoomView, layer: &mut Vec<El>
     }
 }
 
-fn reply_quote(s: &State, t: &Theme, reply: &ReplyPreview) -> El {
+/// The message a reply answers; pressing it goes there.
+fn reply_quote(s: &State, t: &Theme, view: &RoomView, event: &EventRow, reply: &ReplyPreview, style: &RowStyle, ink: Ink) -> El {
     let name = reply.sender_name.as_deref().unwrap_or("…");
-    let (name_color, _) = t.id_color(name);
-    row()
+    let in_bubble = style.layout == Layout::Bubbles;
+    let own_bubble = in_bubble && style.own;
+    let (name_color, _) = if own_bubble { (ink.text, Color::TRANSPARENT) } else { t.id_color(name) };
+    let fill = if own_bubble { t.bg_canvas.alpha(0.18) } else if in_bubble { t.bg_canvas } else { t.bg_subtle_secondary };
+    let (view_id, target) = (view.id.clone(), reply.event_id.clone());
+    let mut quote = row()
+        .key(format!("{}-quote", event.id))
+        .role("button")
+        .label(format!("Go to the message by {name} this replies to"))
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .hover_fill(if own_bubble { t.bg_canvas.alpha(0.28) } else { t.bg_tertiary_hovered })
+        .on_press(move |s: &mut State, tx: &mut Tx| navigate::to_reply(s, &view_id, target.clone(), tx))
         .gap(8.0)
         .pl(10.0)
         .py(4.0)
         .pr(12.0)
         .radius(8.0)
-        .fill(t.bg_subtle_secondary)
-        .border_sides([0.0, 0.0, 0.0, 3.0], t.border_interactive_secondary)
+        .fill(fill)
+        .border_sides([0.0, 0.0, 0.0, 3.0], if own_bubble { ink.secondary } else { t.border_interactive_secondary })
         .self_start()
-        .max_w(560.0)
-        .child(avatar(s, t, name, name, reply.sender_avatar.as_ref(), 16.0))
+        .max_w(560.0);
+    if style.avatars && style.layout != Layout::Irc {
+        quote = quote.child(avatar(s, t, name, name, reply.sender_avatar.as_ref(), 16.0));
+    }
+    quote
         .child(text(name).font(font::BODY_SM_SEMI).color(name_color))
-        .child(text(reply.text.as_deref().unwrap_or("Loading…")).font(font::BODY_SM).color(t.text_secondary).shrink().truncate())
+        .child(text(reply.text.as_deref().unwrap_or("Loading…")).font(font::BODY_SM).color(ink.secondary).shrink().truncate())
 }
 
 fn reactions(t: &Theme, view: &RoomView, event: &EventRow) -> El {
@@ -380,12 +735,9 @@ fn reactions(t: &Theme, view: &RoomView, event: &EventRow) -> El {
 fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow) -> El {
     // A thread view has no details of its own; the room's govern what may be done.
     let details = s.session().and_then(|s| s.room.as_ref()).and_then(|room| room.details.as_ref());
-    let composer = if view.is_thread { "thread-composer" } else { "composer" };
     let mut bar = row()
         .key(format!("{}-actions", event.id))
         .role("toolbar")
-        // Clear of the trailing column, so its tooltips stay reachable while the bar shows.
-        .pin(None, Some(-14.0), Some(16.0 + TRAILING + 8.0), None)
         .h(32.0)
         .px(4.0)
         .gap(2.0)
@@ -420,10 +772,7 @@ fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, ev
     if event.can_reply {
         let (reply, view_id) = (item.clone(), view.id.clone());
         bar = bar.child(action(t, &format!("{}-reply", event.id), &icons::REPLY, "Reply", move |s: &mut State, tx: &mut Tx| {
-            if let Some(view) = s.view_mut(&view_id) {
-                view.mode = ComposerMode::Reply(reply.clone());
-            }
-            tx.focus(composer, false);
+            composer::reply(s, &view_id, reply.clone(), tx);
         }));
     }
     if let (false, true, Some(root)) = (view.is_thread, event.can_reply, event.event_id.clone()) {
@@ -432,16 +781,20 @@ fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, ev
         }));
     }
     if event.editable {
-        let edit = item.clone();
-        let key = event.item.clone();
-        let (body, view_id) = (event.content.summary(), view.id.clone());
-        bar = bar.child(action(t, &format!("{}-edit", event.id), &icons::EDIT, "Edit", move |s: &mut State, tx: &mut Tx| {
-            if let Some(view) = s.view_mut(&view_id) {
-                view.mode = ComposerMode::Edit { item: key.clone(), row: edit.clone() };
-                view.composer.replace_text(body.to_string());
+        let (edit, view_id) = (item.clone(), view.id.clone());
+        if let Content::Poll(poll) = &event.content {
+            if poll.can_edit {
+                bar = bar.child(action(t, &format!("{}-edit", event.id), &icons::EDIT, "Edit poll", move |s: &mut State, _: &mut Tx| {
+                    if let Some(event) = crate::app::event(&edit) {
+                        polls::edit(s, &view_id, event);
+                    }
+                }));
             }
-            tx.focus(composer, false);
-        }));
+        } else {
+            bar = bar.child(action(t, &format!("{}-edit", event.id), &icons::EDIT, "Edit", move |s: &mut State, tx: &mut Tx| {
+                composer::edit(s, &view_id, edit.clone(), tx);
+            }));
+        }
     }
     if let (Some(details), Some(event_id)) = (details.filter(|d| d.perms.pin), event.event_id.clone()) {
         let pinned = details.pinned.contains(&event_id);
@@ -452,9 +805,15 @@ fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, ev
     }
     let can_delete = event.own || details.is_some_and(|d| d.can_redact_others);
     if can_delete && !matches!(event.content, Content::Redacted) {
-        let (key, view_id) = (event.item.clone(), view.id.clone());
+        let (view_id, row_id) = (view.id.clone(), event.id.clone());
         bar = bar.child(action(t, &format!("{}-delete", event.id), &icons::DELETE, "Remove", move |s: &mut State, _: &mut Tx| {
-            s.send_in(&view_id, Command::Redact { item: key.clone(), reason: None });
+            message_menu::open_remove(s, &view_id, &row_id);
+        }));
+    }
+    if let Content::Sticker(media) = &event.content {
+        let media = media.clone();
+        bar = bar.child(action(t, &format!("{}-add-sticker", event.id), &icons::STICKER, "Add to my stickers", move |s: &mut State, _: &mut Tx| {
+            stickers::add_received(s, &media);
         }));
     }
     let copy = event.content.summary();
@@ -479,32 +838,33 @@ fn action(t: &Theme, key: &str, glyph: &'static rune::Icon, label: &str, f: impl
         .on_press(f)
 }
 
-fn content(s: &State, t: &Theme, view: &RoomView, event: &EventRow) -> El {
+fn content(s: &State, t: &Theme, view: &RoomView, event: &EventRow, style: &RowStyle, ink: Ink) -> El {
     match &event.content {
         Content::Text { kind, body, only_emoji } => {
-            let color = if *kind == TextKind::Notice { t.text_secondary } else { t.text_primary };
+            let color = if *kind == TextKind::Notice { ink.secondary } else { ink.text };
             if *only_emoji {
-                return text(body.plain()).font(font::MESSAGE_EMOJI).selectable(true);
+                return text(body.plain()).font(font::MESSAGE_EMOJI).color(ink.text).selectable(true);
             }
-            let rendered = rich_text(t, body, color);
+            let rendered = rich_text_in(t, body, ink, style.layout.text());
             if *kind == TextKind::Emote {
                 return row()
                     .gap(4.0)
-                    .child(text(format!("* {}", event.sender_name)).font(font::MESSAGE).color(color))
+                    .child(text(format!("* {}", event.sender_name)).font(style.layout.text()).color(color))
                     .child(rendered.grow(1.0).shrink());
             }
             rendered
         }
-        Content::Image(media) | Content::Sticker(media) => image(s, t, event, media, false),
-        Content::Video(media) => image(s, t, event, media, true),
+        Content::Image(media) | Content::Sticker(media) => image(s, t, event, media, false, style, ink),
+        Content::Video(media) => image(s, t, event, media, true, style, ink),
         Content::Audio(media) => player::audio(s, t, view, event, media),
         Content::File(media) => file(t, media),
         Content::Location { body } => location::content(s, t, view, event, body),
-        Content::Poll { question, answers } => polls::content(s, t, view, event, question, answers),
-        Content::Redacted => muted_line(t, &icons::DELETE, "Message deleted"),
-        Content::Undecryptable { reason } => muted_line(t, &icons::LOCK_SOLID, reason),
-        Content::Call(line) => muted_line(t, &icons::VIDEO_CALL_SOLID, line),
-        Content::Unsupported(line) | Content::State(line) => muted_line(t, &icons::INFO, line),
+        Content::Poll(poll) => polls::content(s, t, view, event, poll),
+        Content::Redacted => muted_line_ink(t, &icons::DELETE, "Message deleted", style, ink),
+        Content::Undecryptable { reason } => muted_line_ink(t, &icons::LOCK_SOLID, reason, style, ink),
+        Content::Call(line) => muted_line_ink(t, &icons::VIDEO_CALL_SOLID, line, style, ink),
+        Content::Unsupported(line) => muted_line_ink(t, &icons::INFO, line, style, ink),
+        Content::State { text: line, .. } => muted_line_ink(t, &icons::INFO, line, style, ink),
     }
 }
 
@@ -516,7 +876,15 @@ pub(super) fn muted_line(t: &Theme, glyph: &'static rune::Icon, line: &str) -> E
         .child(text(line).font(font::MESSAGE.italic()).color(t.text_secondary).wrap().shrink())
 }
 
-fn image(s: &State, t: &Theme, event: &EventRow, media: &Media, video: bool) -> El {
+fn muted_line_ink(t: &Theme, glyph: &'static rune::Icon, line: &str, style: &RowStyle, ink: Ink) -> El {
+    row()
+        .gap(6.0)
+        .center_y()
+        .child(icon(glyph, 16.0).color(if style.layout == Layout::Bubbles && style.own { ink.secondary } else { t.icon_tertiary }))
+        .child(text(line).font(style.layout.text().italic()).color(ink.secondary).wrap().shrink())
+}
+
+fn image(s: &State, t: &Theme, event: &EventRow, media: &Media, video: bool, style: &RowStyle, ink: Ink) -> El {
     let (w, h) = fit(media.width.unwrap_or(320), media.height.unwrap_or(240), 360.0, 320.0);
     let source = media.thumbnail.as_ref().unwrap_or(&media.source);
     let px = (w.max(h) * 2.0) as u32;
@@ -546,12 +914,12 @@ fn image(s: &State, t: &Theme, event: &EventRow, media: &Media, video: bool) -> 
     }
     let mut column = col().gap(4.0).child(frame);
     if let Some(caption) = &media.caption {
-        column = column.child(rich_text(t, caption, t.text_primary));
+        column = column.child(rich_text_in(t, caption, ink, style.layout.text()));
     }
     column
 }
 
-fn fit(w: u32, h: u32, max_w: f32, max_h: f32) -> (f32, f32) {
+pub(super) fn fit(w: u32, h: u32, max_w: f32, max_h: f32) -> (f32, f32) {
     let (w, h) = (w.max(1) as f32, h.max(1) as f32);
     let scale = (max_w / w).min(max_h / h).min(1.0);
     ((w * scale).max(48.0), (h * scale).max(48.0))
@@ -601,7 +969,7 @@ pub(super) fn file(t: &Theme, media: &Media) -> El {
     card
 }
 
-fn human_size(bytes: u64) -> String {
+pub(super) fn human_size(bytes: u64) -> String {
     const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
     if bytes < 1024 {
         return format!("{bytes} B");
@@ -616,35 +984,35 @@ fn human_size(bytes: u64) -> String {
 }
 
 /// Formatted message text as Rune rich text blocks.
-pub fn rich_text(t: &Theme, rich: &RichText, color: Color) -> El {
+fn rich_text_in(t: &Theme, rich: &RichText, ink: Ink, body: TextStyle) -> El {
     if let [Block::Paragraph(inline)] = &*rich.blocks {
-        return inline_el(t, inline, font::MESSAGE, color);
+        return inline_el(inline, body, ink);
     }
-    col().gap(6.0).children(rich.blocks.iter().map(|block| block_el(t, block, color)))
+    col().gap(6.0).children(rich.blocks.iter().map(|block| block_el(t, block, ink, body)))
 }
 
-fn block_el(t: &Theme, block: &Block, color: Color) -> El {
+fn block_el(t: &Theme, block: &Block, ink: Ink, body: TextStyle) -> El {
     match block {
-        Block::Paragraph(inline) => inline_el(t, inline, font::MESSAGE, color),
+        Block::Paragraph(inline) => inline_el(inline, body, ink),
         Block::Heading(level, inline) => {
             let style = match level {
                 1 => font::HEADING_MD,
                 2 => font::HEADING_SM,
                 _ => font::BODY_LG_SEMI,
             };
-            inline_el(t, inline, style, color)
+            inline_el(inline, style, ink)
         }
         Block::Quote(blocks) => col()
             .gap(4.0)
             .pl(12.0)
-            .border_sides([0.0, 0.0, 0.0, 3.0], t.border_interactive_secondary)
-            .children(blocks.iter().map(|b| block_el(t, b, t.text_secondary))),
+            .border_sides([0.0, 0.0, 0.0, 3.0], ink.secondary)
+            .children(blocks.iter().map(|b| block_el(t, b, Ink { text: ink.secondary, ..ink }, body))),
         Block::Code { text: code, .. } => el()
             .padding(12.0)
             .radius(8.0)
-            .fill(t.bg_subtle_secondary)
+            .fill(ink.code_bg)
             .max_w_full()
-            .child(text(code.as_ref()).font(font::CODE).color(t.text_primary).wrap().selectable(true)),
+            .child(text(code.as_ref()).font(font::CODE).color(ink.text).wrap().selectable(true)),
         Block::List { start, items } => col().gap(2.0).children(items.iter().enumerate().map(|(i, item)| {
             let marker = match start {
                 Some(n) => format!("{}.", n + i as u64),
@@ -652,14 +1020,14 @@ fn block_el(t: &Theme, block: &Block, color: Color) -> El {
             };
             row()
                 .gap(8.0)
-                .child(text(marker).font(font::MESSAGE).color(t.text_secondary).w(20.0))
-                .child(col().grow(1.0).shrink().gap(2.0).children(item.iter().map(|b| block_el(t, b, color))))
+                .child(text(marker).font(body).color(ink.secondary).w(20.0))
+                .child(col().grow(1.0).shrink().gap(2.0).children(item.iter().map(|b| block_el(t, b, ink, body))))
         })),
         Block::Rule => el().h(1.0).fill(t.separator).my(4.0),
     }
 }
 
-fn inline_el(t: &Theme, inline: &Inline, style: rune::TextStyle, color: Color) -> El {
+fn inline_el(inline: &Inline, style: TextStyle, ink: Ink) -> El {
     let mut spans = Vec::with_capacity(inline.spans.len());
     let mut links = Vec::new();
     let mut strikes = Vec::new();
@@ -669,23 +1037,23 @@ fn inline_el(t: &Theme, inline: &Inline, style: rune::TextStyle, color: Color) -
         match &span.style {
             InlineStyle::Bold => spans.push(base.bold()),
             InlineStyle::Italic => spans.push(base.italic()),
-            InlineStyle::Underline => spans.push(base.underline(color)),
+            InlineStyle::Underline => spans.push(base.underline(ink.text)),
             InlineStyle::Strike => strikes.push((start, end, None)),
-            InlineStyle::Code => spans.push(base.mono().bg(t.bg_subtle_secondary, 2.0)),
+            InlineStyle::Code => spans.push(base.mono().bg(ink.code_bg, 2.0)),
             InlineStyle::Superscript | InlineStyle::Subscript => spans.push(base.size(style.size * 0.75)),
-            InlineStyle::Spoiler => spans.push(base.color(t.text_primary).bg(t.text_primary, 1.0)),
+            InlineStyle::Spoiler => spans.push(base.color(ink.text).bg(ink.text, 1.0)),
             InlineStyle::Color(rgb) => spans.push(base.color(Color::srgb(*rgb))),
             InlineStyle::Link(url) => {
-                spans.push(base.color(t.text_link).underline(t.text_link));
+                spans.push(base.color(ink.link).underline(ink.link));
                 links.push(Link::new(start..end, url.as_ref()));
             }
             InlineStyle::Mention(target) => {
-                spans.push(base.color(t.text_accent).weight(600.0).bg(t.bg_accent_subtle, 2.0));
+                spans.push(base.color(ink.accent).weight(600.0).bg(ink.code_bg, 2.0));
                 links.push(Link::new(start..end, target.as_ref()));
             }
         }
     }
-    let mut el = rich(inline.text.as_ref(), spans).font(style).color(color).wrap().selectable(true);
+    let mut el = rich(inline.text.as_ref(), spans).font(style).color(ink.text).wrap().selectable(true);
     for link in links {
         el = el.link(link);
     }

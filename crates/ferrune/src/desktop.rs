@@ -18,7 +18,7 @@ use rune::{
 use rune_notify::{Click, Identity, Notification, NotificationImage};
 use tracing::warn;
 
-use crate::{APP_ID, app::State};
+use crate::{APP_ID, app::State, ui::navigate};
 
 /// Links the OS hands to Ferrune (`matrix:r/room:server`), and Windows notification clicks.
 pub const URL_SCHEME: &str = "matrix";
@@ -31,10 +31,34 @@ pub const DEFAULT_FONT_SIZE: u8 = 15;
 
 const THEME: &str = "appearance.theme";
 const FONT_SIZE: &str = "appearance.font_size";
+const MESSAGE_LAYOUT: &str = "appearance.message_layout";
+const COMPACT_MESSAGES: &str = "appearance.compact_messages";
+const SHOW_AVATARS: &str = "appearance.show_avatars";
+const SHOW_READ_RECEIPTS: &str = "appearance.show_read_receipts";
+const SHOW_TYPING: &str = "appearance.show_typing";
+const SHOW_JOIN_LEAVE: &str = "appearance.show_join_leave";
+const SHOW_AVATAR_CHANGES: &str = "appearance.show_avatar_changes";
+const SHOW_NAME_CHANGES: &str = "appearance.show_name_changes";
+const ALWAYS_TIMESTAMPS: &str = "appearance.always_show_timestamps";
+const TIME_FORMAT: &str = "appearance.time_format";
+const USE_SYSTEM_FONT: &str = "appearance.use_system_font";
+const SYSTEM_FONT: &str = "appearance.system_font";
+const CUSTOM_MONOSPACE: &str = "appearance.custom_monospace";
+const MONOSPACE_FONT: &str = "appearance.monospace_font";
+const SEND_READ_RECEIPTS: &str = "privacy.send_read_receipts";
+const SEND_TYPING: &str = "privacy.send_typing_notifications";
 const NOTIFY: &str = "notifications.desktop";
 const SOUND: &str = "notifications.sound";
 const PREVIEWS: &str = "notifications.previews";
+const RINGTONE: &str = "notifications.ringtone";
+const RINGTONE_VOLUME: &str = "notifications.ringtone_volume";
+const URL_PREVIEWS: &str = "timeline.url_previews";
 const CLOSE_TO_TRAY: &str = "window.close_to_tray";
+const RICH_TEXT: &str = "composer.rich_text";
+const FORMAT_BAR: &str = "composer.format_bar";
+const SPELLCHECK: &str = "composer.spellcheck";
+const SPELL_LANGUAGES: &str = "composer.spellcheck_languages";
+const DIRECTORY_SERVERS: &str = "directory.servers";
 const PLACEMENT: &str = "window.placement";
 const AUTO_UPDATE: &str = "updates.automatic";
 const UPDATE_ON_QUIT: &str = "updates.on_quit";
@@ -79,6 +103,57 @@ impl ThemeChoice {
     }
 }
 
+/// Element's timeline layouts: the default, IRC's compact columns, and chat bubbles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageLayout {
+    Modern,
+    Irc,
+    Bubbles,
+}
+
+impl MessageLayout {
+    pub const ALL: [(MessageLayout, &'static str); 3] =
+        [(Self::Modern, "Modern"), (Self::Irc, "IRC"), (Self::Bubbles, "Message bubbles")];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Modern => "modern",
+            Self::Irc => "irc",
+            Self::Bubbles => "bubbles",
+        }
+    }
+}
+
+/// 12- or 24-hour clocks; `System` follows the system's own time format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimeFormatChoice {
+    System,
+    Hour12,
+    Hour24,
+}
+
+impl TimeFormatChoice {
+    pub const ALL: [(TimeFormatChoice, &'static str); 3] =
+        [(Self::System, "Match system"), (Self::Hour12, "12-hour"), (Self::Hour24, "24-hour")];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Hour12 => "12h",
+            Self::Hour24 => "24h",
+        }
+    }
+
+    /// Whether clocks are written in 24-hour time, given the system's preference.
+    pub fn uses_24_hour(self, system_24_hour: bool) -> bool {
+        match self {
+            Self::System => system_24_hour,
+            Self::Hour12 => false,
+            Self::Hour24 => true,
+        }
+    }
+}
+
 /// Settings kept on this computer rather than in the Matrix account.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Preferences {
@@ -87,8 +162,14 @@ pub struct Preferences {
     /// Show OS notifications for new messages.
     pub notifications: bool,
     pub sound: bool,
+    /// Play a ringtone for incoming calls.
+    pub ringtone: bool,
+    /// Ringtone volume, `0..=100`.
+    pub ringtone_volume: u8,
     /// Show what a message says in its notification.
     pub previews: bool,
+    /// Show link previews under messages by default, outside encrypted rooms.
+    pub url_previews: bool,
     /// Closing the window keeps Ferrune running in the tray.
     pub close_to_tray: bool,
     /// Look for new versions in the background.
@@ -97,6 +178,40 @@ pub struct Preferences {
     pub update_on_quit: bool,
     /// The version the person put off, and until when (Unix seconds).
     pub deferred_update: Option<(String, i64)>,
+    /// Write messages as rich text instead of Markdown.
+    pub rich_text: bool,
+    /// Show the composer's formatting toolbar.
+    pub format_bar: bool,
+    pub spellcheck: bool,
+    /// Dictionaries to check with, as language tags; empty follows the system's languages.
+    pub spell_languages: Vec<String>,
+    /// Extra room directory servers the user added.
+    pub directory_servers: Vec<String>,
+    pub message_layout: MessageLayout,
+    /// Modern layout with tighter spacing and smaller message text.
+    pub compact_messages: bool,
+    /// Show user avatars in chat.
+    pub show_avatars: bool,
+    /// Show read receipts sent by other users.
+    pub show_read_receipts: bool,
+    /// Show when other people are typing.
+    pub show_typing: bool,
+    pub show_join_leave: bool,
+    pub show_avatar_changes: bool,
+    pub show_name_changes: bool,
+    /// Show every message's timestamp, not just on hover.
+    pub always_show_timestamps: bool,
+    pub time_format: TimeFormatChoice,
+    /// Replace the bundled interface font with a system family.
+    pub use_system_font: bool,
+    pub system_font: String,
+    /// Replace the default monospace family with a system one.
+    pub custom_monospace: bool,
+    pub monospace_font: String,
+    /// Send public read receipts; off sends private ones.
+    pub send_read_receipts: bool,
+    /// Send typing notices.
+    pub send_typing_notifications: bool,
 }
 
 impl Default for Preferences {
@@ -106,23 +221,92 @@ impl Default for Preferences {
             font_size: DEFAULT_FONT_SIZE,
             notifications: true,
             sound: true,
+            ringtone: true,
+            ringtone_volume: 70,
             previews: true,
+            url_previews: true,
             close_to_tray: false,
             auto_update: true,
             update_on_quit: true,
             deferred_update: None,
+            rich_text: false,
+            format_bar: false,
+            spellcheck: true,
+            spell_languages: Vec::new(),
+            directory_servers: Vec::new(),
+            message_layout: MessageLayout::Modern,
+            compact_messages: false,
+            show_avatars: true,
+            show_read_receipts: true,
+            show_typing: true,
+            show_join_leave: true,
+            show_avatar_changes: true,
+            show_name_changes: true,
+            always_show_timestamps: false,
+            time_format: TimeFormatChoice::System,
+            use_system_font: false,
+            system_font: String::new(),
+            custom_monospace: false,
+            monospace_font: String::new(),
+            send_read_receipts: true,
+            send_typing_notifications: true,
         }
     }
 }
 
+impl Preferences {
+    /// What the engine should send about this account's activity.
+    pub fn privacy(&self) -> ferrune_core::Privacy {
+        ferrune_core::Privacy {
+            read_receipts: self.send_read_receipts,
+            typing_notifications: self.send_typing_notifications,
+        }
+    }
+
+    /// The interface font as Rune's CSS family list; an unknown name falls back to Inter.
+    fn sans_families(&self) -> String {
+        if self.use_system_font { family_list(&self.system_font, "Inter") } else { "Inter".into() }
+    }
+
+    /// The monospace font as Rune's CSS family list; an unknown name falls back to the default.
+    fn mono_families(&self) -> String {
+        if self.custom_monospace { family_list(&self.monospace_font, "ui-monospace") } else { "ui-monospace".into() }
+    }
+}
+
+/// Quotes `name` for a CSS family list and appends `fallback`, which Rune uses when the name
+/// isn't an installed or registered family.
+fn family_list(name: &str, fallback: &str) -> String {
+    let name = name.trim();
+    if name.is_empty() {
+        return fallback.to_owned();
+    }
+    let mut out = String::with_capacity(name.len() + fallback.len() + 5);
+    out.push('"');
+    for ch in name.chars() {
+        if matches!(ch, '\\' | '"') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push_str("\", ");
+    out.push_str(fallback);
+    out
+}
+
 pub struct Desktop {
     pub prefs: Preferences,
+    /// Bumped on every preference change, so cached virtual rows rebuild in the new style.
+    pub revision: u64,
     store: Arc<Mutex<Prefs>>,
     placement: Option<WindowPlacement>,
     /// Where the logs are written, for Help & About.
     pub logs: PathBuf,
     /// `None` until the OS has answered.
     pub login_item: Option<LoginItemStatus>,
+    /// The dictionaries there are to choose from, by language tag. Empty where the system
+    /// picks the language itself, and until they have been looked up.
+    pub dictionaries: Vec<String>,
     focused: bool,
     app: Option<AppHandle<State>>,
     window: Option<WindowHandle>,
@@ -141,14 +325,47 @@ impl Desktop {
                 _ => ThemeChoice::System,
             },
             font_size: store.get::<u8>(FONT_SIZE).filter(|size| FONT_SIZES.contains(size)).unwrap_or(defaults.font_size),
+            message_layout: match store.get::<String>(MESSAGE_LAYOUT).as_deref() {
+                Some("irc") => MessageLayout::Irc,
+                Some("bubbles") => MessageLayout::Bubbles,
+                _ => MessageLayout::Modern,
+            },
+            compact_messages: store.get(COMPACT_MESSAGES).unwrap_or(defaults.compact_messages),
+            show_avatars: store.get(SHOW_AVATARS).unwrap_or(defaults.show_avatars),
+            show_read_receipts: store.get(SHOW_READ_RECEIPTS).unwrap_or(defaults.show_read_receipts),
+            show_typing: store.get(SHOW_TYPING).unwrap_or(defaults.show_typing),
+            show_join_leave: store.get(SHOW_JOIN_LEAVE).unwrap_or(defaults.show_join_leave),
+            show_avatar_changes: store.get(SHOW_AVATAR_CHANGES).unwrap_or(defaults.show_avatar_changes),
+            show_name_changes: store.get(SHOW_NAME_CHANGES).unwrap_or(defaults.show_name_changes),
+            always_show_timestamps: store.get(ALWAYS_TIMESTAMPS).unwrap_or(defaults.always_show_timestamps),
+            time_format: match store.get::<String>(TIME_FORMAT).as_deref() {
+                Some("12h") => TimeFormatChoice::Hour12,
+                Some("24h") => TimeFormatChoice::Hour24,
+                _ => TimeFormatChoice::System,
+            },
+            use_system_font: store.get(USE_SYSTEM_FONT).unwrap_or(defaults.use_system_font),
+            system_font: store.get::<String>(SYSTEM_FONT).unwrap_or(defaults.system_font),
+            custom_monospace: store.get(CUSTOM_MONOSPACE).unwrap_or(defaults.custom_monospace),
+            monospace_font: store.get::<String>(MONOSPACE_FONT).unwrap_or(defaults.monospace_font),
+            send_read_receipts: store.get(SEND_READ_RECEIPTS).unwrap_or(defaults.send_read_receipts),
+            send_typing_notifications: store.get(SEND_TYPING).unwrap_or(defaults.send_typing_notifications),
             notifications: store.get(NOTIFY).unwrap_or(defaults.notifications),
             sound: store.get(SOUND).unwrap_or(defaults.sound),
+            ringtone: store.get(RINGTONE).unwrap_or(defaults.ringtone),
+            ringtone_volume: store.get::<u8>(RINGTONE_VOLUME).map(|v| v.min(100)).unwrap_or(defaults.ringtone_volume),
             previews: store.get(PREVIEWS).unwrap_or(defaults.previews),
+            url_previews: store.get(URL_PREVIEWS).unwrap_or(defaults.url_previews),
             close_to_tray: store.get(CLOSE_TO_TRAY).unwrap_or(defaults.close_to_tray),
             auto_update: store.get(AUTO_UPDATE).unwrap_or(defaults.auto_update),
             update_on_quit: store.get(UPDATE_ON_QUIT).unwrap_or(defaults.update_on_quit),
             deferred_update: store.get(DEFERRED_UPDATE),
+            rich_text: store.get(RICH_TEXT).unwrap_or(defaults.rich_text),
+            format_bar: store.get(FORMAT_BAR).unwrap_or(defaults.format_bar),
+            spellcheck: store.get(SPELLCHECK).unwrap_or(defaults.spellcheck),
+            spell_languages: store.get(SPELL_LANGUAGES).unwrap_or(defaults.spell_languages),
+            directory_servers: store.get::<Vec<String>>(DIRECTORY_SERVERS).unwrap_or(defaults.directory_servers),
         };
+        rune::spell::set_languages(&prefs.spell_languages);
         let placement = store.get::<SavedPlacement>(PLACEMENT).map(|p| WindowPlacement {
             position: p.0,
             content_size: p.1,
@@ -160,16 +377,23 @@ impl Desktop {
         });
         Self {
             prefs,
+            revision: 0,
             store: Arc::new(Mutex::new(store)),
             placement,
             logs,
             login_item: None,
+            dictionaries: Vec::new(),
             focused: true,
             app: None,
             window: None,
             tray: None,
             badge: 0,
         }
+    }
+
+    /// The window is the one the person is using.
+    pub fn focused(&self) -> bool {
+        self.focused
     }
 
     pub fn has_tray(&self) -> bool {
@@ -181,13 +405,26 @@ impl Desktop {
         self.placement
     }
 
+    /// Puts the saved font choices behind Rune's sans and monospace slots.
+    pub fn apply_fonts(&self, tx: &mut Tx) {
+        tx.set_font_families(self.prefs.sans_families(), self.prefs.mono_families());
+    }
+
     /// Changes the preferences and saves the keys that changed, off the UI thread.
     pub fn update(&mut self, change: impl FnOnce(&mut Preferences), tx: &mut Tx) {
         let old = self.prefs.clone();
         change(&mut self.prefs);
+        self.revision = self.revision.wrapping_add(1);
         let new = &self.prefs;
         if old.theme != new.theme {
             tx.set_color_scheme(new.theme.scheme());
+        }
+        let fonts_changed = old.use_system_font != new.use_system_font
+            || old.system_font != new.system_font
+            || old.custom_monospace != new.custom_monospace
+            || old.monospace_font != new.monospace_font;
+        if fonts_changed {
+            tx.set_font_families(new.sans_families(), new.mono_families());
         }
         let mut writes: Vec<(&'static str, Saved)> = Vec::new();
         if old.theme != new.theme {
@@ -196,17 +433,57 @@ impl Desktop {
         if old.font_size != new.font_size {
             writes.push((FONT_SIZE, Saved::Size(new.font_size)));
         }
+        if old.message_layout != new.message_layout {
+            writes.push((MESSAGE_LAYOUT, Saved::Text(new.message_layout.name())));
+        }
+        if old.time_format != new.time_format {
+            writes.push((TIME_FORMAT, Saved::Text(new.time_format.name())));
+        }
+        if old.use_system_font != new.use_system_font {
+            writes.push((USE_SYSTEM_FONT, Saved::Flag(new.use_system_font)));
+        }
+        if old.system_font != new.system_font {
+            writes.push((SYSTEM_FONT, Saved::Owned(new.system_font.clone())));
+        }
+        if old.custom_monospace != new.custom_monospace {
+            writes.push((CUSTOM_MONOSPACE, Saved::Flag(new.custom_monospace)));
+        }
+        if old.monospace_font != new.monospace_font {
+            writes.push((MONOSPACE_FONT, Saved::Owned(new.monospace_font.clone())));
+        }
         for (key, old, new) in [
+            (COMPACT_MESSAGES, old.compact_messages, new.compact_messages),
+            (SHOW_AVATARS, old.show_avatars, new.show_avatars),
+            (SHOW_READ_RECEIPTS, old.show_read_receipts, new.show_read_receipts),
+            (SHOW_TYPING, old.show_typing, new.show_typing),
+            (SHOW_JOIN_LEAVE, old.show_join_leave, new.show_join_leave),
+            (SHOW_AVATAR_CHANGES, old.show_avatar_changes, new.show_avatar_changes),
+            (SHOW_NAME_CHANGES, old.show_name_changes, new.show_name_changes),
+            (ALWAYS_TIMESTAMPS, old.always_show_timestamps, new.always_show_timestamps),
+            (SEND_READ_RECEIPTS, old.send_read_receipts, new.send_read_receipts),
+            (SEND_TYPING, old.send_typing_notifications, new.send_typing_notifications),
             (NOTIFY, old.notifications, new.notifications),
             (SOUND, old.sound, new.sound),
+            (RINGTONE, old.ringtone, new.ringtone),
             (PREVIEWS, old.previews, new.previews),
+            (URL_PREVIEWS, old.url_previews, new.url_previews),
             (CLOSE_TO_TRAY, old.close_to_tray, new.close_to_tray),
             (AUTO_UPDATE, old.auto_update, new.auto_update),
             (UPDATE_ON_QUIT, old.update_on_quit, new.update_on_quit),
+            (RICH_TEXT, old.rich_text, new.rich_text),
+            (FORMAT_BAR, old.format_bar, new.format_bar),
+            (SPELLCHECK, old.spellcheck, new.spellcheck),
         ] {
             if old != new {
                 writes.push((key, Saved::Flag(new)));
             }
+        }
+        if old.spell_languages != new.spell_languages {
+            rune::spell::set_languages(&new.spell_languages);
+            writes.push((SPELL_LANGUAGES, Saved::List(new.spell_languages.clone())));
+        }
+        if old.directory_servers != new.directory_servers {
+            writes.push((DIRECTORY_SERVERS, Saved::List(new.directory_servers.clone())));
         }
         if !writes.is_empty() {
             self.save(writes);
@@ -231,10 +508,27 @@ impl Desktop {
                     Saved::Size(size) => store.set(key, &size),
                     Saved::Flag(flag) => store.set(key, &flag),
                     Saved::Deferred(deferred) => store.set(key, &deferred),
+                    Saved::List(list) => store.set(key, &list),
+                    Saved::Owned(text) => store.set(key, &text),
                 };
                 if let Err(err) = saved {
                     warn!("couldn't save the {key} preference: {err}");
                 }
+            }
+        });
+        if let Err(err) = spawned {
+            warn!("couldn't save preferences: {err}");
+        }
+    }
+
+    /// Saves the ringtone volume after a slider drag; the value itself is already in `prefs`.
+    pub fn save_ringtone_volume(&mut self) {
+        let volume = self.prefs.ringtone_volume;
+        let store = self.store.clone();
+        let spawned = rune::task::spawn("ferrune save preferences", move || {
+            let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
+            if let Err(err) = store.set(RINGTONE_VOLUME, &volume) {
+                warn!("couldn't save the {RINGTONE_VOLUME} preference: {err}");
             }
         });
         if let Err(err) = spawned {
@@ -273,6 +567,7 @@ impl Desktop {
             let mut note = Notification::new(id, &**title)
                 .body(body)
                 .info("room", &*notify.room)
+                .info("event", notify.event.as_deref().unwrap_or_default())
                 .group(&*notify.room)
                 .sound(sound);
             if let Some(bytes) = notify.avatar {
@@ -299,10 +594,12 @@ impl Desktop {
         let handle = app.clone();
         let spawned = rune::task::spawn("ferrune desktop setup", move || {
             let login_item = rune::login_item_status();
+            let dictionaries = rune::spell::available_languages();
             let tray = rune::task::block_on(rune::decode_rgba_scaled(TRAY_ICON, 64, ImageLimits::new()));
             let app = handle.clone();
             handle.update(move |s: &mut State, _| {
                 s.desktop.login_item = Some(login_item);
+                s.desktop.dictionaries = dictionaries;
                 match tray {
                     Ok((width, height, pixels)) => s.desktop.tray = install_tray(app, TrayIcon::rgba(width, height, pixels)),
                     Err(err) => warn!("couldn't decode the tray icon: {err}"),
@@ -336,6 +633,8 @@ enum Saved {
     Size(u8),
     Flag(bool),
     Deferred((String, i64)),
+    List(Vec<String>),
+    Owned(String),
 }
 
 /// Gives the process its notification identity; call before any window opens.
@@ -363,7 +662,11 @@ fn install_tray(app: AppHandle<State>, icon: TrayIcon) -> Option<Tray> {
 fn open_from_notification(app: &AppHandle<State>, click: &Click) {
     if let Some(room) = click.get("room") {
         let room = Arc::from(room);
-        app.update(move |s: &mut State, tx: &mut Tx| s.open_room(room, tx));
+        let event = click.get("event").filter(|event| !event.is_empty()).map(Arc::from);
+        app.update(move |s: &mut State, tx: &mut Tx| match event {
+            Some(event) => navigate::to_event(s, room, event, tx),
+            None => s.open_room(room, tx),
+        });
     }
     match click.activation_token() {
         Some(token) => app.activate(token),
@@ -380,6 +683,7 @@ pub fn on_window(s: &mut State, window: WindowHandle) {
 pub fn on_focus(s: &mut State, focused: bool, _: &mut Tx) {
     s.desktop.focused = focused;
     s.updates.set_focused(focused);
+    navigate::on_focus(s);
 }
 
 /// Closing the window quits, unless the person keeps Ferrune in the tray.
@@ -395,9 +699,11 @@ pub fn on_placement(s: &mut State, placement: WindowPlacement, _: &mut Tx) -> bo
     false
 }
 
-/// Saves where the window is, so the next launch reopens it there, and lets a downloaded update
-/// install.
+/// Ends the engine, which writes unsaved drafts, lets a downloaded update install, and saves where
+/// the window is, so the next launch reopens it there.
 pub fn on_quit(s: &mut State, _: &mut Tx) {
+    s.sounds.stop();
+    drop(s.engine.take());
     s.updates.quit();
     let Some(p) = s.desktop.placement else { return };
     let saved: SavedPlacement = (p.position, p.content_size, p.scale, p.maximized, p.full_screen, p.restore);

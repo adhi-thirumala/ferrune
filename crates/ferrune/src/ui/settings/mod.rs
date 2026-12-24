@@ -77,6 +77,10 @@ pub struct SettingsView {
     pub tab: Tab,
     pub display_name: TextEdit,
     pub keyword: TextEdit,
+    /// The custom interface font's name, edited in Appearance.
+    pub sans_font: TextEdit,
+    /// The custom monospace font's name, edited in Appearance.
+    pub mono_font: TextEdit,
     pub form: Option<Form>,
     /// The request waiting for the engine's answer.
     pub busy: Option<SettingsOp>,
@@ -112,12 +116,15 @@ impl Form {
 }
 
 pub fn open(s: &mut State, tab: Tab) {
+    let (system_font, monospace_font) = (s.desktop.prefs.system_font.clone(), s.desktop.prefs.monospace_font.clone());
     let Some(session) = s.session_mut() else { return };
     let name = session.account.display_name.as_deref().unwrap_or_default();
     session.settings = Some(Box::new(SettingsView {
         tab,
         display_name: TextEdit::new(name),
         keyword: TextEdit::default(),
+        sans_font: TextEdit::new(system_font.as_str()),
+        mono_font: TextEdit::new(monospace_font.as_str()),
         form: None,
         busy: None,
         error: None,
@@ -231,7 +238,7 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
         Tab::Notifications => notifications::view(s, data, view, t),
         Tab::Appearance => appearance::view(s, t),
         Tab::Preferences => preferences::view(s, t),
-        Tab::Security => security::view(session, view, t),
+        Tab::Security => security::view(s, session, view, t),
         Tab::Help => help::view(s, session, t),
     };
     let content = col()
