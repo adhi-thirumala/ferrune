@@ -36,6 +36,6 @@ mic = true
 camera = true
 
 [package.metadata.rune.bundle.usage]
-NSCameraUsageDescription = "Ferrune uses the camera for video calls."
+NSCameraUsageDescription = "Ferrune uses the camera for video calls and to scan verification codes."
 NSMicrophoneUsageDescription = "Ferrune uses the microphone for voice and video calls."
 NSScreenCaptureUsageDescription = "Ferrune shares your screen in calls when you choose to."

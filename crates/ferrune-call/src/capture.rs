@@ -1,5 +1,5 @@
 //! The one abstraction over local video sources: a [`Capture`] runs on its own thread and
-//! writes pictures into a [`FrameOut`], which feeds a WebRTC video source.
+//! writes pictures into a [`FrameOut`], which feeds a WebRTC video source or a QR code scanner.
 
 use std::{
     sync::{
@@ -25,13 +25,16 @@ pub(crate) trait Capture: Send + 'static {
     fn run(self: Box<Self>, out: FrameOut, stop: &AtomicBool) -> Result<(), CallError>;
 }
 
-/// Where a capture writes its pictures. The WebRTC source is created with the first picture,
-/// whose size it needs.
+/// One captured picture.
+pub(crate) type Picture = VideoFrame<I420Buffer>;
+
+/// Takes each picture, on the capture thread.
+pub(crate) type Output = Box<dyn FnMut(&Picture) + Send>;
+
+/// Where a capture writes its pictures.
 pub(crate) struct FrameOut {
-    frame: VideoFrame<I420Buffer>,
-    source: Option<NativeVideoSource>,
-    screencast: bool,
-    ready: Option<oneshot::Sender<NativeVideoSource>>,
+    frame: Picture,
+    output: Output,
     epoch: Instant,
 }
 
@@ -44,19 +47,20 @@ impl FrameOut {
         &mut self.frame.buffer
     }
 
-    /// Sends the picture written into [`buffer`](Self::buffer) to WebRTC.
+    /// Hands on the picture written into [`buffer`](Self::buffer).
     pub fn push(&mut self) {
         self.frame.timestamp_us = self.epoch.elapsed().as_micros() as i64;
-        let source = self.source.get_or_insert_with(|| {
-            let resolution = VideoResolution { width: self.frame.buffer.width(), height: self.frame.buffer.height() };
-            let source = NativeVideoSource::new(resolution, self.screencast);
-            if let Some(ready) = self.ready.take() {
-                ready.send(source.clone()).ok();
-            }
-            source
-        });
-        source.capture_frame(&self.frame);
+        (self.output)(&self.frame);
     }
+}
+
+/// Publishes pictures through a WebRTC video source, which needs the first picture's size.
+pub(crate) fn publish(first: &Picture, screencast: bool) -> (NativeVideoSource, Output) {
+    let resolution = VideoResolution { width: first.buffer.width(), height: first.buffer.height() };
+    let source = NativeVideoSource::new(resolution, screencast);
+    let output = source.clone();
+    // Not taking a picture means WebRTC sheds load.
+    (source, Box::new(move |picture| _ = output.capture_frame(picture)))
 }
 
 /// A running capture thread. Dropping it asks the thread to stop; [`stop`](Self::stop) also
@@ -68,18 +72,22 @@ pub(crate) struct Capturing {
 }
 
 impl Capturing {
-    /// Starts `capture` and resolves once its first picture arrived. `ended` runs on the capture
-    /// thread if the capture stops on its own after that.
-    pub async fn start(
+    /// Starts `capture` and resolves once its first picture arrived, from which `open` makes the
+    /// output for all of them. `open` and `ended` run on the capture thread, the latter if the
+    /// capture stops on its own after the first picture.
+    pub async fn start<T: Send + 'static>(
         capture: Box<dyn Capture>,
         screencast: bool,
+        open: impl FnOnce(&Picture) -> (T, Output) + Send + 'static,
         ended: impl FnOnce(CallError) + Send + 'static,
-    ) -> Result<(Self, NativeVideoSource), CallError> {
+    ) -> Result<(Self, T), CallError> {
         let error = |message: String| if screencast { CallError::Screen(message) } else { CallError::Camera(message) };
         let (ready, first) = oneshot::channel();
         let (failed, failure) = oneshot::channel();
         let (exiting, exited) = oneshot::channel::<()>();
         let stop = Arc::new(AtomicBool::new(false));
+        let mut opening = Some((open, ready));
+        let mut output: Option<Output> = None;
         let out = FrameOut {
             frame: VideoFrame {
                 rotation: VideoRotation::VideoRotation0,
@@ -87,9 +95,16 @@ impl Capturing {
                 frame_metadata: None,
                 buffer: I420Buffer::new(2, 2),
             },
-            source: None,
-            screencast,
-            ready: Some(ready),
+            output: Box::new(move |picture| {
+                if let Some((open, ready)) = opening.take() {
+                    let (opened, opened_output) = open(picture);
+                    output = Some(opened_output);
+                    ready.send(opened).ok();
+                }
+                if let Some(output) = &mut output {
+                    output(picture);
+                }
+            }),
             epoch: Instant::now(),
         };
         // WebRTC's video source runs a task of its own when the first picture creates it.
@@ -115,7 +130,7 @@ impl Capturing {
             .map_err(|err| error(err.to_string()))?;
         let capturing = Self { stop, exited };
         tokio::select! {
-            Ok(source) = first => Ok((capturing, source)),
+            Ok(opened) = first => Ok((capturing, opened)),
             Ok(err) = failure => Err(err),
             else => Err(error("the capture ended before its first picture".into())),
         }

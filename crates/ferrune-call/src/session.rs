@@ -21,7 +21,7 @@ use tracing::warn;
 use crate::{
     CallError,
     camera::Camera,
-    capture::{Capture, Capturing},
+    capture::{self, Capture, Capturing},
     devices::{self, Devices},
     screen::{Screen, ScreenSource},
     video::VideoFeed,
@@ -194,9 +194,12 @@ impl MediaSession {
                 VideoSource::Screen(source) => (TrackKind::Screen, Box::new(Screen { source })),
             };
             let screencast = kind == TrackKind::Screen;
-            let (capture, source) = Capturing::start(capture, screencast, move |_| {
-                events.send(MediaEvent::CaptureEnded(kind)).ok();
-            })
+            let (capture, source) = Capturing::start(
+                capture,
+                screencast,
+                move |first| capture::publish(first, screencast),
+                move |_| drop(events.send(MediaEvent::CaptureEnded(kind))),
+            )
             .await?;
             let name = if screencast { "screen" } else { "camera" };
             let track = LocalVideoTrack::create_video_track(name, RtcVideoSource::Native(source));

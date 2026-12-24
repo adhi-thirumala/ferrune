@@ -54,7 +54,7 @@ pub use call::{
 };
 pub use compose::{BodyText, MessageBody, escape_html, markdown_to_html};
 pub use convert::one_line;
-pub use crypto::{CryptoRequest, CryptoUpdate};
+pub use crypto::{CryptoRequest, CryptoUpdate, IdentityChange, IdentityReset};
 pub use devices::Device;
 pub use directory::{DirectoryNetwork, JoinRule, NewRoom, PublicRoom, RoomNetworkChoice, RoomTypeFilterChoice};
 pub use drafts::{Draft, DraftMode, DraftRequest, DraftUpdate, RestoredDraft, RestoredMode};
@@ -175,6 +175,7 @@ pub enum Command {
     VerifyThisDevice,
     VerifyUser(Arc<str>),
     AcceptVerification,
+    /// The emoji match.
     ConfirmEmoji,
     RejectEmoji,
     CancelVerification,
@@ -188,7 +189,7 @@ pub enum Command {
     // Settings, notifications and desktop integration
     /// A request from the settings dialog; answered with [`Event::Settings`].
     Settings(SettingsRequest),
-    /// Verify another session of this account with emoji.
+    /// Verify another session of this account.
     VerifyDevice(Arc<str>),
     /// Open the room or event a `matrix:` or matrix.to link points at; answered with
     /// [`Event::Navigate`] or [`Event::NavigateToEvent`].

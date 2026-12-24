@@ -12,6 +12,7 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
+        security::verify_this_device,
         time,
         widgets::{Kind, button, field},
     },
@@ -98,7 +99,11 @@ fn device_card(t: &Theme, device: &Device, oauth: bool, can_verify_others: bool,
         let verify_id = id.clone();
         let current = device.current;
         actions = actions.child(button(t, &format!("settings-verify-{id}"), "Verify", Kind::Secondary, false).on_press(move |s: &mut State| {
-            s.send(if current { Command::VerifyThisDevice } else { Command::VerifyDevice(verify_id.clone()) })
+            if current {
+                verify_this_device(s);
+            } else {
+                s.send(Command::VerifyDevice(verify_id.clone()));
+            }
         }));
     }
     if device.current {
