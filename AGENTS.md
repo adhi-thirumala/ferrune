@@ -6,15 +6,15 @@ Test workflow changes locally with [`act`](https://nektosact.com) before pushing
 
 ```sh
 # Schema validation only; no Docker daemon needed.
-nix shell nixpkgs#act -c act --validate -W .github/workflows/release.yml
+nix develop --command act --validate -W .github/workflows/release.yml
 
 # Dry-run a specific event/job. This also needs Docker access.
-nix shell nixpkgs#act -c act -n -W .github/workflows/release.yml \
+nix develop --command act -n -W .github/workflows/release.yml \
   -P ubuntu-24.04=catthehacker/ubuntu:act-24.04 \
   workflow_dispatch
 
 # Run one Linux job for real (requires Docker; see below).
-nix shell nixpkgs#act -c act -W .github/workflows/release.yml \
+nix develop --command act -W .github/workflows/release.yml \
   -P ubuntu-24.04=catthehacker/ubuntu:act-24.04 \
   -j version workflow_dispatch
 ```
