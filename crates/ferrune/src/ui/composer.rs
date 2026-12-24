@@ -557,15 +557,17 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
             .child(row().px(12.0).child(input))
             .child(row().px(6.0).pb(6.0).gap(2.0).center_y().child(attach).children(buttons).child(el().grow(1.0)).child(send))
     } else {
+        // In a narrow window the buttons move below the text.
         frame.child(
             row()
+                .flex_wrap()
                 .px(8.0)
                 .gap(4.0)
                 .items_end()
+                .justify_end()
                 .child(attach.mb(6.0))
-                .child(input)
-                .children(buttons.map(|b| b.mb(6.0)))
-                .child(send.mb(6.0)),
+                .child(input.w(200.0))
+                .child(row().gap(4.0).mb(6.0).children(buttons).child(send)),
         )
     };
     column.child(frame)

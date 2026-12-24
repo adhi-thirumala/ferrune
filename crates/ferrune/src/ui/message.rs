@@ -410,7 +410,8 @@ fn bubble_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Event
         .padding(10.0)
         .radius(16.0)
         .fill(if accent { t.bg_accent } else { t.bg_subtle_secondary })
-        .max_w(560.0);
+        // The column around it sets the limit, or the window where that is narrower.
+        .max_w_full();
     if let Some(reply) = &event.reply {
         bubble = bubble.child(reply_quote(s, t, view, event, reply, style, ink));
     }
@@ -437,8 +438,11 @@ fn bubble_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Event
     if let Some(bar) = trailing(s, t, view, event, style, Ink::plain(t)) {
         column = column.child(bar);
     }
-    let avatar_el = (!style.grouped && style.avatars)
-        .then(|| el().pt(2.0).child(avatar(s, t, &event.sender, &event.sender_name, event.sender_avatar.as_ref(), 32.0)));
+    // Later messages of a group keep the avatar's space, so their bubbles line up.
+    let avatar_el = style.avatars.then(|| {
+        let space = el().pt(2.0).w(32.0);
+        if style.grouped { space } else { space.child(avatar(s, t, &event.sender, &event.sender_name, event.sender_avatar.as_ref(), 32.0)) }
+    });
     let frame = row_frame(view, event, style, t).gap(8.0).items_start();
     let frame = if own { frame.justify_end() } else { frame.justify_start() };
     let frame = match (own, avatar_el) {
@@ -695,14 +699,17 @@ fn reply_quote(s: &State, t: &Theme, view: &RoomView, event: &EventRow, reply: &
         .radius(8.0)
         .fill(fill)
         .border_sides([0.0, 0.0, 0.0, 3.0], if own_bubble { ink.secondary } else { t.border_interactive_secondary })
-        .self_start()
-        .max_w(560.0);
+        .max_w(560.0)
+        .shrink()
+        .min_w(0.0);
     if style.avatars && style.layout != Layout::Irc {
         quote = quote.child(avatar(s, t, name, name, reply.sender_avatar.as_ref(), 16.0));
     }
-    quote
+    let quote = quote
         .child(text(name).font(font::BODY_SM_SEMI).color(name_color))
-        .child(text(reply.text.as_deref().unwrap_or("Loading…")).font(font::BODY_SM).color(ink.secondary).shrink().truncate())
+        .child(text(reply.text.as_deref().unwrap_or("Loading…")).font(font::BODY_SM).color(ink.secondary).shrink().truncate());
+    // The row lets the quote shrink where the window is narrower than its text.
+    row().max_w_full().child(quote)
 }
 
 fn reactions(t: &Theme, view: &RoomView, event: &EventRow) -> El {

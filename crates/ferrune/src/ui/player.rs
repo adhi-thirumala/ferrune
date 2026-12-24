@@ -542,7 +542,7 @@ pub fn audio(s: &State, t: &Theme, view: &RoomView, event: &EventRow, media: &Me
                 .center_y()
                 .help(detail)
                 .child(icon(&icons::ERROR, 16.0).color(t.icon_critical))
-                .child(text(message).font(font::BODY_SM).color(t.text_critical))
+                .child(text(message).font(font::BODY_SM).color(t.text_critical).shrink().wrap())
                 // Audio files always have one.
                 .children(media.voice.is_some().then(|| message::download_button(t, &format!("{}-save", event.id), media, 28.0))),
         );
