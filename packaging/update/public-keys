@@ -1,0 +1,20 @@
+# Ed25519 public keys that Ferrune for Windows and macOS accepts update manifests from, one
+# standard-base64 key per line. They are built into the app (crates/ferrune/src/update.rs).
+#
+# With no key here, Ferrune only says that a new version exists and links to the release: it never
+# downloads or installs anything. Linux packages contain no updater.
+#
+# To turn self-updating on, run once, outside the repository (the revision is Rune's in Cargo.toml):
+#
+#   cargo install --locked --git https://github.com/anomalyco/rune \
+#     --rev ac4883a328c5cf6fc94780f5b00ceec85fc08a91 \
+#     --no-default-features --features manifest-sign --bin rune-update-sign rune-update
+#   rune-update-sign keygen --out ~/ferrune-update.seed
+#   gh secret set UPDATE_SIGNING_KEY --repo adhi-thirumala/ferrune < ~/ferrune-update.seed
+#
+# then add the printed `public_key_base64` as the last line of this file, commit it, and move the
+# seed file to offline storage. Losing it means installed copies can't be updated; leaking it
+# means anyone who controls the release feed can update them. Never commit it.
+#
+# To rotate, add the new key beside the old one and ship a release signed with the old key, then
+# change the secret and, some releases later, drop the old line.

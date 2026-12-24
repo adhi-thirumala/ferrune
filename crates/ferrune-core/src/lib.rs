@@ -62,7 +62,10 @@ pub use devices::Device;
 pub use directory::{DirectoryNetwork, JoinRule, NewRoom, PublicRoom, RoomNetworkChoice, RoomTypeFilterChoice};
 pub use drafts::{Draft, DraftMode, DraftRequest, DraftUpdate, RestoredDraft, RestoredMode};
 pub use eyeball_im::{Vector, VectorDiff};
-pub use history::{HistoryRequest, HistoryUpdate};
+pub use history::{
+    ExportFormat, ExportOptions, ExportRange, ExportState, FileKind, FileTab, FilesState, HistoryRequest, HistoryUpdate,
+    RoomFiles, SharedFile, export_name, file_size,
+};
 pub use knocks::{JoinRequest, KnockRequest, KnockUpdate, RoomPreview};
 pub use live_location::{LiveLocationRequest, Sharing};
 pub use location::{LocationRequest, LocationUpdate};

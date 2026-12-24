@@ -48,6 +48,8 @@ pub struct State {
     pub calls: crate::ui::call::Calls,
     /// Wakes the window from other threads: for players and recorders to report changes.
     pub waker: Option<Waker>,
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub updates: crate::update::Updates,
     /// The open context menu where the system has no native ones (Linux).
     pub popup_menu: Option<rune::PopupMenuRequest>,
     pub sounds: crate::sounds::Sounds,
@@ -260,6 +262,8 @@ impl State {
             desktop,
             calls: crate::ui::call::Calls::default(),
             waker: None,
+            #[cfg(any(windows, target_os = "macos", test))]
+            updates: crate::update::Updates::off(),
             popup_menu: None,
             sounds: crate::sounds::Sounds::default(),
         }

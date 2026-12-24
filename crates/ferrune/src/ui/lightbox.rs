@@ -36,23 +36,23 @@ pub struct Lightbox {
 
 /// Shows the image, sticker or video of timeline row `row`.
 pub fn open(s: &mut State, row: &str) {
-    let Some(session) = s.session_mut() else { return };
-    let Some(view) = &session.room else { return };
+    let Some(view) = s.session().and_then(|s| s.room.as_ref()) else { return };
     let Some(event) = view.items.iter().rev().find_map(|item| event(item).filter(|e| *e.id == *row)) else { return };
     let (media, video) = match &event.content {
-        Content::Image(media) | Content::Sticker(media) => (media, None),
-        Content::Video(media) => (media, Some(Track::remote(media, Kind::Video))),
+        Content::Image(media) | Content::Sticker(media) => (media.clone(), false),
+        Content::Video(media) => (media.clone(), true),
         _ => return,
     };
-    session.lightbox = Some(Lightbox {
-        media: media.clone(),
-        video: video.clone(),
-        full_screen: false,
-        sender: event.sender.clone(),
-        sender_name: event.sender_name.clone(),
-        ts: event.ts,
-        zoom: ImageZoom::new(),
-    });
+    let (sender, name, ts) = (event.sender.clone(), event.sender_name.clone(), event.ts);
+    show(s, media, video, sender, name, ts);
+}
+
+/// Shows an image, or plays a `video`, that `sender` sent at `ts`.
+pub fn show(s: &mut State, media: Media, video: bool, sender: Arc<str>, sender_name: Arc<str>, ts: i64) {
+    let Some(session) = s.session_mut() else { return };
+    let video = video.then(|| Track::remote(&media, Kind::Video));
+    let zoom = ImageZoom::new();
+    session.lightbox = Some(Lightbox { media, video: video.clone(), full_screen: false, sender, sender_name, ts, zoom });
     if let Some(video) = video {
         player::toggle(s, &video, Place::Lightbox);
     }

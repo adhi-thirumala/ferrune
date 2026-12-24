@@ -941,7 +941,7 @@ pub(super) fn fit(w: u32, h: u32, max_w: f32, max_h: f32) -> (f32, f32) {
 }
 
 pub(super) fn file(t: &Theme, media: &Media) -> El {
-    let size = media.size.map(human_size).unwrap_or_default();
+    let size = media.size.map(ferrune_core::file_size).unwrap_or_default();
     let mut card = row()
         .gap(12.0)
         .padding(12.0)
@@ -985,20 +985,6 @@ pub(super) fn download_button(t: &Theme, key: &str, media: &Media, size: f32) ->
                 }
             });
         })
-}
-
-pub(super) fn human_size(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
-    if bytes < 1024 {
-        return format!("{bytes} B");
-    }
-    let mut value = bytes as f64 / 1024.0;
-    let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    format!("{value:.1} {}", UNITS[unit])
 }
 
 /// Formatted message text as Rune rich text blocks.

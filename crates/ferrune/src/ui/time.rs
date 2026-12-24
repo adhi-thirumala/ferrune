@@ -13,13 +13,18 @@ pub fn set_24_hour(on: bool) {
     HOUR_24.store(on, Ordering::Relaxed);
 }
 
+/// The clock the preference chose.
+pub fn is_24_hour() -> bool {
+    HOUR_24.load(Ordering::Relaxed)
+}
+
 fn zoned(ms: i64) -> Option<ZonedDateTime> {
     Timestamp::from_millisecond(ms).ok().map(|ts| ts.to_zoned_datetime(TimeZone::system()))
 }
 
 /// Hours and minutes in the active clock: "14:05" or "2:05 PM".
 fn hour_minute(at: &ZonedDateTime) -> String {
-    if HOUR_24.load(Ordering::Relaxed) {
+    if is_24_hour() {
         at.strftime("%H:%M").to_string()
     } else {
         at.strftime("%-I:%M %p").to_string()
@@ -77,6 +82,16 @@ pub fn length(seconds: f64) -> String {
         (0, m, s) => format!("{m}:{s:02}"),
         (h, m, s) => format!("{h}:{m:02}:{s:02}"),
     }
+}
+
+/// A day in full: "3 March 2025".
+pub fn day(ms: i64) -> String {
+    zoned(ms).map(|at| at.strftime("%-d %B %Y").to_string()).unwrap_or_default()
+}
+
+/// Month headings: "March 2025".
+pub fn month(ms: i64) -> String {
+    zoned(ms).map(|at| at.strftime("%B %Y").to_string()).unwrap_or_default()
 }
 
 #[cfg(test)]

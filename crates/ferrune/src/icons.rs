@@ -107,3 +107,5 @@ pub static BRAND_GITHUB: Icon = Icon::svg("brand-github", include_str!("../../..
 pub static BRAND_GITLAB: Icon = Icon::svg("brand-gitlab", include_str!("../../../assets/icons/brand-gitlab.svg"));
 pub static BRAND_GOOGLE: Icon = Icon::svg("brand-google", include_str!("../../../assets/icons/brand-google.svg"));
 pub static BRAND_X: Icon = Icon::svg("brand-x", include_str!("../../../assets/icons/brand-x.svg"));
+pub static EXPORT_ARCHIVE: Icon = Icon::svg("export-archive", include_str!("../../../assets/icons/export-archive.svg"));
+pub static AUDIO: Icon = Icon::svg("audio", include_str!("../../../assets/icons/audio.svg"));

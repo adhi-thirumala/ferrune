@@ -4,7 +4,7 @@
 use std::{collections::VecDeque, sync::Arc};
 
 use ferrune_core::{
-    AttachmentRequest, Command, MessageBody, StagedFile, Upload, UploadSource,
+    AttachmentRequest, Command, MessageBody, StagedFile, Upload, UploadSource, file_size,
     vm::{Content, EventRow, MediaRef, MediaSize, SendState},
 };
 use rune::{El, SurfaceFit, TextEdit, Tx, col, el, icon, row, text, text_input};
@@ -16,7 +16,7 @@ use crate::{
     theme::{Theme, font},
     ui::{
         composer::{self, ComposerDialog},
-        message::{fit, human_size},
+        message::fit,
         widgets::{Kind, button, icon_button},
     },
 };
@@ -167,7 +167,7 @@ pub fn dialog(s: &State, t: &Theme, uploads: &Uploads, layer: &mut Vec<El>) {
                     .grow(1.0)
                     .shrink()
                     .child(text(file.name.as_ref()).font(font::BODY_MD_SEMI).color(t.text_primary).truncate())
-                    .child(text(human_size(file.size)).font(font::BODY_SM).color(t.text_secondary)),
+                    .child(text(file_size(file.size)).font(font::BODY_SM).color(t.text_secondary)),
             )
             .child(icon_button(t, "upload-remove", &icons::DELETE, "Remove this file", 32.0).on_press(skip)),
     );
@@ -182,8 +182,8 @@ pub fn dialog(s: &State, t: &Theme, uploads: &Uploads, layer: &mut Vec<El>) {
                 .child(
                     text(format!(
                         "This file is too large to upload. The file size limit is {} but this file is {}.",
-                        human_size(limit),
-                        human_size(file.size)
+                        file_size(limit),
+                        file_size(file.size)
                     ))
                     .font(font::BODY_MD)
                     .color(t.text_critical)

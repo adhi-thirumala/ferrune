@@ -589,7 +589,7 @@ fn audio_controls(state: &PlayerState, t: &Theme, id: &str, track: &Track, media
     let status = state.status(track);
     let mut about = col().grow(1.0).shrink().child(text(media.name.as_ref()).font(font::BODY_MD_SEMI).color(t.text_primary).truncate());
     if let Some(size) = media.size {
-        about = about.child(text(message::human_size(size)).font(font::BODY_SM).color(t.text_secondary));
+        about = about.child(text(ferrune_core::file_size(size)).font(font::BODY_SM).color(t.text_secondary));
     }
     col()
         .key(format!("{id}-audio"))

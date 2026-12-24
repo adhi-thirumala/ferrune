@@ -32,6 +32,8 @@ pub mod stickers;
 pub mod switcher;
 pub mod threads;
 mod time;
+#[cfg(any(windows, target_os = "macos", test))]
+pub mod update;
 pub mod uploads;
 pub mod url_preview;
 pub mod voice;
@@ -76,6 +78,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = Theme::get(dark);
     // Overlays (menus, dialogs, viewers) stack above the window in this order.
     let mut layer = Vec::new();
+    #[cfg(any(windows, target_os = "macos", test))]
+    layer.extend(update::popup(s, t));
     let body = match &s.phase {
         Phase::Starting => splash(t),
         Phase::RestoreFailed(err) => login::restore_failed(err, t),
