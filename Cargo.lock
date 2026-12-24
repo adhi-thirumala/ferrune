@@ -1727,6 +1727,7 @@ dependencies = [
 name = "ferrune-call"
 version = "0.1.0"
 dependencies = [
+ "ferrune-l10n",
  "futures-util",
  "image",
  "livekit",
@@ -1734,7 +1735,6 @@ dependencies = [
  "qrcode",
  "rayon",
  "rqrr",
- "thiserror 2.0.21",
  "tokio",
  "tracing",
 ]

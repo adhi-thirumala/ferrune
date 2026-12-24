@@ -7,6 +7,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use ferrune_l10n::{msg, tr};
 use futures_util::StreamExt;
 use imbl::Vector;
 use matrix_sdk::{
@@ -31,8 +32,10 @@ use tracing::warn;
 
 use crate::{
     Event,
+    convert::{room_name, space_room_name},
     directory::JoinRule,
     engine::{Ctx, Internal, Task},
+    problem::{Problem, problem},
     vm::MediaRef,
 };
 
@@ -232,12 +235,7 @@ impl Spaces {
                         .filter_map(|id| client.get_room(id))
                         .map(|parent| SpaceParent {
                             id: Arc::from(parent.room_id().as_str()),
-                            name: Arc::from(
-                                parent
-                                    .cached_display_name()
-                                    .map(|name| name.to_string())
-                                    .unwrap_or_else(|| parent.room_id().to_string()),
-                            ),
+                            name: room_name(&parent),
                             avatar: parent.avatar_url().map(|uri| MediaRef::plain(&uri)),
                         })
                         .collect();
@@ -273,7 +271,7 @@ impl Spaces {
                 let Some(child_id) = parse_room(&ctx, &child) else { return };
                 ctx.tasks().spawn(async move {
                     if let Err(err) = service.remove_child_from_space(child_id, space_id).await {
-                        ctx.error("Couldn't remove the room from the space", err);
+                        ctx.error(msg!("Couldn't remove the room from the space"), err);
                     }
                 });
             }
@@ -281,34 +279,32 @@ impl Spaces {
                 let Some(space_id) = parse_room(&ctx, &space) else { return };
                 let Some(child_id) = parse_room(&ctx, &child) else { return };
                 let Some(space_room) = client.get_room(&space_id) else {
-                    ctx.error("Unknown space", "you aren't in this space");
+                    ctx.error(msg!("Unknown space"), problem!(tr!("you aren't in this space")));
                     return;
                 };
                 ctx.tasks().spawn(async move {
                     let result = async {
                         let raw = space_room
                             .get_state_event_static_for_key::<SpaceChildEventContent, _>(&child_id)
-                            .await
-                            .map_err(|err| err.to_string())?
-                            .ok_or_else(|| "the room isn't in this space".to_owned())?;
-                        let mut content = child_content(raw).ok_or_else(|| "the room's entry couldn't be read".to_owned())?;
+                            .await?
+                            .ok_or_else(|| problem!(tr!("the room isn't in this space")))?;
+                        let mut content = child_content(raw).ok_or_else(|| problem!(tr!("the room's entry couldn't be read")))?;
                         content.suggested = suggested;
                         space_room
                             .send_state_event_for_key(&child_id, content)
                             .await
-                            .map(|_| ())
-                            .map_err(|err| err.to_string())
+                            .map_err(Problem::from)
                     }
                     .await;
                     if let Err(err) = result {
-                        ctx.error("Couldn't update the suggested rooms", err);
+                        ctx.error(msg!("Couldn't update the suggested rooms"), err);
                     }
                 });
             }
             SpaceRequest::Reorder { space, children } => {
                 let Some(space_id) = parse_room(&ctx, &space) else { return };
                 let Some(space_room) = client.get_room(&space_id) else {
-                    ctx.error("Unknown space", "you aren't in this space");
+                    ctx.error(msg!("Unknown space"), problem!(tr!("you aren't in this space")));
                     return;
                 };
                 ctx.tasks().spawn(async move {
@@ -318,21 +314,19 @@ impl Spaces {
                         let result = async {
                             let raw = space_room
                                 .get_state_event_static_for_key::<SpaceChildEventContent, _>(&child_id)
-                                .await
-                                .map_err(|err| err.to_string())?
-                                .ok_or_else(|| "the room isn't in this space".to_owned())?;
+                                .await?
+                                .ok_or_else(|| problem!(tr!("the room isn't in this space")))?;
                             let mut content =
-                                child_content(raw).ok_or_else(|| "the room's entry couldn't be read".to_owned())?;
+                                child_content(raw).ok_or_else(|| problem!(tr!("the room's entry couldn't be read")))?;
                             content.order = SpaceChildOrder::parse(&order).ok();
                             space_room
                                 .send_state_event_for_key(&child_id, content)
                                 .await
-                                .map(|_| ())
-                                .map_err(|err| err.to_string())
+                                .map_err(Problem::from)
                         }
                         .await;
                         if let Err(err) = result {
-                            ctx.error("Couldn't reorder the space's rooms", err);
+                            ctx.error(msg!("Couldn't reorder the space's rooms"), err);
                             break;
                         }
                     }
@@ -348,7 +342,7 @@ impl Spaces {
                                 .iter()
                                 .map(|room| SpaceLeaveRoom {
                                     id: Arc::from(room.space_room.room_id.as_str()),
-                                    name: Arc::from(room.space_room.display_name.as_str()),
+                                    name: space_room_name(&room.space_room),
                                     avatar: room.space_room.avatar_url.as_deref().map(MediaRef::plain),
                                     is_space: room.space_room.room_type == Some(RoomType::Space),
                                     is_last_owner: room.is_last_owner,
@@ -360,7 +354,7 @@ impl Spaces {
                             }))));
                         }
                         Err(err) => {
-                            ctx.error("Couldn't prepare to leave the space", err);
+                            ctx.error(msg!("Couldn't prepare to leave the space"), err);
                             ctx.emit(Event::Space(SpaceUpdate::LeavePrepared(None)));
                         }
                     }
@@ -388,7 +382,7 @@ impl Spaces {
                     for id in ids {
                         let Some(room) = client.get_room(&id) else { continue };
                         if let Err(err) = room.leave().await {
-                            ctx.error("Couldn't leave the room", err);
+                            ctx.error(msg!("Couldn't leave the room"), err);
                         }
                     }
                 });
@@ -449,7 +443,7 @@ impl Spaces {
         let (ctx, list) = (self.ctx.clone(), list.clone());
         ctx.tasks().spawn(async move {
             if let Err(err) = list.paginate().await {
-                ctx.error("Couldn't load the space's rooms", err);
+                ctx.error(msg!("Couldn't load the space's rooms"), err);
             }
         });
     }
@@ -458,7 +452,7 @@ impl Spaces {
 
 fn parse_room(ctx: &Ctx, room: &str) -> Option<OwnedRoomId> {
     RoomId::parse(room)
-        .inspect_err(|err| ctx.error("Unknown room", err))
+        .inspect_err(|err| ctx.error(msg!("Unknown room"), err))
         .ok()
 }
 
@@ -494,7 +488,7 @@ async fn add_child(
     space_id: &OwnedRoomId,
     child_id: &OwnedRoomId,
 ) -> Result<(), String> {
-    let Some(child) = client.get_room(child_id) else { return Err("you aren't in this room".into()) };
+    let Some(child) = client.get_room(child_id) else { return Err(tr!("you aren't in this room").into()) };
     if !child.are_members_synced() {
         let _ = child.sync_members().await;
     }
@@ -507,9 +501,9 @@ async fn add_child(
 }
 
 async fn add_child_without_state(client: &Client, space_id: &OwnedRoomId, child_id: &OwnedRoomId) -> Result<(), String> {
-    let space_room = client.get_room(space_id).ok_or_else(|| "you aren't in this space".to_owned())?;
-    let child_room = client.get_room(child_id).ok_or_else(|| "you aren't in this room".to_owned())?;
-    let own = client.user_id().ok_or_else(|| "you aren't signed in".to_owned())?;
+    let space_room = client.get_room(space_id).ok_or_else(|| tr!("you aren't in this space").to_owned())?;
+    let child_room = client.get_room(child_id).ok_or_else(|| tr!("you aren't in this room").to_owned())?;
+    let own = client.user_id().ok_or_else(|| tr!("you aren't signed in").to_owned())?;
     let own_server = own.server_name().to_owned();
     let via = route_or_own(&child_room, &own_server).await;
     space_room
@@ -545,14 +539,14 @@ async fn route_or_own(room: &Room, own_server: &OwnedServerName) -> Vec<OwnedSer
 async fn refresh(ctx: &Ctx, list: Arc<SpaceRoomList>) {
     list.reset().await;
     if let Err(err) = list.paginate().await {
-        ctx.error("Couldn't load the space's rooms", err);
+        ctx.error(msg!("Couldn't load the space's rooms"), err);
     }
 }
 
 /// Joined rooms and spaces that aren't already children of `space` (nor its ancestors).
 async fn candidates(ctx: &Ctx, client: &Client, service: &SpaceService, space: &RoomId) -> Vec<SpaceCandidate> {
     let Some(space_room) = client.get_room(space) else {
-        ctx.error("Unknown space", "you aren't in this space");
+        ctx.error(msg!("Unknown space"), problem!(tr!("you aren't in this space")));
         return Vec::new();
     };
     let mut children: HashSet<OwnedRoomId> = space_room
@@ -574,11 +568,7 @@ async fn candidates(ctx: &Ctx, client: &Client, service: &SpaceService, space: &
         .filter(|room| !children.contains(room.room_id()))
         .map(|room| SpaceCandidate {
             id: Arc::from(room.room_id().as_str()),
-            name: Arc::from(
-                room.cached_display_name()
-                    .map(|name| name.to_string())
-                    .unwrap_or_else(|| room.room_id().to_string()),
-            ),
+            name: room_name(&room),
             topic: room.topic().map(Arc::from),
             avatar: room.avatar_url().map(|uri| MediaRef::plain(&uri)),
             members: room.joined_members_count(),
@@ -617,6 +607,7 @@ async fn watch(ctx: Arc<Ctx>, client: Client, service: Arc<SpaceService>, shared
     let mut updates = client.subscribe_to_all_room_updates();
     let mut last: Option<Arc<[SpaceSummary]>> = None;
     let mut perms: HashMap<OwnedRoomId, SpacePerms> = HashMap::new();
+    let mut language = ctx.language();
     loop {
         let filters = {
             let mut shared = shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -655,6 +646,7 @@ async fn watch(ctx: Arc<Ctx>, client: Client, service: Arc<SpaceService>, shared
                 Err(RecvError::Closed) => break,
                 Err(RecvError::Lagged(_)) => perms.clear(),
             },
+            Ok(()) = language.changed() => {}
         }
     }
 }
@@ -677,7 +669,7 @@ fn summaries(
         let perms = perms.get(&room.room_id).copied().unwrap_or_default();
         summaries.push(SpaceSummary {
             id: Arc::from(room.room_id.as_str()),
-            name: Arc::from(room.display_name.as_str()),
+            name: space_room_name(room),
             avatar: room.avatar_url.as_deref().map(MediaRef::plain),
             level: filter.level,
             rooms: count,
@@ -695,9 +687,10 @@ async fn watch_home(ctx: Arc<Ctx>, client: Client, space_id: OwnedRoomId, list: 
     let mut space = list.subscribe_to_space_updates();
     let mut pagination = list.subscribe_to_pagination_state_updates();
     if let Err(err) = list.paginate().await {
-        ctx.error("Couldn't load the space's rooms", err);
+        ctx.error(msg!("Couldn't load the space's rooms"), err);
     }
     let mut updates = client.subscribe_to_all_room_updates();
+    let mut language = ctx.language();
     loop {
         let perms = space_perms(&client, &space_id).await;
         if let Some(home) = home(space.get(), &rooms, pagination.get(), perms) {
@@ -719,6 +712,7 @@ async fn watch_home(ctx: Arc<Ctx>, client: Client, space_id: OwnedRoomId, list: 
                 Err(RecvError::Closed) => break,
                 Err(RecvError::Lagged(_)) => refresh(&ctx, list.clone()).await,
             },
+            Ok(()) = language.changed() => {}
         }
     }
 }
@@ -728,7 +722,7 @@ fn home(space: Option<SpaceRoom>, rooms: &Vector<SpaceRoom>, state: SpaceRoomLis
     let text = |s: &Option<String>| s.as_deref().map(Arc::from);
     Some(SpaceHome {
         id: Arc::from(space.room_id.as_str()),
-        name: Arc::from(space.display_name.as_str()),
+        name: space_room_name(&space),
         topic: text(&space.topic),
         avatar: space.avatar_url.as_deref().map(MediaRef::plain),
         members: space.num_joined_members,
@@ -736,7 +730,7 @@ fn home(space: Option<SpaceRoom>, rooms: &Vector<SpaceRoom>, state: SpaceRoomLis
             .iter()
             .map(|room| SpaceChild {
                 id: Arc::from(room.room_id.as_str()),
-                name: Arc::from(room.display_name.as_str()),
+                name: space_room_name(room),
                 topic: text(&room.topic),
                 avatar: room.avatar_url.as_deref().map(MediaRef::plain),
                 members: room.num_joined_members,

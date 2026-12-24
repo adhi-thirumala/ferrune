@@ -6,6 +6,7 @@ use std::sync::{
 };
 
 use eyeball_im::VectorDiff;
+use ferrune_l10n::{msg, tr};
 use futures_util::StreamExt;
 use matrix_sdk::{
     Room,
@@ -64,7 +65,7 @@ impl OpenThread {
         let thread_id = match EventId::parse(&*root) {
             Ok(id) => id,
             Err(err) => {
-                ctx.error("Couldn't open the thread", err);
+                ctx.error(msg!("Couldn't open the thread"), err);
                 return None;
             }
         };
@@ -79,7 +80,7 @@ impl OpenThread {
         let timeline = match timeline {
             Ok(timeline) => Arc::new(timeline),
             Err(err) => {
-                ctx.error("Couldn't open the thread", err);
+                ctx.error(msg!("Couldn't open the thread"), err);
                 return None;
             }
         };
@@ -129,7 +130,7 @@ impl OpenThread {
                 Ok(true) => Pagination::ReachedStart,
                 Ok(false) => Pagination::Idle,
                 Err(err) => {
-                    ctx.error("Couldn't load the thread", err);
+                    ctx.error(msg!("Couldn't load the thread"), err);
                     Pagination::Idle
                 }
             };
@@ -160,7 +161,7 @@ impl ThreadList {
         let (ctx, service) = (self.ctx.clone(), self.service.clone());
         ctx.tasks().spawn(async move {
             if let Err(err) = service.paginate().await {
-                ctx.error("Couldn't load the threads", err);
+                ctx.error(msg!("Couldn't load the threads"), err);
             }
         });
     }
@@ -211,6 +212,6 @@ fn summary(item: &ThreadListItem) -> Arc<ThreadSummary> {
 fn event_text(event: &ThreadListItemEvent) -> Arc<str> {
     match &event.content {
         Some(content) => one_line(&convert_content(content, &event.sender, &event.sender_profile).summary()),
-        None => Arc::from("Unsupported message"),
+        None => Arc::from(tr!("Unsupported message")),
     }
 }

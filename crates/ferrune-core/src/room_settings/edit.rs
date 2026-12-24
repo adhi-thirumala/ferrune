@@ -2,6 +2,7 @@
 
 use std::{path::PathBuf, sync::Arc};
 
+use ferrune_l10n::{Msg, msg};
 use matrix_sdk::{
     Room,
     ruma::{
@@ -24,6 +25,7 @@ use super::{
     config::{Access, HistoryAccess, Permission, object},
     server_state,
 };
+use crate::problem::{Problem, problem};
 
 /// A change in the settings dialog or the user info panel.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,48 +57,48 @@ pub enum RoomEdit {
 
 impl RoomEdit {
     /// What to tell the user when the edit fails.
-    pub(super) fn failed(&self) -> &'static str {
+    pub(super) fn failed(&self) -> Msg {
         match self {
-            Self::Name(_) => "Couldn't change the name",
-            Self::Topic(_) => "Couldn't change the topic",
-            Self::Avatar(_) | Self::RemoveAvatar => "Couldn't change the picture",
-            Self::AddAddress(_) => "Couldn't add the address",
-            Self::RemoveAddress(_) => "Couldn't remove the address",
-            Self::MainAddress(_) => "Couldn't change the main address",
-            Self::PublishAddress(_) => "Couldn't publish the address",
-            Self::UnpublishAddress(_) => "Couldn't unpublish the address",
-            Self::Listed(_) => "Couldn't change the room directory",
-            Self::Encrypt => "Couldn't turn on encryption",
-            Self::Access(_) => "Couldn't change who can join",
-            Self::History(_) => "Couldn't change who can read the history",
-            Self::Guests(_) => "Couldn't change guest access",
-            Self::Level { .. } => "Couldn't change the permission",
-            Self::Role { .. } => "Couldn't change the role",
-            Self::Unban(_) => "Couldn't unban the user",
+            Self::Name(_) => msg!("Couldn't change the name"),
+            Self::Topic(_) => msg!("Couldn't change the topic"),
+            Self::Avatar(_) | Self::RemoveAvatar => msg!("Couldn't change the picture"),
+            Self::AddAddress(_) => msg!("Couldn't add the address"),
+            Self::RemoveAddress(_) => msg!("Couldn't remove the address"),
+            Self::MainAddress(_) => msg!("Couldn't change the main address"),
+            Self::PublishAddress(_) => msg!("Couldn't publish the address"),
+            Self::UnpublishAddress(_) => msg!("Couldn't unpublish the address"),
+            Self::Listed(_) => msg!("Couldn't change the room directory"),
+            Self::Encrypt => msg!("Couldn't turn on encryption"),
+            Self::Access(_) => msg!("Couldn't change who can join"),
+            Self::History(_) => msg!("Couldn't change who can read the history"),
+            Self::Guests(_) => msg!("Couldn't change guest access"),
+            Self::Level { .. } => msg!("Couldn't change the permission"),
+            Self::Role { .. } => msg!("Couldn't change the role"),
+            Self::Unban(_) => msg!("Couldn't unban the user"),
         }
     }
 }
 
-pub(super) async fn apply(room: &Room, edit: RoomEdit) -> Result<(), String> {
+pub(super) async fn apply(room: &Room, edit: RoomEdit) -> Result<(), Problem> {
     let client = room.client();
     let done = match edit {
         RoomEdit::Name(name) => room.set_name(name.trim().to_owned()).await.map(drop),
         RoomEdit::Topic(topic) => room.set_room_topic(topic.trim()).await.map(drop),
         RoomEdit::Avatar(path) => {
-            let data = tokio::fs::read(&path).await.map_err(|err| err.to_string())?;
+            let data = tokio::fs::read(&path).await?;
             let mime = mime_guess::from_path(&path).first_or_octet_stream();
             room.upload_avatar(&mime, data, None).await.map(drop)
         }
         RoomEdit::RemoveAvatar => room.remove_avatar().await.map(drop),
         RoomEdit::AddAddress(address) => {
             let alias = local_alias(&address, room.own_user_id())?;
-            if !client.is_room_alias_available(&alias).await.map_err(|err| err.to_string())? {
-                return Err(format!("{alias} is already in use"));
+            if !client.is_room_alias_available(&alias).await? {
+                return Err(problem!(tr!("{alias} is already in use", alias)));
             }
             client.create_room_alias(&alias, room.room_id()).await.map_err(Into::into)
         }
         RoomEdit::RemoveAddress(address) => {
-            let alias = RoomAliasId::parse(&*address).map_err(|err| err.to_string())?;
+            let alias = RoomAliasId::parse(&*address)?;
             unpublish(room, &address).await?;
             client.remove_room_alias(&alias).await.map_err(Into::into)
         }
@@ -109,9 +111,9 @@ pub(super) async fn apply(room: &Room, edit: RoomEdit) -> Result<(), String> {
         }
         RoomEdit::PublishAddress(address) => {
             let alias = local_alias(&address, room.own_user_id())?;
-            let target = client.resolve_room_alias(&alias).await.map_err(|err| err.to_string())?.room_id;
+            let target = client.resolve_room_alias(&alias).await?.room_id;
             if target != room.room_id() {
-                return Err(format!("{alias} leads to another room"));
+                return Err(problem!(tr!("{alias} leads to another room", alias)));
             }
             return patch(room, StateEventType::RoomCanonicalAlias, |content| {
                 let alts = content.entry("alt_aliases").or_insert_with(|| Value::Array(Vec::new()));
@@ -141,7 +143,7 @@ pub(super) async fn apply(room: &Room, edit: RoomEdit) -> Result<(), String> {
                 HistoryAccess::Shared => HistoryVisibility::Shared,
                 HistoryAccess::Invited => HistoryVisibility::Invited,
                 HistoryAccess::Joined => HistoryVisibility::Joined,
-                HistoryAccess::Other => return Err("the rule isn't known".into()),
+                HistoryAccess::Other => return Err(problem!(tr!("the rule isn't known"))),
             };
             room.privacy_settings().update_room_history_visibility(visibility).await
         }
@@ -154,28 +156,29 @@ pub(super) async fn apply(room: &Room, edit: RoomEdit) -> Result<(), String> {
         }
         RoomEdit::Role { user, level } => return patch_levels(room, |content| set_role(content, &user, level)).await,
         RoomEdit::Unban(user) => {
-            let user = UserId::parse(&*user).map_err(|err| err.to_string())?;
+            let user = UserId::parse(&*user)?;
             room.unban_user(&user, None).await
         }
     };
-    done.map_err(|err| err.to_string())
+    done.map_err(Problem::from)
 }
 
 /// Changes one state event starting from the server's copy, keeping everything `change`
 /// doesn't touch, known to this client or not.
-async fn patch(room: &Room, kind: StateEventType, change: impl FnOnce(&mut Map<String, Value>)) -> Result<(), String> {
+async fn patch(room: &Room, kind: StateEventType, change: impl FnOnce(&mut Map<String, Value>)) -> Result<(), Problem> {
     let mut content = server_state(room, kind.clone()).await?.unwrap_or_default();
     change(&mut content);
-    room.send_state_event_raw(&kind.to_string(), "", Value::Object(content)).await.map(drop).map_err(|err| err.to_string())
+    room.send_state_event_raw(&kind.to_string(), "", Value::Object(content)).await?;
+    Ok(())
 }
 
-async fn patch_levels(room: &Room, change: impl FnOnce(&mut Map<String, Value>)) -> Result<(), String> {
+async fn patch_levels(room: &Room, change: impl FnOnce(&mut Map<String, Value>)) -> Result<(), Problem> {
     let kind = StateEventType::RoomPowerLevels;
     let mut content = match server_state(room, kind.clone()).await? {
         Some(content) => content,
         // Without the event the room's creator is its admin; writing one has to say so.
         None => {
-            let content = RoomPowerLevelsEventContent::try_from(room.power_levels_or_default().await).map_err(|err| err.to_string())?;
+            let content = RoomPowerLevelsEventContent::try_from(room.power_levels_or_default().await)?;
             match serde_json::to_value(content) {
                 Ok(Value::Object(content)) => content,
                 _ => Map::new(),
@@ -183,7 +186,8 @@ async fn patch_levels(room: &Room, change: impl FnOnce(&mut Map<String, Value>))
         }
     };
     change(&mut content);
-    room.send_state_event_raw(&kind.to_string(), "", Value::Object(content)).await.map(drop).map_err(|err| err.to_string())
+    room.send_state_event_raw(&kind.to_string(), "", Value::Object(content)).await?;
+    Ok(())
 }
 
 fn set_role(content: &mut Map<String, Value>, user: &str, level: Option<i64>) {
@@ -196,7 +200,7 @@ fn set_role(content: &mut Map<String, Value>, user: &str, level: Option<i64>) {
 }
 
 /// Stops publishing `address` if the room does.
-async fn unpublish(room: &Room, address: &str) -> Result<(), String> {
+async fn unpublish(room: &Room, address: &str) -> Result<(), Problem> {
     let kind = StateEventType::RoomCanonicalAlias;
     let Some(mut content) = server_state(room, kind.clone()).await? else { return Ok(()) };
     let before = content.clone();
@@ -207,7 +211,8 @@ async fn unpublish(room: &Room, address: &str) -> Result<(), String> {
     if content == before {
         return Ok(());
     }
-    room.send_state_event_raw(&kind.to_string(), "", Value::Object(content)).await.map(drop).map_err(|err| err.to_string())
+    room.send_state_event_raw(&kind.to_string(), "", Value::Object(content)).await?;
+    Ok(())
 }
 
 fn remove_alt(content: &mut Map<String, Value>, address: &str) {
@@ -217,30 +222,31 @@ fn remove_alt(content: &mut Map<String, Value>, address: &str) {
 }
 
 /// The alias meant by `name`, `#name` or `#name:server`; without a server it's the user's own.
-fn local_alias(address: &str, own: &UserId) -> Result<OwnedRoomAliasId, String> {
+fn local_alias(address: &str, own: &UserId) -> Result<OwnedRoomAliasId, Problem> {
     let address = address.trim().trim_start_matches('#');
     let full = if address.contains(':') { format!("#{address}") } else { format!("#{address}:{}", own.server_name()) };
-    let alias = RoomAliasId::parse(&full).map_err(|_| format!("{full} isn't an address like #name:{}", own.server_name()))?;
+    let alias = RoomAliasId::parse(&full).map_err(|_| {
+        problem!(tr!("{address} isn't an address like #name:{server}", address = full, server = own.server_name()))
+    })?;
     if alias.alias().is_empty() || alias.alias().contains(char::is_whitespace) {
-        return Err("an address can't be empty or contain spaces".into());
+        return Err(problem!(tr!("an address can't be empty or contain spaces")));
     }
     Ok(alias)
 }
 
 /// The join rule for `access`, keeping conditions in the `current` one that aren't about spaces.
-pub(super) fn join_rule(access: &Access, current: Option<&JoinRule>) -> Result<JoinRule, String> {
+pub(super) fn join_rule(access: &Access, current: Option<&JoinRule>) -> Result<JoinRule, Problem> {
     let (spaces, knock) = match access {
         Access::Invite => return Ok(JoinRule::Invite),
         Access::Knock => return Ok(JoinRule::Knock),
         Access::Public => return Ok(JoinRule::Public),
-        Access::Other => return Err("the rule isn't known".into()),
+        Access::Other => return Err(problem!(tr!("the rule isn't known"))),
         Access::Spaces { spaces, knock } => (spaces, *knock),
     };
     let mut allow = spaces
         .iter()
         .map(|space| RoomId::parse(&**space).map(AllowRule::room_membership))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|err| err.to_string())?;
+        .collect::<Result<Vec<_>, _>>()?;
     if let Some(JoinRule::Restricted(rule) | JoinRule::KnockRestricted(rule)) = current {
         allow.extend(rule.allow.iter().filter(|rule| !matches!(rule, AllowRule::RoomMembership(_))).cloned());
     }

@@ -8,6 +8,7 @@ use std::{
     time::Duration,
 };
 
+use ferrune_l10n::{msg, tr};
 use eyeball::SharedObservable;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbImage, metadata::Orientation};
 use matrix_sdk::{
@@ -22,6 +23,7 @@ use tracing::debug;
 use crate::{
     Event, UploadSource,
     engine::{Ctx, Task},
+    problem::Problem,
     vm::{MediaRef, MediaSize},
 };
 
@@ -64,12 +66,12 @@ pub(crate) fn save(ctx: Arc<Ctx>, client: Client, media: MediaRef, path: PathBuf
     ctx.tasks().spawn(async move {
         let request = MediaRequestParameters { source: (*media.source).clone(), format: MediaFormat::File };
         let result = match client.media().get_media_content(&request, true).await {
-            Ok(bytes) => tokio::fs::write(&path, bytes).await.map_err(|err| err.to_string()),
-            Err(err) => Err(err.to_string()),
+            Ok(bytes) => tokio::fs::write(&path, bytes).await.map_err(Problem::from),
+            Err(err) => Err(err.into()),
         };
         match result {
-            Ok(()) => ctx.emit(Event::Notice(format!("Saved to {}", path.display()))),
-            Err(err) => ctx.error("Couldn't save the file", err),
+            Ok(()) => ctx.emit(Event::Notice(tr!("Saved to {path}", path = path.display()))),
+            Err(err) => ctx.error(msg!("Couldn't save the file"), err),
         }
     });
 }
@@ -121,7 +123,7 @@ async fn download(client: &Client, media: &MediaRef, format: MediaFormat) -> Res
     };
     tokio::select! {
         bytes = fetch.into_future() => bytes.map(Arc::from).map_err(|err| err.to_string()),
-        () = oversized => Err(format!("the file is larger than {} MB", MAX_IN_MEMORY >> 20)),
+        () = oversized => Err(tr!("the file is larger than {size} MB", size = MAX_IN_MEMORY >> 20)),
     }
 }
 

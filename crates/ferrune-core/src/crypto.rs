@@ -11,6 +11,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use ferrune_l10n::{msg, tr};
 use futures_util::{
     FutureExt, StreamExt,
     future::{BoxFuture, Shared},
@@ -159,14 +160,14 @@ async fn recovery(ctx: &Ctx, client: &Client, command: Command) {
         Command::Recover(key) => {
             let result = recovery.recover(key.trim()).await;
             if result.is_ok() {
-                ctx.emit(Event::Notice("This device is now verified.".into()));
+                ctx.emit(Event::Notice(tr!("This device is now verified.").into()));
             }
-            (result.map(|()| None), "Couldn't use the recovery key")
+            (result.map(|()| None), msg!("Couldn't use the recovery key"))
         }
         Command::EnableRecovery => {
-            (recovery.enable().wait_for_backups_to_upload().await.map(Some), "Couldn't set up recovery")
+            (recovery.enable().wait_for_backups_to_upload().await.map(Some), msg!("Couldn't set up recovery"))
         }
-        Command::ResetRecoveryKey => (recovery.reset_key().await.map(Some), "Couldn't change the recovery key"),
+        Command::ResetRecoveryKey => (recovery.reset_key().await.map(Some), msg!("Couldn't change the recovery key")),
         command => return warn!("not an encryption command: {command:?}"),
     };
     match result {

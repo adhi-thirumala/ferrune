@@ -2,6 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
+use ferrune_l10n::tr;
 use matrix_sdk::{
     Room,
     deserialized_responses::TimelineEventKind,
@@ -77,7 +78,7 @@ pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: ActionRequ
         ActionRequest::Permalink { event_id } => {
             ctx.tasks().spawn(async move {
                 let result = async {
-                    let id = EventId::parse(&*event_id).map_err(|err| format!("{event_id} isn't an event ID: {err}"))?;
+                    let id = EventId::parse(&*event_id).map_err(|err| tr!("{event} isn't an event ID: {reason}", event = event_id, reason = err))?;
                     let link = room.matrix_to_event_permalink(id).await.map_err(|err| err.to_string())?;
                     Ok::<Arc<str>, String>(Arc::from(link.to_string()))
                 }
@@ -90,7 +91,7 @@ pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: ActionRequ
                 let room_id: Arc<str> = Arc::from(room.room_id().as_str());
                 let result = match EventId::parse(&*event_id) {
                     Ok(id) => source(&room, &timeline, &id).await,
-                    Err(err) => Err(format!("{event_id} isn't an event ID: {err}")),
+                    Err(err) => Err(tr!("{event} isn't an event ID: {reason}", event = event_id, reason = err)),
                 };
                 ctx.emit(Event::MessageAction(ActionUpdate::Source { event_id, room_id, result }));
             });
@@ -98,11 +99,11 @@ pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: ActionRequ
         ActionRequest::Forward { event_id, target } => {
             ctx.tasks().spawn(async move {
                 let result = async {
-                    let id = EventId::parse(&*event_id).map_err(|err| format!("{event_id} isn't an event ID: {err}"))?;
+                    let id = EventId::parse(&*event_id).map_err(|err| tr!("{event} isn't an event ID: {reason}", event = event_id, reason = err))?;
                     let target_id =
-                        RoomId::parse(&*target).map_err(|err| format!("{target} isn't a room ID: {err}"))?;
+                        RoomId::parse(&*target).map_err(|err| tr!("{room} isn't a room ID: {reason}", room = target, reason = err))?;
                     let target_room =
-                        room.client().get_room(&target_id).ok_or_else(|| "You're not in that room".to_owned())?;
+                        room.client().get_room(&target_id).ok_or_else(|| tr!("You're not in that room").to_owned())?;
                     let content = forwardable(&room, &timeline, &id).await?;
                     send_forward(&target_room, content).await
                 }
@@ -113,7 +114,7 @@ pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: ActionRequ
         ActionRequest::Report { event_id, reason } => {
             ctx.tasks().spawn(async move {
                 let result = async {
-                    let id = EventId::parse(&*event_id).map_err(|err| format!("{event_id} isn't an event ID: {err}"))?;
+                    let id = EventId::parse(&*event_id).map_err(|err| tr!("{event} isn't an event ID: {reason}", event = event_id, reason = err))?;
                     let reason = reason.trim();
                     let reason = (!reason.is_empty()).then(|| reason.to_owned());
                     room.report_content(id, reason).await.map(drop).map_err(|err| err.to_string())
@@ -143,7 +144,7 @@ async fn source(room: &Room, timeline: &Timeline, id: &EventId) -> Result<EventS
         Some(raw) => pretty(raw.json().get()),
         None => match item.as_ref().and_then(|item| item.original_json()) {
             Some(raw) => pretty(raw.json().get()),
-            None => return Err("Couldn't load the event".to_owned()),
+            None => return Err(tr!("Couldn't load the event").to_owned()),
         },
     };
     let encrypted = item.as_ref().is_some_and(|item| item.encryption_info().is_some())
@@ -182,10 +183,10 @@ async fn forwardable(room: &Room, timeline: &Timeline, id: &EventId) -> Result<A
             let event = room.event(id, None).await.map_err(|err| err.to_string())?;
             TimelineItemContent::from_event(room, event)
                 .await
-                .ok_or_else(|| "This message can't be forwarded".to_owned())?
+                .ok_or_else(|| tr!("This message can't be forwarded").to_owned())?
         }
     };
-    forward_content(&content).ok_or_else(|| "This message can't be forwarded".to_owned())
+    forward_content(&content).ok_or_else(|| tr!("This message can't be forwarded").to_owned())
 }
 
 fn forward_content(content: &TimelineItemContent) -> Option<AnyMessageLikeEventContent> {
@@ -245,10 +246,10 @@ async fn send_forward(room: &Room, content: AnyMessageLikeEventContent) -> Resul
                 Ok(_) => {}
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                    return Err("the send queue stopped".to_owned());
+                    return Err(tr!("the send queue stopped").to_owned());
                 }
             }
         }
     };
-    tokio::time::timeout(FORWARD_TIMEOUT, wait).await.map_err(|_| "Sending timed out".to_owned())?
+    tokio::time::timeout(FORWARD_TIMEOUT, wait).await.map_err(|_| tr!("Sending timed out").to_owned())?
 }

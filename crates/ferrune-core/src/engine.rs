@@ -11,6 +11,7 @@ use std::{
     time::Duration,
 };
 
+use ferrune_l10n::{Msg, msg, tr};
 use matrix_sdk::{
     Client,
     ruma::{
@@ -34,6 +35,7 @@ use crate::{
     knocks::Knocks,
     live_location::{self, LiveLocations},
     maps::Maps,
+    problem::{Problem, problem},
     room_settings::RoomSettings,
     search::Search,
     url_previews::UrlPreviews,
@@ -102,9 +104,15 @@ impl Ctx {
         (self.sink)(event);
     }
 
-    pub fn error(&self, context: &str, err: impl std::fmt::Display) {
-        warn!("{context}: {err}");
-        self.emit(Event::Error(format!("{context}: {err}")));
+    /// Tells the person what failed and why, and the log in English.
+    pub fn error(&self, context: Msg, reason: impl Into<Problem>) {
+        self.report(Problem::during(context, reason.into()));
+    }
+
+    /// Like [`Self::error`], for a problem that says by itself what failed.
+    pub fn report(&self, problem: Problem) {
+        warn!("{}", problem.log);
+        self.emit(Event::Error(problem.shown));
     }
 
     pub fn internal(&self, message: Internal) {
@@ -342,7 +350,7 @@ pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedRe
                     phase = match start_session(&ctx, client).await {
                         Ok(session) => Phase::Active(Box::new(session)),
                         Err(err) => {
-                            ctx.emit(Event::LoggedOut { reason: Some(format!("Couldn't start syncing: {err}")) });
+                            ctx.emit(Event::LoggedOut { reason: Some(tr!("Couldn't start syncing: {reason}", reason = err)) });
                             Phase::LoggedOut
                         }
                     };
@@ -432,10 +440,13 @@ async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, lookups: &mut auth::Lookups, 
             }
         }
         Command::LanguageChanged => {
-            // Timelines and thread lists follow this by themselves.
+            // What watches its text's source follows this by itself, such as timelines.
             ctx.language_changed();
             if let Phase::Active(session) = phase {
                 session.rooms.language_changed();
+                session.features.search.language_changed();
+                session.features.maps.language_changed();
+                session.features.live_locations.language_changed();
             }
         }
         command => {
@@ -482,14 +493,14 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         | Command::SetMarkedUnread { room: id, .. }
             if session.client.get_room(&room_id(&id)).is_none() =>
         {
-            ctx.error("Unknown room", id);
+            ctx.error(msg!("Unknown room"), Problem::verbatim(&*id));
         }
         Command::JoinRoom(id) => {
             let room = session.client.get_room(&room_id(&id)).expect("checked above");
             let ctx = ctx.clone();
             ctx.tasks().spawn(async move {
                 if let Err(err) = room.join().await {
-                    ctx.error("Couldn't join the room", err);
+                    ctx.error(msg!("Couldn't join the room"), err);
                 }
             });
         }
@@ -498,7 +509,7 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
             let ctx = ctx.clone();
             ctx.tasks().spawn(async move {
                 if let Err(err) = room.set_is_favourite(favourite, None).await {
-                    ctx.error("Couldn't update favourites", err);
+                    ctx.error(msg!("Couldn't update favourites"), err);
                 }
             });
         }
@@ -507,7 +518,7 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
             let ctx = ctx.clone();
             ctx.tasks().spawn(async move {
                 if let Err(err) = room.set_unread_flag(unread).await {
-                    ctx.error("Couldn't mark the room", err);
+                    ctx.error(msg!("Couldn't mark the room"), err);
                 }
             });
         }
@@ -583,7 +594,7 @@ async fn open_room(ctx: &Arc<Ctx>, session: &mut Session, id: Arc<str>) {
         }
         None => {
             session.features.knocks.unwatch();
-            ctx.error("Couldn't open room", "unknown room");
+            ctx.error(msg!("Couldn't open room"), problem!(tr!("unknown room")));
         }
     }
 }

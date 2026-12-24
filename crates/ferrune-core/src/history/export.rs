@@ -19,6 +19,7 @@ use std::{
 };
 
 use base64::Engine as _;
+use ferrune_l10n::{date, tr, trn};
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 use matrix_sdk::{
     Client, Room,
@@ -41,8 +42,9 @@ use super::{
 };
 use crate::{
     Event,
-    convert::{convert_content, one_line},
+    convert::{convert_content, one_line, room_name},
     engine::Ctx,
+    problem::{Problem, problem},
     vm::{Content, Location, Media, RichText, TextKind},
 };
 
@@ -108,24 +110,28 @@ pub enum ExportState {
 
 /// A name for the export of a room called `room`, without an extension, fit for any filesystem.
 pub fn export_name(room: &str) -> String {
-    file_name(&format!("{} - Chat export {}", one_line(room), ZonedDateTime::now().strftime("%Y-%m-%d")))
+    file_name(&tr!(
+        "{room} - Chat export {date}",
+        room = one_line(room),
+        date = ZonedDateTime::now().strftime("%Y-%m-%d"),
+    ))
 }
 
 /// Why an export ended early.
 enum Stop {
     Cancelled,
-    Failed(String),
+    Failed(Problem),
 }
 
 impl From<io::Error> for Stop {
     fn from(err: io::Error) -> Self {
-        Self::Failed(err.to_string())
+        Self::Failed(err.into())
     }
 }
 
 impl From<serde_json::Error> for Stop {
     fn from(err: serde_json::Error) -> Self {
-        Self::Failed(err.to_string())
+        Self::Failed(err.into())
     }
 }
 
@@ -149,8 +155,8 @@ pub(super) fn start(ctx: Arc<Ctx>, room: Room, options: ExportOptions) -> DropGu
             Ok(Ok(done)) => done,
             Ok(Err(Stop::Cancelled)) => ExportState::Cancelled,
             Ok(Err(Stop::Failed(err))) => {
-                warn!("export failed: {err}");
-                ExportState::Failed(err)
+                warn!("export failed: {}", err.log);
+                ExportState::Failed(err.shown)
             }
             Err(err) => ExportState::Failed(err.to_string()),
         };
@@ -179,11 +185,11 @@ pub(super) struct Clock {
 
 impl Clock {
     pub fn time(self, at: &ZonedDateTime) -> String {
-        at.strftime(if self.hour_24 { "%H:%M" } else { "%-I:%M %p" }).to_string()
+        date::time(at.time(), self.hour_24)
     }
 
     pub fn date_time(self, at: &ZonedDateTime) -> String {
-        format!("{}, {}", at.strftime("%-d %B %Y"), self.time(at))
+        tr!("{date}, {time}", date = date::long(at.date()), time = self.time(at))
     }
 }
 
@@ -249,19 +255,23 @@ impl Body {
             Body::Text { kind: TextKind::Emote, text, .. } => format!("* {sender} {}", text.plain()),
             Body::Text { text, .. } => text.plain(),
             Body::File { kind, media, saved } => {
-                let what = match kind {
-                    FileKind::Image => "Image",
-                    FileKind::Video => "Video",
-                    FileKind::Audio => "Audio",
-                    FileKind::File => "File",
+                let name = one_line(&media.name);
+                let mut file = match media.size {
+                    Some(size) => tr!("{name}, {size}", name, size = file_size(size)),
+                    None => name.to_string(),
                 };
-                let mut out = format!("[{what}: {}", one_line(&media.name));
-                if let Some(size) = media.size {
-                    out.push_str(&format!(", {}", file_size(size)));
+                if let Saved::Not(why) = saved {
+                    file = tr!("{file}. {why}", file, why);
                 }
-                match saved {
-                    Saved::At(path) => out.push_str(&format!("] {path}")),
-                    Saved::Not(why) => out.push_str(&format!(". {why}]")),
+                let mut out = match kind {
+                    FileKind::Image => tr!("[Image: {file}]", file),
+                    FileKind::Video => tr!("[Video: {file}]", file),
+                    FileKind::Audio => tr!("[Audio: {file}]", file),
+                    FileKind::File => tr!("[File: {file}]", file),
+                };
+                if let Saved::At(path) = saved {
+                    out.push(' ');
+                    out.push_str(path);
                 }
                 if let Some(caption) = &media.caption {
                     out.push('\n');
@@ -270,29 +280,35 @@ impl Body {
                 out
             }
             Body::Poll(poll) => {
-                let mut out = format!("Poll: {}", poll.question);
+                let mut out = tr!("Poll: {question}", question = poll.question);
                 for (answer, votes) in &poll.answers {
-                    out.push_str(&match votes {
-                        Some(1) => format!("\n- {answer} (1 vote)"),
-                        Some(votes) => format!("\n- {answer} ({votes} votes)"),
-                        None => format!("\n- {answer}"),
-                    });
+                    out.push_str("\n- ");
+                    match votes {
+                        Some(votes) => out.push_str(&trn!("{answer} ({n} vote)", "{answer} ({n} votes)", *votes, answer)),
+                        None => out.push_str(answer),
+                    }
                 }
                 if poll.ended {
-                    out.push_str("\nThe poll has ended.");
+                    out.push('\n');
+                    out.push_str(tr!("The poll has ended."));
                 }
                 out
             }
             Body::Location(location) => {
                 let about = location.description.as_ref().unwrap_or(&location.body);
                 match location.place {
-                    Some(place) => format!("[Location: {}, {}] {about}", place.latitude(), place.longitude()),
-                    None => format!("[Location] {about}"),
+                    Some(place) => tr!(
+                        "[Location: {latitude}, {longitude}] {about}",
+                        latitude = place.latitude(),
+                        longitude = place.longitude(),
+                        about,
+                    ),
+                    None => tr!("[Location] {about}", about),
                 }
             }
             Body::State(line) | Body::Note(line) => line.to_string(),
-            Body::Undecryptable(why) => format!("[Unable to decrypt: {why}]"),
-            Body::Redacted => "[Message deleted]".into(),
+            Body::Undecryptable(why) => tr!("[Unable to decrypt: {reason}]", reason = why),
+            Body::Redacted => tr!("[Message deleted]").into(),
         }
     }
 }
@@ -320,7 +336,7 @@ struct Exporter {
 impl Exporter {
     fn run(mut self) -> Result<ExportState, Stop> {
         let destination = self.options.destination.clone();
-        let parent = destination.parent().ok_or_else(|| Stop::Failed("There is no folder to write to.".into()))?.to_owned();
+        let parent = destination.parent().ok_or_else(|| Stop::Failed(problem!(tr!("There is no folder to write to."))))?.to_owned();
         self.report(ExportState::Reading { messages: 0 });
         // Names of people who left, too. Without them, their IDs do.
         let room = self.room.clone();
@@ -383,7 +399,7 @@ impl Exporter {
         let mut walker = Walker::new(self.room.clone(), Scope::Everything);
         let mut fold = Fold::default();
         let mut messages = 0;
-        while let Some(events) = self.wait(walker.next())?.map_err(|err| Stop::Failed(err.to_string()))? {
+        while let Some(events) = self.wait(walker.next())?.map_err(|err| Stop::Failed(err.into()))? {
             for event in &events {
                 if let Some(mut item) = fold.apply(Effect::of(event, &rules)) {
                     if item.undecryptable.is_some() {
@@ -421,7 +437,7 @@ impl Exporter {
         let mut out = BufWriter::new(file);
         let own = self.room.own_user_id().to_owned();
         let about = About {
-            room: self.room.cached_display_name().map_or_else(|| self.room.room_id().as_str().into(), |n| one_line(&n.to_string())),
+            room: one_line(&room_name(&self.room)),
             room_id: self.room.room_id().to_string(),
             topic: self.room.topic().filter(|topic| !topic.trim().is_empty()),
             by: self.name(&own)?.display,
@@ -495,7 +511,7 @@ impl Exporter {
         if let Some(poll) = item.poll() {
             return Ok(Body::Poll(poll));
         }
-        let file = |kind, media| Body::File { kind, media, saved: Saved::Not("Not included in this export.") };
+        let file = |kind, media| Body::File { kind, media, saved: Saved::Not(tr!("Not included in this export.")) };
         Ok(match self.wait(content(&self.room, item, name))? {
             Some(Content::Text { kind, body, only_emoji, .. }) => Body::Text { kind, text: body, only_emoji },
             Some(Content::Image(media) | Content::Sticker(media)) => file(FileKind::Image, media),
@@ -506,7 +522,7 @@ impl Exporter {
             Some(Content::State { text, .. }) => Body::State(text),
             Some(Content::Redacted) => Body::Redacted,
             Some(other) => Body::Note(other.summary()),
-            None => Body::Note(format!("Couldn't read this {} event", item.kind).into()),
+            None => Body::Note(tr!("Couldn't read this {kind} event", kind = item.kind).into()),
         })
     }
 
@@ -523,7 +539,7 @@ impl Exporter {
                 let body = self.body(&item, &name)?;
                 Quote { number: None, text: quote_text(&body, &name), name }
             }
-            _ => Quote { number: None, name: "".into(), text: "An earlier message".into() },
+            _ => Quote { number: None, name: "".into(), text: tr!("An earlier message").into() },
         };
         self.quotes.insert(id, Some(quote.clone()));
         Ok(quote)
@@ -554,23 +570,23 @@ impl Exporter {
 
     /// Downloads an attachment into the export, if there is room for it.
     fn save(&self, media: &Media, at: &ZonedDateTime, attachments: &mut Attachments) -> Result<Saved, Stop> {
-        const FULL: Saved = Saved::Not("Left out to keep the export within its size limit.");
+        let full = || Saved::Not(tr!("Left out to keep the export within its size limit."));
         let left = attachments.limit - attachments.used;
         // Only the sender's claim; `download` counts for itself.
         if media.size.is_some_and(|size| size > left) {
             attachments.skipped += 1;
-            return Ok(FULL);
+            return Ok(full());
         }
         let bytes = match self.wait(download(&self.room.client(), media, left))? {
             Ok(Some(bytes)) => bytes,
             Ok(None) => {
                 attachments.skipped += 1;
-                return Ok(FULL);
+                return Ok(full());
             }
             Err(err) => {
                 warn!("exporting without an attachment: {err}");
                 attachments.skipped += 1;
-                return Ok(Saved::Not("Couldn't be downloaded."));
+                return Ok(Saved::Not(tr!("Couldn't be downloaded.")));
             }
         };
         let name = attachments.name(media, at);
@@ -631,7 +647,7 @@ async fn undecryptable(room: &Room, event: &TimelineEvent, sender: &OwnedUserId)
     let content = TimelineItemContent::from_event(room, event.clone()).await;
     match content.map(|content| convert_content(&content, sender, &matrix_sdk_ui::timeline::TimelineDetails::Unavailable)) {
         Some(Content::Undecryptable { reason, .. }) => reason,
-        _ => "This message couldn't be decrypted",
+        _ => tr!("This message couldn't be decrypted"),
     }
 }
 
@@ -649,17 +665,22 @@ fn zoned(ms: i64) -> ZonedDateTime {
 
 /// "1.4 MB".
 pub fn file_size(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
     if bytes < 1024 {
-        return format!("{bytes} B");
+        return tr!("{size} B", size = bytes);
     }
     let mut value = bytes as f64 / 1024.0;
     let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
+    while value >= 1024.0 && unit < 3 {
         value /= 1024.0;
         unit += 1;
     }
-    format!("{value:.1} {}", UNITS[unit])
+    let size = format_args!("{value:.1}");
+    match unit {
+        0 => tr!("{size} KB", size),
+        1 => tr!("{size} MB", size),
+        2 => tr!("{size} GB", size),
+        _ => tr!("{size} TB", size),
+    }
 }
 
 /// Finished messages on disk, written newest first and read oldest first: each one's JSON,
@@ -677,7 +698,7 @@ impl Spool {
 
     fn push(&mut self, item: &Item) -> Result<(), Stop> {
         let json = serde_json::to_vec(item)?;
-        let length = u32::try_from(json.len()).map_err(|_| Stop::Failed("An event is too big to export.".into()))?;
+        let length = u32::try_from(json.len()).map_err(|_| Stop::Failed(problem!(tr!("An event is too big to export."))))?;
         self.file.write_all(&json)?;
         self.file.write_all(&length.to_le_bytes())?;
         self.end += u64::from(length) + 4;
@@ -798,10 +819,18 @@ impl Sheet for Text {
     fn start(&mut self, out: &mut dyn Write, about: &About) -> io::Result<()> {
         writeln!(out, "{}", about.room)?;
         if let Some(topic) = &about.topic {
-            writeln!(out, "Topic: {}", topic.trim().replace('\n', "\n    "))?;
+            writeln!(out, "{}", tr!("Topic: {topic}", topic = topic.trim().replace('\n', "\n    ")))?;
         }
         let at = about.clock.date_time(&about.at);
-        writeln!(out, "Exported by {} ({}) on {at}. Messages: {}.\n", about.by, about.by_id, about.messages)
+        let exported = trn!(
+            "Exported by {name} ({user}) on {date}. Messages: {n}.",
+            "Exported by {name} ({user}) on {date}. Messages: {n}.",
+            about.messages,
+            name = about.by,
+            user = about.by_id,
+            date = at,
+        );
+        writeln!(out, "{exported}\n")
     }
 
     fn entry(&mut self, out: &mut dyn Write, entry: &Entry) -> io::Result<()> {
@@ -811,27 +840,28 @@ impl Sheet for Text {
         let first = lines.next().unwrap_or_default();
         match &entry.body {
             Body::State(_) | Body::Text { kind: TextKind::Emote, .. } => write!(out, "{first}")?,
-            _ => write!(out, "{}: {first}", entry.name)?,
+            _ => write!(out, "{}", tr!("{sender}: {message}", sender = entry.name, message = first))?,
         }
         if entry.item.edited.is_some() && !entry.body.is_state() {
-            write!(out, " (edited)")?;
+            write!(out, " {}", tr!("(edited)"))?;
         }
         writeln!(out)?;
         for line in lines {
             writeln!(out, "    {line}")?;
         }
         if let Some(reply) = &entry.reply {
-            writeln!(out, "    [In reply to {}]", quoted(reply))?;
+            writeln!(out, "    {}", tr!("[In reply to {message}]", message = quoted(reply)))?;
         }
         if let Some(thread) = &entry.thread {
-            writeln!(out, "    [In the thread of {}]", quoted(thread))?;
+            writeln!(out, "    {}", tr!("[In the thread of {message}]", message = quoted(thread)))?;
         }
         if entry.item.thread_replies > 0 {
-            writeln!(out, "    [Replies in thread: {}]", entry.item.thread_replies)?;
+            let replies = trn!("[Replies in thread: {n}]", "[Replies in thread: {n}]", entry.item.thread_replies);
+            writeln!(out, "    {replies}")?;
         }
         if !entry.reactions.is_empty() {
             let reactions: Vec<_> = entry.reactions.iter().map(|(key, names)| format!("{} {}", one_line(key), names.join(", "))).collect();
-            writeln!(out, "    [Reactions: {}]", reactions.join("; "))?;
+            writeln!(out, "    {}", tr!("[Reactions: {reactions}]", reactions = reactions.join("; ")))?;
         }
         Ok(())
     }
@@ -842,7 +872,10 @@ impl Sheet for Text {
 }
 
 fn quoted(quote: &Quote) -> String {
-    if quote.name.is_empty() { quote.text.to_string() } else { format!("{}: {}", quote.name, quote.text) }
+    if quote.name.is_empty() {
+        return quote.text.to_string();
+    }
+    tr!("{sender}: {message}", sender = quote.name, message = quote.text)
 }
 
 /// One object with the room's details and a list of messages: each with its readable parts and

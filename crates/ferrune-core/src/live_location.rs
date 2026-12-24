@@ -12,6 +12,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use ferrune_l10n::msg;
 use matrix_sdk::{
     BeaconError, Client, Room, RoomState,
     deserialized_responses::SyncOrStrippedState,
@@ -32,8 +33,10 @@ use tracing::warn;
 
 use crate::{
     Event, LocationUpdate,
+    convert::room_name,
     engine::{Ctx, room_id},
     geo::Place,
+    problem::{Problem, problem},
 };
 
 /// Least time between two positions while moving, as in Element.
@@ -118,7 +121,7 @@ impl LiveLocations {
                     inner.clone().ctx.tasks().spawn(async move {
                         let Some(room) = inner.client.get_room(&id) else { return };
                         if let Err(err) = stop_share(&room).await {
-                            inner.ctx.error("Couldn't stop sharing your live location", err);
+                            inner.ctx.error(msg!("Couldn't stop sharing your live location"), err);
                         }
                     });
                     return;
@@ -126,6 +129,21 @@ impl LiveLocations {
                 inner.report();
             }
         }
+    }
+
+    /// Reports the shares again: a room without a name is called after who is in it.
+    pub fn language_changed(&self) {
+        let mut shares = self.inner.shares();
+        if shares.is_empty() {
+            return;
+        }
+        for (id, share) in &mut *shares {
+            if let Some(room) = self.inner.client.get_room(id) {
+                share.sharing.name = room_name(&room);
+            }
+        }
+        drop(shares);
+        self.inner.report();
     }
 }
 
@@ -166,15 +184,14 @@ impl Inner {
         let Some(room) = self.client.get_room(&room_id(&room)) else { return };
         let until = SystemTime::now() + duration;
         let started = if allowed(&room).await {
-            let started = room.start_live_location_share(duration.as_millis() as u64, None).await;
-            started.map_err(|err| err.to_string())
+            room.start_live_location_share(duration.as_millis() as u64, None).await.map_err(Problem::from)
         } else {
-            Err("you don't have permission to share it in this room".into())
+            Err(problem!(tr!("you don't have permission to share it in this room")))
         };
         match started {
             Ok(response) => self.run(room, response.event_id, until).await,
             Err(err) => {
-                self.ctx.error("Couldn't share your live location", err);
+                self.ctx.error(msg!("Couldn't share your live location"), err);
                 // Tells whoever waits for the share that it isn't coming.
                 self.report();
             }
@@ -187,7 +204,7 @@ impl Inner {
         let stop = CancellationToken::new();
         let sharing = Sharing {
             room: Arc::from(room.room_id().as_str()),
-            name: room.cached_display_name().map_or_else(|| Arc::from(room.room_id().as_str()), |n| n.to_string().into()),
+            name: room_name(&room),
             until: until.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64),
             failing: false,
             stopping: false,
@@ -257,7 +274,7 @@ impl Inner {
                             Ok(()) => return,
                             // Tried until it works or the share runs out; saying so once is enough.
                             Err(err) if !std::mem::replace(&mut told, true) => {
-                                self.ctx.error("Couldn't stop sharing your live location", err);
+                                self.ctx.error(msg!("Couldn't stop sharing your live location"), err);
                             }
                             Err(err) => warn!("still couldn't stop the live location: {err}"),
                         }

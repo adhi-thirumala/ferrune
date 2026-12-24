@@ -43,7 +43,7 @@ impl QrScanner {
             match tokio::time::timeout(FIRST_PICTURE, Self::open(Box::new(Camera { id: camera.id }))).await {
                 Ok(Ok(scanner)) => return Ok(scanner),
                 Ok(Err(err)) => failure = err,
-                Err(_) => failure = CallError::Camera(format!("{} sends no picture", camera.name)),
+                Err(_) => failure = CallError::CameraBlank(camera.name),
             }
             warn!("can't scan with a camera: {failure}");
         }
@@ -72,7 +72,7 @@ impl QrScanner {
     /// The bytes of the next code the camera sees, the same code again for as long as it stays in
     /// view; an error once the camera stopped on its own.
     pub async fn next(&mut self) -> Result<Vec<u8>, CallError> {
-        self.codes.recv().await.unwrap_or_else(|| Err(CallError::Camera("the camera stopped".into())))
+        self.codes.recv().await.unwrap_or(Err(CallError::CameraStopped))
     }
 }
 

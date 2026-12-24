@@ -12,6 +12,7 @@ mod upgrade;
 
 use std::{sync::Arc, time::Duration};
 
+use ferrune_l10n::msg;
 use eyeball::Subscriber;
 use matrix_sdk::{
     Client, HttpError, Room, RoomState,
@@ -41,6 +42,7 @@ use crate::{
     Event,
     engine::{Ctx, Task},
     knocks, members,
+    problem::Problem,
     vm::{Member, RoomLink},
 };
 
@@ -155,14 +157,14 @@ impl RoomSettings {
                 ctx.tasks().spawn(async move {
                     match members::find(&room, &query).await {
                         Ok(members) => emit(&ctx, RoomSettingsUpdate::Found { room: id, query, members }),
-                        Err(err) => ctx.error("Couldn't load room members", err),
+                        Err(err) => ctx.error(msg!("Couldn't load room members"), err),
                     }
                 });
             }
             RoomSettingsRequest::Upgrade { room: id, version, invite, access } => {
                 let Some(room) = self.room(&id) else { return };
                 ctx.tasks().spawn(async move {
-                    let result = upgrade::upgrade(&ctx, &room, &version, invite, access).await;
+                    let result = upgrade::upgrade(&ctx, &room, &version, invite, access).await.map_err(|problem| problem.shown);
                     emit(&ctx, RoomSettingsUpdate::Upgraded { room: id, result });
                 });
             }
@@ -184,7 +186,7 @@ impl RoomSettings {
                         && forget
                         && let Err(err) = leave::forget_once_left(&room, updates).await
                     {
-                        ctx.error("Couldn't forget the room", err);
+                        ctx.error(msg!("Couldn't forget the room"), err);
                     }
                 });
             }
@@ -193,14 +195,14 @@ impl RoomSettings {
                 ctx.tasks().spawn(async move {
                     match leave::check_delete(&room).await {
                         Ok(check) => emit(&ctx, RoomSettingsUpdate::Deleting(check)),
-                        Err(err) => ctx.error("Couldn't load the room's members", err),
+                        Err(err) => ctx.error(msg!("Couldn't load the room's members"), err),
                     }
                 });
             }
             RoomSettingsRequest::Delete { room: id, reason } => {
                 let Some(room) = self.room(&id) else { return };
                 ctx.tasks().spawn(async move {
-                    let result = leave::delete(&ctx, &room, reason).await;
+                    let result = leave::delete(&ctx, &room, reason).await.map_err(|problem| problem.shown);
                     emit(&ctx, RoomSettingsUpdate::Deleted { room: id, result });
                 });
             }
@@ -208,7 +210,7 @@ impl RoomSettings {
                 let Some(room) = self.room(&id) else { return };
                 ctx.tasks().spawn(async move {
                     if let Err(err) = room.forget().await {
-                        ctx.error("Couldn't forget the room", err);
+                        ctx.error(msg!("Couldn't forget the room"), err);
                     }
                     emit(&ctx, RoomSettingsUpdate::LeftRooms(leave::left_rooms(&client)));
                 });
@@ -226,7 +228,7 @@ impl RoomSettings {
     fn room(&self, id: &str) -> Option<Room> {
         let room = RoomId::parse(id).ok().and_then(|id| self.client.get_room(&id));
         if room.is_none() {
-            self.ctx.error("Unknown room", id);
+            self.ctx.error(msg!("Unknown room"), Problem::verbatim(id));
         }
         room
     }
@@ -259,6 +261,7 @@ async fn watch(ctx: Arc<Ctx>, room: Room, refresh: Arc<Notify>) {
     let client = room.client();
     // Every room's: the settings also offer the user's spaces.
     let mut updates = client.subscribe_to_all_room_updates();
+    let mut language = ctx.language();
     let is_space = |id: &OwnedRoomId| client.get_room(id).is_some_and(|room| room.is_space());
     let mut facts = ServerFacts::default();
     let mut last: Option<RoomConfig> = None;
@@ -304,6 +307,7 @@ async fn watch(ctx: Arc<Ctx>, room: Room, refresh: Arc<Notify>) {
                     Err(RecvError::Closed) => return,
                 },
                 () = refresh.notified() => break true,
+                Ok(()) = language.changed() => break false,
             }
         };
         tokio::time::sleep(SETTLE).await;
@@ -337,12 +341,12 @@ fn changes_unsynced_state(update: &JoinedRoomUpdate) -> bool {
 
 /// The content of `room`'s current `kind` state event with an empty state key as the server
 /// has it, or `None` if there is none.
-async fn server_state(room: &Room, kind: StateEventType) -> Result<Option<Map<String, Value>>, String> {
+async fn server_state(room: &Room, kind: StateEventType) -> Result<Option<Map<String, Value>>, Problem> {
     let request = get_state_event_for_key::v3::Request::new(room.room_id().to_owned(), kind, String::new());
     match room.client().send(request).await {
-        Ok(response) => serde_json::from_str(response.event_or_content.get()).map(Some).map_err(|err| err.to_string()),
+        Ok(response) => serde_json::from_str(response.event_or_content.get()).map(Some).map_err(Problem::from),
         Err(err) if is_not_found(&err) => Ok(None),
-        Err(err) => Err(err.to_string()),
+        Err(err) => Err(err.into()),
     }
 }
 

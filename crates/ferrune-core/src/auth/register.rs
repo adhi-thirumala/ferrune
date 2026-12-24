@@ -28,7 +28,10 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 use super::{Attempt, AuthUpdate, EmailProof, NewStore, build_client, reason, server_message};
-use crate::{Event, Zeroizing};
+use crate::{
+    Event, Zeroizing,
+    problem::{Problem, problem},
+};
 
 /// How long the SDK may keep retrying one request at a server that's overloaded or failing.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -93,39 +96,50 @@ pub enum RegisterField {
     Email,
 }
 
-impl RegisterFailure {
-    fn new(message: impl std::fmt::Display) -> Self {
-        Self { field: None, message: message.to_string() }
-    }
+/// A [`RegisterFailure`] in the making.
+struct Failure {
+    field: Option<RegisterField>,
+    problem: Problem,
+}
 
-    fn field(field: RegisterField, message: impl Into<String>) -> Self {
-        Self { field: Some(field), message: message.into() }
+impl<P: Into<Problem>> From<P> for Failure {
+    fn from(problem: P) -> Self {
+        Self { field: None, problem: problem.into() }
+    }
+}
+
+impl Failure {
+    fn field(field: RegisterField, problem: Problem) -> Self {
+        Self { field: Some(field), problem }
     }
 
     /// What `err` says about the account itself, rather than about a stage.
     fn of(err: &matrix_sdk::Error) -> Self {
-        let message = reason(err, err.as_client_api_error());
+        let problem = reason(err, err.as_client_api_error());
         match err.client_api_error_kind() {
             Some(ErrorKind::UserInUse) => {
-                Self::field(RegisterField::Username, "Someone already has that username. Try another.")
+                Self::field(RegisterField::Username, problem!(tr!("Someone already has that username. Try another.")))
             }
-            Some(ErrorKind::Exclusive) => Self::field(RegisterField::Username, "That username is reserved. Try another."),
-            Some(ErrorKind::InvalidUsername) => Self::field(RegisterField::Username, message),
+            Some(ErrorKind::Exclusive) => {
+                Self::field(RegisterField::Username, problem!(tr!("That username is reserved. Try another.")))
+            }
+            Some(ErrorKind::InvalidUsername) => Self::field(RegisterField::Username, problem),
             Some(kind) if *kind == ErrorKind::WeakPassword || kind.errcode().as_str().starts_with("M_PASSWORD_") => {
-                Self::field(RegisterField::Password, message)
+                Self::field(RegisterField::Password, problem)
             }
-            _ => Self::new(message),
+            _ => problem.into(),
         }
     }
 }
 
-type Result<T, E = RegisterFailure> = std::result::Result<T, E>;
+type Result<T, E = Failure> = std::result::Result<T, E>;
 
 pub(crate) async fn register(attempt: Attempt, account: NewAccount, replies: mpsc::UnboundedReceiver<StageReply>) {
     match create_account(&attempt, account, replies).await {
         Ok((client, store)) => attempt.ready(client, Some(store)),
         Err(failure) => {
-            warn!("registration failed: {}", failure.message);
+            warn!("registration failed: {}", failure.problem.log);
+            let failure = RegisterFailure { field: failure.field, message: failure.problem.shown };
             attempt.emit(Event::Auth(AuthUpdate::RegisterFailed(failure)));
         }
     }
@@ -139,7 +153,7 @@ async fn create_account(
     let store = NewStore::create(&attempt.ctx);
     let client = build_client(&attempt.ctx, &account.server, &store.name, &store.passphrase)
         .await
-        .map_err(RegisterFailure::new)?;
+        ?;
     let mut registration = Registration { attempt, client: &client, email: account.email, proof: None, replies };
     let mut auth = None;
     // The stage answered last, and what the server knew about the registration then.
@@ -153,23 +167,24 @@ async fn create_account(
         let (info, failure) = match tokio::time::timeout(PATIENCE, client.matrix_auth().register(request)).await {
             Ok(Ok(_)) if client.matrix_auth().logged_in() => return Ok((client, store)),
             Ok(Ok(_)) => {
-                return Err(RegisterFailure::new(
-                    "Your account was created, but the server didn't sign you in. Go back and sign in with your new password.",
-                ));
+                return Err(problem!(tr!(
+                    "Your account was created, but the server didn't sign you in. Go back and sign in with your new password."
+                ))
+                .into());
             }
-            Ok(Err(err)) => (err.as_uiaa_response().cloned(), RegisterFailure::of(&err)),
-            Err(_) => (None, RegisterFailure::new("The server is too busy right now. Try again in a moment.")),
+            Ok(Err(err)) => (err.as_uiaa_response().cloned(), Failure::of(&err)),
+            Err(_) => (None, problem!(tr!("The server is too busy right now. Try again in a moment.")).into()),
         };
         let (stage, info, error) = match (info, answered.take()) {
             (Some(info), answered) => {
                 let stage = next_stage(&info, registration.email.is_some())
-                    .ok_or_else(|| RegisterFailure::new("The server didn't offer a way to finish creating the account."))?
+                    .ok_or_else(|| problem!(tr!("The server didn't offer a way to finish creating the account.")))?
                     .clone();
                 let error = answered.filter(|(answered, _)| *answered == stage).map(|_| refusal(&stage, &info));
                 (stage, info, error)
             }
             // The stage may well be fine: the server was busy or out of reach. Offer it again.
-            (None, Some((stage, info))) if failure.field.is_none() => (stage, info, Some(failure.message)),
+            (None, Some((stage, info))) if failure.field.is_none() => (stage, info, Some(failure.problem)),
             (None, _) => return Err(failure),
         };
         auth = Some(registration.answer(&stage, &info, error).await?);
@@ -200,14 +215,14 @@ fn needs_browser(stage: &AuthType) -> bool {
 }
 
 /// Why the server still asks for a stage that was just answered.
-fn refusal(stage: &AuthType, info: &UiaaInfo) -> String {
+fn refusal(stage: &AuthType, info: &UiaaInfo) -> Problem {
     match (stage, &info.auth_error) {
         (AuthType::EmailIdentity, _) => {
-            "The server hasn't seen you open the link yet. Open the link in the email, then continue.".into()
+            problem!(tr!("The server hasn't seen you open the link yet. Open the link in the email, then continue."))
         }
-        (AuthType::RegistrationToken, None) => "The server didn't accept that registration token.".into(),
-        (_, Some(error)) => server_message(error),
-        (_, None) => "The server says this step isn't finished yet. Finish it, then continue.".into(),
+        (AuthType::RegistrationToken, None) => problem!(tr!("The server didn't accept that registration token.")),
+        (_, Some(error)) => Problem::verbatim(server_message(error)),
+        (_, None) => problem!(tr!("The server says this step isn't finished yet. Finish it, then continue.")),
     }
 }
 
@@ -224,12 +239,12 @@ struct Registration<'a> {
 impl Registration<'_> {
     /// Does `stage`, asking the user if need be. `error` is why their last answer to the same
     /// stage wasn't enough.
-    async fn answer(&mut self, stage: &AuthType, info: &UiaaInfo, mut error: Option<String>) -> Result<AuthData> {
+    async fn answer(&mut self, stage: &AuthType, info: &UiaaInfo, mut error: Option<Problem>) -> Result<AuthData> {
         let session = info.session.clone();
         if *stage == AuthType::Dummy {
             // Nothing the user could do differently.
             if let Some(error) = error {
-                return Err(RegisterFailure::new(error));
+                return Err(error.into());
             }
             let mut dummy = Dummy::new();
             dummy.session = session;
@@ -240,9 +255,9 @@ impl Registration<'_> {
             self.attempt.emit(Event::OpenUrl(url.to_string()));
         }
         loop {
-            self.attempt.emit(Event::Auth(AuthUpdate::Stage { stage: shown.clone(), error: error.take() }));
+            self.attempt.emit(Event::Auth(AuthUpdate::Stage { stage: shown.clone(), error: error.take().map(|error| error.shown) }));
             let Some(reply) = self.replies.recv().await else {
-                return Err(RegisterFailure::new("The registration was cancelled."));
+                return Err(problem!(tr!("The registration was cancelled.")).into());
             };
             match (&mut shown, reply) {
                 (Stage::Token, StageReply::Token(token)) => {
@@ -263,7 +278,7 @@ impl Registration<'_> {
                 }
                 (Stage::Email { sent, .. }, StageReply::ResendEmail) => match self.send_email(true).await {
                     Ok(proof) => *sent = proof.sent,
-                    Err(failure) => error = Some(failure.message),
+                    Err(failure) => error = Some(failure.problem),
                 },
                 // Not an answer to this stage.
                 _ => {}
@@ -288,17 +303,17 @@ impl Registration<'_> {
             _ => {}
         }
         let session = info.session.clone().ok_or_else(|| {
-            RegisterFailure::new("The server asks for a step this app doesn't support, without a way to do it in the browser.")
+            problem!(tr!("The server asks for a step this app doesn't support, without a way to do it in the browser."))
         })?;
         let task = match stage {
             AuthType::ReCaptcha => BrowserTask::Captcha,
             AuthType::Msisdn => BrowserTask::PhoneNumber,
             _ => BrowserTask::Other,
         };
-        let versions = self.client.supported_versions().await.map_err(RegisterFailure::new)?;
+        let versions = self.client.supported_versions().await?;
         let page = get_uiaa_fallback_page::v3::Request::new(stage.clone(), session)
             .try_into_http_request::<Vec<u8>>(self.client.homeserver().as_str(), SendAccessToken::None, Cow::Owned(versions))
-            .map_err(RegisterFailure::new)?;
+            ?;
         Ok(Stage::Browser { task, url: Arc::from(page.uri().to_string()) })
     }
 
@@ -306,9 +321,9 @@ impl Registration<'_> {
     async fn send_email(&mut self, again: bool) -> Result<&EmailProof> {
         if again || self.proof.is_none() {
             let Some(email) = self.email.clone() else {
-                return Err(RegisterFailure::field(
+                return Err(Failure::field(
                     RegisterField::Email,
-                    "This server needs an email address to create an account.",
+                    problem!(tr!("This server needs an email address to create an account.")),
                 ));
             };
             let (secret, sent) = match &self.proof {
@@ -317,11 +332,11 @@ impl Registration<'_> {
             };
             let request = request_registration_token_via_email::v3::Request::new(secret.clone(), email, UInt::from(sent));
             let response = self.client.send(request).await.map_err(|err| {
-                let message = match err.client_api_error_kind() {
-                    Some(ErrorKind::ThreepidInUse) => "That email address already belongs to an account.".into(),
-                    _ => format!("Couldn't send the email: {}", reason(&err, err.as_client_api_error())),
+                let problem = match err.client_api_error_kind() {
+                    Some(ErrorKind::ThreepidInUse) => problem!(tr!("That email address already belongs to an account.")),
+                    _ => problem!(tr!("Couldn't send the email: {reason}", reason = reason(&err, err.as_client_api_error()))),
                 };
-                RegisterFailure::field(RegisterField::Email, message)
+                Failure::field(RegisterField::Email, problem)
             })?;
             self.proof = Some(EmailProof { secret, sid: response.sid, sent });
         }

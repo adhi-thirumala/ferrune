@@ -2,6 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
+use ferrune_l10n::{msg, tr};
 use matrix_sdk::{
     attachment::{AttachmentInfo, BaseAudioInfo},
     ruma::{EventId, UInt},
@@ -66,7 +67,7 @@ pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: VoiceReque
         // Through the send queue: the message shows at once and a failed upload can be retried,
         // since the recording exists nowhere else.
         if let Err(err) = timeline.send_attachment(source, mime, config).use_send_queue().await {
-            ctx.error("Couldn't send the voice message", err);
+            ctx.error(msg!("Couldn't send the voice message"), err);
         }
     });
 }
@@ -86,7 +87,7 @@ fn encode_wav(wav: &[u8]) -> Result<VoiceMessage, String> {
     let pcm = wav_samples(wav)?;
     let samples = pcm.len() / 2;
     if samples == 0 {
-        return Err("nothing was recorded".into());
+        return Err(tr!("nothing was recorded").into());
     }
     Ok(VoiceMessage {
         ogg: encode_opus(pcm)?.into(),
@@ -97,7 +98,7 @@ fn encode_wav(wav: &[u8]) -> Result<VoiceMessage, String> {
 
 /// The samples of a WAV file holding what the recorder writes: 16-bit mono PCM at [`VOICE_RATE`].
 fn wav_samples(wav: &[u8]) -> Result<&[u8], String> {
-    let malformed = || "the recording isn't a WAV file".to_owned();
+    let malformed = || tr!("the recording isn't a WAV file").to_owned();
     let mut rest = wav.strip_prefix(b"RIFF").and_then(|r| r.get(4..)).and_then(|r| r.strip_prefix(b"WAVE")).ok_or_else(malformed)?;
     let mut supported = false;
     while let Some((header, body)) = rest.split_at_checked(8) {
@@ -111,7 +112,7 @@ fn wav_samples(wav: &[u8]) -> Result<&[u8], String> {
                 supported = field(2) == Some(1) && rate == Some(VOICE_RATE) && field(14) == Some(16);
             }
             b"data" if supported => return Ok(&chunk[..chunk.len() & !1]),
-            b"data" => return Err("the microphone recorded in an unexpected format".into()),
+            b"data" => return Err(tr!("the microphone recorded in an unexpected format").into()),
             _ => {}
         }
         // Chunks are padded to an even length.

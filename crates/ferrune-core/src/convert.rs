@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use ferrune_l10n::tr;
+use ferrune_l10n::{tr, trn};
 use matrix_sdk::{
-    Room, RoomState,
+    Room, RoomDisplayName, RoomState,
     notification_settings::RoomNotificationMode,
     ruma::{
         UInt, UserId,
@@ -16,11 +16,14 @@ use matrix_sdk::{
     },
 };
 use matrix_sdk_base::crypto::types::events::UtdCause;
-use matrix_sdk_ui::timeline::{
-    AnyOtherStateEventContentChange, EncryptedMessage, EventSendState, EventTimelineItem, LatestEventValue,
-    LatestEventValueLocalState, MembershipChange, MsgLikeKind, Profile, RoomExt, TimelineDetails,
-    TimelineEventShieldState, TimelineEventShieldStateCode, TimelineItem, TimelineItemContent, TimelineItemKind,
-    VirtualTimelineItem,
+use matrix_sdk_ui::{
+    spaces::SpaceRoom,
+    timeline::{
+        AnyOtherStateEventContentChange, EncryptedMessage, EventSendState, EventTimelineItem, LatestEventValue,
+        LatestEventValueLocalState, MembershipChange, MsgLikeKind, Profile, RoomExt, TimelineDetails,
+        TimelineEventShieldState, TimelineEventShieldStateCode, TimelineItem, TimelineItemContent, TimelineItemKind,
+        VirtualTimelineItem,
+    },
 };
 
 use crate::{
@@ -33,14 +36,10 @@ use crate::{
 
 pub(crate) async fn room_summary(room: &Room) -> RoomSummary {
     let is_dm = room.is_direct().await.unwrap_or(false);
-    let name: Arc<str> = room
-        .cached_display_name()
-        .map(|name| Arc::from(name.to_string()))
-        .unwrap_or_else(|| Arc::from(room.room_id().as_str()));
     let latest = latest_preview(room, is_dm).await;
     RoomSummary {
         id: Arc::from(room.room_id().as_str()),
-        name,
+        name: room_name(room),
         avatar: room.avatar_url().map(|uri| MediaRef::plain(&uri)),
         is_dm,
         is_invite: room.state() == RoomState::Invited,
@@ -57,6 +56,51 @@ pub(crate) async fn room_summary(room: &Room) -> RoomSummary {
         notify: notify_mode(room),
         latest,
     }
+}
+
+/// The room's name as the user sees it, or its ID while it isn't known.
+pub(crate) fn room_name(room: &Room) -> Arc<str> {
+    room.cached_display_name().map_or_else(|| Arc::from(room.room_id().as_str()), |name| display_name(&name))
+}
+
+/// The SDK names rooms without a name in English.
+pub(crate) fn display_name(name: &RoomDisplayName) -> Arc<str> {
+    match name {
+        RoomDisplayName::Named(name) | RoomDisplayName::Aliased(name) => Arc::from(name.as_str()),
+        RoomDisplayName::Calculated(names) => members_name(names),
+        RoomDisplayName::EmptyWas(names) => tr!("Empty Room (was {names})", names).into(),
+        RoomDisplayName::Empty => tr!("Empty Room").into(),
+    }
+}
+
+/// The name of a room listed in a space.
+pub(crate) fn space_room_name(room: &SpaceRoom) -> Arc<str> {
+    let name = room.display_name.as_str();
+    if room.name.as_ref().is_some_and(|name| !name.is_empty()) || room.canonical_alias.is_some() {
+        return Arc::from(name);
+    }
+    // The SDK keeps only the text it displays.
+    match name.strip_prefix("Empty Room") {
+        Some("") => tr!("Empty Room").into(),
+        Some(was) if let Some(names) = was.strip_prefix(" (was ").and_then(|names| names.strip_suffix(')')) => {
+            tr!("Empty Room (was {names})", names).into()
+        }
+        _ => members_name(name),
+    }
+}
+
+/// The name the SDK made of a room's members: "Ann, Bob", "Ann, Bob, and 3 others" or "3 people".
+fn members_name(name: &str) -> Arc<str> {
+    let count = |text: &str| text.parse::<u64>().ok();
+    if let Some(n) = name.strip_suffix(" people").and_then(count) {
+        return trn!("{n} person", "{n} people", n).into();
+    }
+    if let Some((names, others)) = name.strip_suffix(" others").and_then(|name| name.rsplit_once(", and "))
+        && let Some(n) = count(others)
+    {
+        return trn!("{names}, and {n} other", "{names}, and {n} others", n, names).into();
+    }
+    Arc::from(name)
 }
 
 pub(crate) fn notify_mode(room: &Room) -> NotifyMode {
@@ -76,8 +120,8 @@ async fn latest_preview(room: &Room, is_dm: bool) -> Option<LatestPreview> {
             return Some(LatestPreview {
                 sender: None,
                 text: match who {
-                    Some(who) => format!("{who} invited you").into(),
-                    None => "Invited you".into(),
+                    Some(who) => tr!("{who} invited you", who).into(),
+                    None => tr!("Invited you").into(),
                 },
                 ts: 0,
                 failed: false,
@@ -228,13 +272,15 @@ fn receipts(event: &EventTimelineItem) -> Arc<[ReadReceipt]> {
 fn shield(state: TimelineEventShieldState) -> Shield {
     use TimelineEventShieldStateCode as Code;
     let text = |code| match code {
-        Code::AuthenticityNotGuaranteed => "The authenticity of this encrypted message can't be guaranteed on this device.",
-        Code::UnknownDevice => "Encrypted by an unknown or deleted device.",
-        Code::UnsignedDevice => "Encrypted by a device not verified by its owner.",
-        Code::UnverifiedIdentity => "Encrypted by an unverified user.",
-        Code::VerificationViolation => "Sender's verified identity has changed.",
-        Code::MismatchedSender => "The sender of the event does not match the owner of the device that sent it.",
-        Code::SentInClear => "Not encrypted.",
+        Code::AuthenticityNotGuaranteed => {
+            tr!("The authenticity of this encrypted message can't be guaranteed on this device.")
+        }
+        Code::UnknownDevice => tr!("Encrypted by an unknown or deleted device."),
+        Code::UnsignedDevice => tr!("Encrypted by a device not verified by its owner."),
+        Code::UnverifiedIdentity => tr!("Encrypted by an unverified user."),
+        Code::VerificationViolation => tr!("Sender's verified identity has changed."),
+        Code::MismatchedSender => tr!("The sender of the event does not match the owner of the device that sent it."),
+        Code::SentInClear => tr!("Not encrypted."),
     };
     match state {
         TimelineEventShieldState::None => Shield::None,
@@ -280,7 +326,7 @@ fn convert_content_with(
             }
             MsgLikeKind::Redacted => Content::Redacted,
             MsgLikeKind::UnableToDecrypt(encrypted) => Content::Undecryptable { reason: utd_reason(encrypted) },
-            MsgLikeKind::Other(other) => Content::Unsupported(format!("Unsupported event: {}", other.event_type()).into()),
+            MsgLikeKind::Other(other) => Content::Unsupported(tr!("Unsupported event: {kind}", kind = other.event_type()).into()),
             MsgLikeKind::LiveLocation(share) => Content::LiveLocation(location::live(share)),
         },
         TimelineItemContent::MembershipChange(change) => {
@@ -327,14 +373,13 @@ fn convert_content_with(
             Content::State { kind: StateKind::Other, text: state_text(&actor, state.content()).into() }
         }
         TimelineItemContent::FailedToParseMessageLike { event_type, .. } => {
-            Content::Unsupported(format!("Couldn't read this {event_type} event").into())
+            Content::Unsupported(tr!("Couldn't read this {kind} event", kind = event_type).into())
         }
         TimelineItemContent::FailedToParseState { event_type, .. } => {
-            Content::State { kind: StateKind::Other, text: format!("Couldn't read this {event_type} change").into() }
+            Content::State { kind: StateKind::Other, text: tr!("Couldn't read this {kind} change", kind = event_type).into() }
         }
-        TimelineItemContent::CallInvite => Content::Call(format!("{} started a call", profile_name(profile, sender)).into()),
-        TimelineItemContent::RtcNotification { .. } => {
-            Content::Call(format!("{} started a call", profile_name(profile, sender)).into())
+        TimelineItemContent::CallInvite | TimelineItemContent::RtcNotification { .. } => {
+            Content::Call(tr!("{who} started a call", who = profile_name(profile, sender)).into())
         }
     }
 }
@@ -406,14 +451,14 @@ fn state_text(actor: &str, change: &AnyOtherStateEventContentChange) -> String {
 
 fn utd_reason(encrypted: &EncryptedMessage) -> &'static str {
     match encrypted.utd_cause() {
-        Some(UtdCause::SentBeforeWeJoined) => "You don't have access to this message",
-        Some(UtdCause::VerificationViolation) => "Sender's verified identity was reset",
-        Some(UtdCause::UnsignedDevice | UtdCause::UnknownDevice) => "Sent from an insecure device",
-        Some(UtdCause::HistoricalMessageAndBackupIsDisabled) => "Historical messages are not available on this device",
-        Some(UtdCause::HistoricalMessageAndDeviceIsUnverified) => "You need to verify this device for access to historical messages",
-        Some(UtdCause::WithheldForUnverifiedOrInsecureDevice) => "You don't have access to this message",
-        Some(UtdCause::WithheldBySender) => "The sender has blocked you from receiving this message",
-        _ => "Waiting for this message",
+        Some(UtdCause::SentBeforeWeJoined) => tr!("You don't have access to this message"),
+        Some(UtdCause::VerificationViolation) => tr!("Sender's verified identity was reset"),
+        Some(UtdCause::UnsignedDevice | UtdCause::UnknownDevice) => tr!("Sent from an insecure device"),
+        Some(UtdCause::HistoricalMessageAndBackupIsDisabled) => tr!("Historical messages are not available on this device"),
+        Some(UtdCause::HistoricalMessageAndDeviceIsUnverified) => tr!("You need to verify this device for access to historical messages"),
+        Some(UtdCause::WithheldForUnverifiedOrInsecureDevice) => tr!("You don't have access to this message"),
+        Some(UtdCause::WithheldBySender) => tr!("The sender has blocked you from receiving this message"),
+        _ => tr!("Waiting for this message"),
     }
 }
 
@@ -510,7 +555,7 @@ pub(crate) fn message_content(msgtype: &MessageType) -> Content {
             })
         }
         MessageType::Location(shared) => Content::Location(location::shared(shared)),
-        MessageType::VerificationRequest(_) => Content::State { kind: StateKind::Other, text: "Requested verification".into() },
+        MessageType::VerificationRequest(_) => Content::State { kind: StateKind::Other, text: tr!("Requested verification").into() },
         other => Content::Text { kind: TextKind::Text, body: RichText::plain_text(other.body()), only_emoji: false },
     }
 }
@@ -544,10 +589,7 @@ impl vm::RoomDetails {
         };
         Self {
             id: Arc::from(room.room_id().as_str()),
-            name: room
-                .cached_display_name()
-                .map(|n| Arc::from(n.to_string()))
-                .unwrap_or_else(|| Arc::from(room.room_id().as_str())),
+            name: room_name(room),
             topic: room.topic().map(Arc::from),
             avatar: room.avatar_url().map(|uri| MediaRef::plain(&uri)),
             encrypted: room.encryption_state().is_encrypted(),
@@ -590,7 +632,24 @@ impl vm::RoomDetails {
 
 #[cfg(test)]
 mod tests {
-    use super::{one_line, only_emoji, PREVIEW_CHARS};
+    use ferrune_l10n::{Language, isolate, set_language};
+    use matrix_sdk::RoomDisplayName;
+
+    use super::{display_name, one_line, only_emoji, PREVIEW_CHARS};
+
+    #[test]
+    fn names_made_of_members_read_as_the_sdk_writes_them() {
+        let _language = isolate();
+        for name in ["Ann, Bob", "Ann, Bob, and 3 others", "3 people", "The people", "Ann, and others"] {
+            assert_eq!(&*display_name(&RoomDisplayName::Calculated(name.to_owned())), name);
+        }
+        for name in [RoomDisplayName::Empty, RoomDisplayName::EmptyWas("Ann".into())] {
+            assert_eq!(*display_name(&name), name.to_string());
+        }
+        set_language(Language::German);
+        let named = RoomDisplayName::Named("Empty Room".into());
+        assert_eq!(&*display_name(&named), "Empty Room", "what people call a room is theirs");
+    }
 
     #[test]
     fn only_emoji_matches_element() {

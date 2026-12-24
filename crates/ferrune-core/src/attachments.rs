@@ -15,6 +15,7 @@ use crate::{
     compose::{MessageBody, mentions_of},
     engine::Ctx,
     media::{self, Outgoing},
+    problem::{Problem, problem},
 };
 
 /// Images up to this many bytes are previewed before they are sent.
@@ -107,7 +108,7 @@ pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: Attachment
                 let name = source.name();
                 match stage(source).await {
                     Ok(file) => staged.push(file),
-                    Err(err) => ctx.error(&format!("Couldn't open {name}"), err),
+                    Err(err) => ctx.report(problem!(tr!("Couldn't open {name}: {reason}", name, reason = err))),
                 }
             }
             if !staged.is_empty() {
@@ -118,20 +119,20 @@ pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: Attachment
             for upload in uploads {
                 let name = upload.source.name();
                 if let Err(err) = send(&ctx, &timeline, upload).await {
-                    ctx.error(&format!("Couldn't upload {name}"), err);
+                    ctx.report(problem!(tr!("Couldn't upload {name}: {reason}", name, reason = err)));
                 }
             }
         }),
     }
 }
 
-async fn stage(source: UploadSource) -> Result<StagedFile, String> {
+async fn stage(source: UploadSource) -> Result<StagedFile, Problem> {
     let mime = source.mime();
     let size = match &source {
         UploadSource::File(path) => {
-            let meta = tokio::fs::metadata(path).await.map_err(|err| err.to_string())?;
+            let meta = tokio::fs::metadata(path).await?;
             if !meta.is_file() {
-                return Err("folders can't be uploaded".into());
+                return Err(problem!(tr!("folders can't be uploaded")));
             }
             meta.len()
         }
@@ -139,18 +140,18 @@ async fn stage(source: UploadSource) -> Result<StagedFile, String> {
     };
     let image = match &source {
         _ if mime.type_() != mime::IMAGE || size > MAX_PREVIEW => None,
-        UploadSource::File(path) => Some(tokio::fs::read(path).await.map_err(|err| err.to_string())?.into()),
+        UploadSource::File(path) => Some(tokio::fs::read(path).await?.into()),
         UploadSource::Data { bytes, .. } => Some(bytes.clone()),
     };
     Ok(StagedFile { name: source.name(), mime: mime.essence_str().into(), size, image, source })
 }
 
-async fn send(ctx: &Ctx, timeline: &Timeline, upload: Upload) -> Result<(), String> {
+async fn send(ctx: &Ctx, timeline: &Timeline, upload: Upload) -> Result<(), Problem> {
     let mime = upload.source.mime();
     let filename = upload.source.name().to_string();
     let (probe, kind) = (ctx.config.probe.clone(), mime.clone());
     let described = tokio::task::spawn_blocking(move || media::describe(upload.source, &kind, &*probe)).await;
-    let Outgoing { bytes, info, thumbnail } = described.map_err(std::io::Error::other).flatten().map_err(|err| err.to_string())?;
+    let Outgoing { bytes, info, thumbnail } = described.map_err(std::io::Error::other).flatten()?;
     let config = AttachmentConfig {
         info: Some(info),
         thumbnail,
@@ -160,5 +161,5 @@ async fn send(ctx: &Ctx, timeline: &Timeline, upload: Upload) -> Result<(), Stri
         ..Default::default()
     };
     let source = AttachmentSource::Data { bytes, filename };
-    timeline.send_attachment(source, mime, config).use_send_queue().await.map_err(|err| err.to_string())
+    Ok(timeline.send_attachment(source, mime, config).use_send_queue().await?)
 }

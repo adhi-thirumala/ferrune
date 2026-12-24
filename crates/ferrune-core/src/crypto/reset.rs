@@ -6,6 +6,7 @@
 
 use std::{pin::pin, sync::Arc};
 
+use ferrune_l10n::tr;
 use matrix_sdk::{
     Client,
     encryption::{
@@ -58,15 +59,16 @@ pub(super) async fn run(ctx: &Ctx, client: &Client, answers: mpsc::UnboundedRece
                 }
                 Err(err) => {
                     warn!("no recovery after an identity reset: {err}");
-                    show(ctx, Some(IdentityReset::Failed(Arc::from(format!(
-                        "Your identity was reset, but recovery couldn't be set up: {err}. Set it up in Settings > Security & Privacy."
+                    show(ctx, Some(IdentityReset::Failed(Arc::from(tr!(
+                        "Your identity was reset, but recovery couldn't be set up: {reason}. Set it up in Settings > Security & Privacy.",
+                        reason = err,
                     )))));
                 }
             }
         }
         Err(err) => {
             warn!("identity reset failed: {err}");
-            show(ctx, Some(IdentityReset::Failed(Arc::from(format!("Your identity couldn't be reset: {err}")))));
+            show(ctx, Some(IdentityReset::Failed(Arc::from(tr!("Your identity couldn't be reset: {reason}", reason = err)))));
         }
     }
 }
@@ -123,7 +125,7 @@ async fn password(
         show(ctx, Some(IdentityReset::Working));
         let auth = uiaa.as_password_auth_data(UserIdentifier::Matrix(user.to_owned().into()), password.to_string());
         match submit(handle, auth, answers).await {
-            Err(err) if wrong_password(&err) => error = Some(Arc::from("That password isn't right. Try again.")),
+            Err(err) if wrong_password(&err) => error = Some(Arc::from(tr!("That password isn't right. Try again."))),
             result => return result,
         }
     }

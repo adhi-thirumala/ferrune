@@ -17,6 +17,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use ferrune_l10n::tr;
 use matrix_sdk::{Client, reqwest};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -82,7 +83,7 @@ impl Maps {
         self.ctx.tasks().spawn(async move {
             let source = tiles.source(async || client.tile_server().await.map(|server| server.map_style_url)).await;
             let update = match request {
-                MapRequest::Open => LocationUpdate::Map(source.map(|source| source.map.clone())),
+                MapRequest::Open => LocationUpdate::Map(source.map(Source::shown)),
                 MapRequest::Tile(tile) => {
                     let image = match source {
                         Ok(source) => tiles.tile(source, tile).await,
@@ -94,6 +95,13 @@ impl Maps {
             ctx.emit(Event::Location(update));
         });
     }
+
+    /// Reports the map again, whose credit may be in our words.
+    pub fn language_changed(&self) {
+        if let Some(source) = self.tiles.source.get() {
+            self.ctx.emit(Event::Location(LocationUpdate::Map(Ok(source.shown()))));
+        }
+    }
 }
 
 /// A tile server: a URL with `{z}`, `{x}` and `{y}` in it, and how to draw its tiles.
@@ -102,18 +110,42 @@ struct Source {
     template: String,
     /// Rows count from the south, as TMS servers number them.
     south_up: bool,
+    credit: Credit,
+    /// The attribution in it is empty unless the server wrote it.
     map: MapSource,
 }
 
+/// Who wrote the attribution.
+#[derive(Clone, Debug, PartialEq)]
+enum Credit {
+    Server,
+    /// We name OpenStreetMap.
+    OpenStreetMap,
+    /// We name the server the tiles come from, if its address can be read.
+    Host(Option<String>),
+}
+
 impl Source {
+    /// The map with its attribution in the app's language, where the words are ours.
+    fn shown(&self) -> MapSource {
+        let attribution = match &self.credit {
+            Credit::Server => self.map.attribution.clone(),
+            Credit::OpenStreetMap => tr!("© OpenStreetMap contributors").into(),
+            Credit::Host(Some(host)) => tr!("Map from {server}", server = host).into(),
+            Credit::Host(None) => tr!("Map from your homeserver").into(),
+        };
+        MapSource { attribution, ..self.map.clone() }
+    }
+
     fn openstreetmap() -> Self {
         Self {
+            credit: Credit::OpenStreetMap,
             template: "https://tile.openstreetmap.org/{z}/{x}/{y}.png".into(),
             south_up: false,
             map: MapSource {
                 tile_size: 256,
                 max_level: 19,
-                attribution: "© OpenStreetMap contributors".into(),
+                attribution: "".into(),
                 attribution_url: Some("https://www.openstreetmap.org/copyright".into()),
             },
         }
@@ -185,9 +217,10 @@ impl StyleSource {
         } else {
             base.join(&template).ok()?.as_str().replace("%7B", "{").replace("%7D", "}")
         };
-        let (attribution, attribution_url) = credit(self.attribution.as_deref(), &template);
+        let (credit, attribution, attribution_url) = credit(self.attribution.as_deref(), &template);
         Some(Source {
             south_up: self.scheme.as_deref() == Some("tms"),
+            credit,
             map: MapSource {
                 // The style specification's default is 512.
                 tile_size: self.tile_size.unwrap_or(512.0).clamp(64.0, 1024.0) as u16,
@@ -200,8 +233,8 @@ impl StyleSource {
     }
 }
 
-/// The text and first link of an attribution written in HTML, or the server's name.
-fn credit(attribution: Option<&str>, template: &str) -> (Arc<str>, Option<Arc<str>>) {
+/// The text and first link of an attribution written in HTML, or else whom to name.
+fn credit(attribution: Option<&str>, template: &str) -> (Credit, Arc<str>, Option<Arc<str>>) {
     if let Some(attribution) = attribution {
         let rich = html::to_rich(attribution);
         let text = rich.plain();
@@ -213,11 +246,11 @@ fn credit(attribution: Option<&str>, template: &str) -> (Arc<str>, Option<Arc<st
                 }),
                 _ => None,
             });
-            return (text.into(), link);
+            return (Credit::Server, text.into(), link);
         }
     }
     let host = Url::parse(template).ok().and_then(|url| url.host_str().map(str::to_owned));
-    (format!("Map from {}", host.as_deref().unwrap_or("your homeserver")).into(), None)
+    (Credit::Host(host), "".into(), None)
 }
 
 struct Tiles {
@@ -315,7 +348,7 @@ impl Tiles {
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(fail)? {
             if body.len() + chunk.len() > limit {
-                return Err("the map server's answer is too large".into());
+                return Err(tr!("the map server's answer is too large").into());
             }
             body.extend_from_slice(&chunk);
         }

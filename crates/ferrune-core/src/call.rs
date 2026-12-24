@@ -24,7 +24,8 @@ use base64::{
 pub use ferrune_call::{
     Device as CallDevice, Devices as CallDevices, ScreenSource, ScreenSourceKind, VideoFeed, VideoFrame, VideoSink,
 };
-use ferrune_call::{LocalVideo, MediaEvent, MediaSession, TrackKind, VideoSource};
+use ferrune_l10n::{msg, tr};
+use ferrune_call::{CallError, LocalVideo, MediaEvent, MediaSession, TrackKind, VideoSource};
 use futures_util::{Stream, StreamExt};
 use matrix_sdk::{
     Client, Room, ToDeviceMessage,
@@ -65,6 +66,7 @@ use zeroize::Zeroizing;
 use crate::{
     Command, Event,
     engine::{Ctx, Task},
+    problem::{Problem, problem},
     vm::MediaRef,
 };
 
@@ -191,7 +193,7 @@ impl Calls {
         let control = match command {
             Command::JoinCall { room, camera } => {
                 let Some(room) = self.client.get_room(&crate::engine::room_id(&room)) else {
-                    self.ctx.error("Couldn't join the call", "unknown room");
+                    self.ctx.error(msg!("Couldn't join the call"), problem!(tr!("unknown room")));
                     return;
                 };
                 // Leaving the previous call runs on in its own task. A call always runs to its
@@ -212,7 +214,7 @@ impl Calls {
                     let Some(room) = client.get_room(&crate::engine::room_id(&room)) else { return };
                     let Ok(event_id) = OwnedEventId::try_from(&*notification) else { return };
                     if let Err(err) = room.send(RtcDeclineEventContent::new(event_id)).await {
-                        ctx.error("Couldn't decline the call", err);
+                        ctx.error(msg!("Couldn't decline the call"), err);
                     }
                     ctx.emit(Event::RingEnded(notification));
                 });
@@ -300,6 +302,10 @@ async fn profile(room: &Room, user: &OwnedUserId) -> (Arc<str>, Option<MediaRef>
         Ok(Some(member)) => (Arc::from(member.name()), member.avatar_url().map(MediaRef::plain)),
         _ => (Arc::from(user.as_str()), None),
     }
+}
+
+fn media_problem(err: &CallError) -> Problem {
+    Problem::new(err.text(), err.to_string())
 }
 
 /// Requests to the running call.
@@ -414,11 +420,11 @@ struct SfuGrant {
 /// Finds the homeserver's LiveKit transport and gets a token for it: from the homeserver's
 /// MSC4195 `get_token` when the transport names an SFU, else from its lk-jwt-service.
 #[allow(deprecated)]
-async fn focus(client: &Client, room_id: &OwnedRoomId, member_id: &str) -> Result<Focus, String> {
+async fn focus(client: &Client, room_id: &OwnedRoomId, member_id: &str) -> Result<Focus, Problem> {
     let transports = client
         .discover_rtc_transports()
         .await
-        .map_err(|err| format!("couldn't look up the call server: {err}"))?
+        .map_err(|err| problem!(tr!("couldn't look up the call server: {reason}", reason = err)))?
         .unwrap_or_default();
     let (url, service_url) = transports
         .iter()
@@ -432,7 +438,7 @@ async fn focus(client: &Client, room_id: &OwnedRoomId, member_id: &str) -> Resul
                 _ => None,
             })
         })
-        .ok_or("your homeserver doesn't offer calls")?;
+        .ok_or_else(|| problem!(tr!("your homeserver doesn't offer calls")))?;
     let mut advertised = json!({ "type": "livekit" });
     if let Some(url) = &url {
         advertised["url"] = url.clone().into();
@@ -451,14 +457,14 @@ async fn focus(client: &Client, room_id: &OwnedRoomId, member_id: &str) -> Resul
             {
                 info!("the homeserver issues no LiveKit tokens; asking its JWT service");
             }
-            Err(err) => return Err(format!("the call server refused us: {err}")),
+            Err(err) => return Err(problem!(tr!("the call server refused us: {reason}", reason = err))),
         }
     }
 
     // The lk-jwt-service flow: prove who we are with an OpenID token.
-    let service = service_url.ok_or("the call server has no token service")?;
+    let service = service_url.ok_or_else(|| problem!(tr!("the call server has no token service")))?;
     advertised["livekit_alias"] = room_id.as_str().into();
-    let openid = client.account().request_openid_token().await.map_err(|err| format!("couldn't get an OpenID token: {err}"))?;
+    let openid = client.account().request_openid_token().await.map_err(|err| problem!(tr!("couldn't get an OpenID token: {reason}", reason = err)))?;
     let body = json!({
         "room": room_id,
         "device_id": client.device_id(),
@@ -481,9 +487,9 @@ async fn focus(client: &Client, room_id: &OwnedRoomId, member_id: &str) -> Resul
         response.bytes().await
     }
     .await
-    .map_err(|err| format!("the call server's token service failed: {err}"))?;
+    .map_err(|err| problem!(tr!("the call server's token service failed: {reason}", reason = err)))?;
     let grant: SfuGrant =
-        serde_json::from_slice(&grant).map_err(|err| format!("the call server's token service answered oddly: {err}"))?;
+        serde_json::from_slice(&grant).map_err(|err| problem!(tr!("the call server's token service answered oddly: {reason}", reason = err)))?;
     Ok(Focus { url: grant.url, jwt: grant.jwt, advertised })
 }
 
@@ -554,7 +560,7 @@ impl Default for Media {
 type Keys = Pin<Box<dyn Stream<Item = ToDeviceMessage> + Send>>;
 
 /// A camera or screen being started: the request's number, so a superseded one is recognised.
-type VideoDone = (TrackKind, u64, Result<LocalVideo, ferrune_call::CallError>);
+type VideoDone = (TrackKind, u64, Result<LocalVideo, CallError>);
 
 /// A participant device's media keys by key index.
 type ReceivedKeys = BTreeMap<u8, Zeroizing<Vec<u8>>>;
@@ -619,7 +625,7 @@ async fn run(ctx: Arc<Ctx>, client: Client, room: Room, camera: bool, mut contro
         match Call::join(ctx.clone(), client, room, room_key, encrypted, camera, video_done).await {
             Ok(joined) => joined,
             Err(err) => {
-                ctx.error("Couldn't join the call", err);
+                ctx.error(msg!("Couldn't join the call"), err);
                 ctx.emit(Event::Call(None));
                 return;
             }
@@ -638,7 +644,7 @@ async fn run(ctx: Arc<Ctx>, client: Client, room: Room, camera: bool, mut contro
             },
             event = media_events.recv() => match event {
                 Some(MediaEvent::Disconnected(reason)) => {
-                    call.ctx.emit(Event::Notice(format!("The call was disconnected ({reason}).")));
+                    call.ctx.emit(Event::Notice(tr!("The call was disconnected ({reason}).", reason)));
                     break;
                 }
                 Some(event) => call.media_event(event).await,
@@ -666,9 +672,9 @@ impl Call {
         encrypted: bool,
         video_intent: bool,
         video_done: mpsc::UnboundedSender<VideoDone>,
-    ) -> Result<(Self, mpsc::UnboundedReceiver<MediaEvent>), String> {
-        let user = client.user_id().ok_or("not logged in")?.to_owned();
-        let device = client.device_id().ok_or("not logged in")?.to_owned();
+    ) -> Result<(Self, mpsc::UnboundedReceiver<MediaEvent>), Problem> {
+        let user = client.user_id().ok_or_else(|| problem!(tr!("not logged in")))?.to_owned();
+        let device = client.device_id().ok_or_else(|| problem!(tr!("not logged in")))?.to_owned();
         // Element Call's compatibility mode names a member `user:device`, and the state key
         // follows the legacy layout for the room's call.
         let member_id = format!("{user}:{device}");
@@ -676,7 +682,7 @@ impl Call {
         let focus = focus(&client, &room.room_id().to_owned(), &member_id).await?;
         let (media, media_events) = MediaSession::connect(&focus.url, &focus.jwt, encrypted)
             .await
-            .map_err(|err| format!("couldn't connect to the call server: {err}"))?;
+            .map_err(|err| problem!(tr!("couldn't connect to the call server: {reason}", reason = media_problem(&err))))?;
         let local_identity = media.local_identity();
         let key = MediaKey::new(0);
         media.set_key(&local_identity, key.index, &*key.key);
@@ -718,7 +724,7 @@ impl Call {
         };
         let others_present = !members(&call.room).await.is_empty();
         call.delay_id = call.schedule_leave().await;
-        let membership = call.send_membership().await.map_err(|err| format!("couldn't announce you in the call: {err}"))?;
+        let membership = call.send_membership().await.map_err(|err| problem!(tr!("couldn't announce you in the call: {reason}", reason = err)))?;
         call.phase = CallPhase::Connected;
         if !others_present && call.room.is_direct().await.unwrap_or(false) {
             call.send_ring(membership).await;
@@ -731,7 +737,7 @@ impl Call {
     async fn start_media(&mut self, camera: bool) {
         match self.media.set_microphone(true).await {
             Ok(()) => self.microphone = true,
-            Err(err) => self.ctx.emit(Event::Notice(format!("You joined muted: {err}"))),
+            Err(err) => self.ctx.emit(Event::Notice(tr!("You joined muted: {reason}", reason = err.text()))),
         }
         if camera {
             self.start_camera().await;
@@ -963,7 +969,7 @@ impl Call {
         match control {
             Control::Microphone(on) => match self.media.set_microphone(on).await {
                 Ok(()) => self.microphone = on,
-                Err(err) => self.ctx.error("Couldn't turn on the microphone", err),
+                Err(err) => self.ctx.error(msg!("Couldn't turn on the microphone"), media_problem(&err)),
             },
             Control::Camera(true) => self.start_camera().await,
             Control::Camera(false) => self.stop_video(TrackKind::Camera).await,
@@ -984,11 +990,11 @@ impl Call {
             Control::Select(kind, id) => match kind {
                 DeviceKind::Microphone => match self.media.select_microphone(id.clone()).await {
                     Ok(()) => self.microphone_device = Some(id),
-                    Err(err) => self.ctx.error("Couldn't switch the microphone", err),
+                    Err(err) => self.ctx.error(msg!("Couldn't switch the microphone"), media_problem(&err)),
                 },
                 DeviceKind::Speaker => match self.media.select_speaker(id.clone()).await {
                     Ok(()) => self.speaker_device = Some(id),
-                    Err(err) => self.ctx.error("Couldn't switch the speaker", err),
+                    Err(err) => self.ctx.error(msg!("Couldn't switch the speaker"), media_problem(&err)),
                 },
                 DeviceKind::Camera => {
                     self.camera_device = Some(id);
@@ -1008,7 +1014,7 @@ impl Call {
             None => match self.media.devices().await.cameras.into_iter().next() {
                 Some(camera) => camera.id,
                 None => {
-                    self.ctx.emit(Event::Notice("No camera found.".into()));
+                    self.ctx.emit(Event::Notice(tr!("No camera found.").into()));
                     return;
                 }
             },
@@ -1030,7 +1036,7 @@ impl Call {
         self.starting.insert(kind, (request, task));
     }
 
-    async fn video_started(&mut self, kind: TrackKind, request: u64, result: Result<LocalVideo, ferrune_call::CallError>) {
+    async fn video_started(&mut self, kind: TrackKind, request: u64, result: Result<LocalVideo, CallError>) {
         let current = self.starting.get(&kind).is_some_and(|(r, _)| *r == request);
         match result {
             Ok(video) if current => {
@@ -1045,8 +1051,11 @@ impl Call {
             Ok(video) => self.media.discard(video).await,
             Err(err) if current => {
                 self.starting.remove(&kind);
-                let what = if kind == TrackKind::Screen { "share your screen" } else { "turn on the camera" };
-                self.ctx.error(&format!("Couldn't {what}"), err);
+                let failed = match kind {
+                    TrackKind::Screen => msg!("Couldn't share your screen"),
+                    _ => msg!("Couldn't turn on the camera"),
+                };
+                self.ctx.error(failed, media_problem(&err));
             }
             Err(_) => {}
         }

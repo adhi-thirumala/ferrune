@@ -12,6 +12,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use ferrune_l10n::{msg, tr};
 use matrix_sdk::{
     Client, Room,
     deserialized_responses::RawAnySyncOrStrippedState,
@@ -36,7 +37,9 @@ use tracing::warn;
 
 use crate::{
     Event,
+    convert::room_name,
     engine::{Ctx, Task},
+    problem::{Problem, problem},
     vm::MediaRef,
 };
 
@@ -141,13 +144,13 @@ pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: StickerReq
     if let StickerRequest::Send { sticker, reply_to, thread_root } = request {
         ctx.tasks().spawn(async move {
             if let Err(err) = send(&timeline, &sticker, reply_to.as_deref(), thread_root.as_deref()).await {
-                ctx.error("Couldn't send the sticker", err);
+                ctx.error(msg!("Couldn't send the sticker"), err);
             }
         });
     }
 }
 
-async fn send(timeline: &Timeline, sticker: &Sticker, reply_to: Option<&str>, thread_root: Option<&str>) -> Result<(), String> {
+async fn send(timeline: &Timeline, sticker: &Sticker, reply_to: Option<&str>, thread_root: Option<&str>) -> Result<(), Problem> {
     let content = sticker_content(sticker, reply_to, thread_root)?;
     let content = AnyMessageLikeEventContent::Sticker(content);
     // `Timeline::send` overwrites a sticker's relation with a thread fallback because ruma's
@@ -155,16 +158,17 @@ async fn send(timeline: &Timeline, sticker: &Sticker, reply_to: Option<&str>, th
     // through the room's send queue so its `m.thread` reply relation reaches the server intact;
     // the timeline still echoes it from the send queue.
     if thread_root.is_some() && reply_to.is_some() {
-        timeline.room().send_queue().send(content).await.map(drop).map_err(|err| err.to_string())
+        timeline.room().send_queue().send(content).await?;
     } else {
-        timeline.send(content).await.map(drop).map_err(|err| err.to_string())
+        timeline.send(content).await?;
     }
+    Ok(())
 }
 
-fn sticker_content(sticker: &Sticker, reply_to: Option<&str>, thread_root: Option<&str>) -> Result<StickerEventContent, String> {
+fn sticker_content(sticker: &Sticker, reply_to: Option<&str>, thread_root: Option<&str>) -> Result<StickerEventContent, Problem> {
     let url = sticker.url.trim();
     if !url.starts_with("mxc://") || url.len() <= 6 {
-        return Err("the sticker has no valid image".into());
+        return Err(problem!(tr!("the sticker has no valid image")));
     }
     let mut info = ImageInfo::new();
     info.width = sticker.width.filter(|w| *w > 0).and_then(|w| UInt::new(u64::from(w)));
@@ -174,12 +178,12 @@ fn sticker_content(sticker: &Sticker, reply_to: Option<&str>, thread_root: Optio
     let mut content = StickerEventContent::new(sticker.body.to_string(), info, OwnedMxcUri::from(url));
     let reply = match reply_to.map(EventId::parse) {
         Some(Ok(id)) => Some(id),
-        Some(Err(err)) => return Err(err.to_string()),
+        Some(Err(err)) => return Err(err.into()),
         None => None,
     };
     content.relates_to = match (thread_root, reply) {
         (Some(root), Some(reply)) => {
-            let root = EventId::parse(root).map_err(|err| err.to_string())?;
+            let root = EventId::parse(root)?;
             Some(Relation::Thread(Thread::reply(root, reply)))
         }
         (None, Some(reply)) => Some(Relation::Reply(Reply::with_event_id(reply))),
@@ -258,6 +262,7 @@ impl Stickers {
             ctx.tasks().task(async move {
                 let mut current = room_rx.borrow_and_update().clone();
                 let mut fetched = HashSet::new();
+                let mut language = ctx.language();
                 loop {
                     tokio::select! {
                         changed = room_rx.changed() => {
@@ -273,6 +278,10 @@ impl Stickers {
                             }
                             // Coalesce a burst of account-data and state events into one reload.
                             while trigger_rx.try_recv().is_ok() {}
+                            refresh(&ctx, &client, current.as_ref(), &cache, &mut fetched).await;
+                        }
+                        // Packs without a name have one of ours.
+                        Ok(()) = language.changed() => {
                             refresh(&ctx, &client, current.as_ref(), &cache, &mut fetched).await;
                         }
                     }
@@ -311,7 +320,7 @@ impl Stickers {
                             ctx.emit(Event::Sticker(StickerUpdate::Added { shortcode }));
                             trigger.send(()).ok();
                         }
-                        Err(err) => ctx.error("Couldn't add the sticker", err),
+                        Err(err) => ctx.error(msg!("Couldn't add the sticker"), err),
                     }
                 });
             }
@@ -330,10 +339,10 @@ impl Stickers {
                     let _guard = lock.lock().await;
                     match add_from_sticker(&client, &sticker).await {
                         Ok(_) => {
-                            ctx.emit(Event::Notice("Added to your stickers".into()));
+                            ctx.emit(Event::Notice(tr!("Added to your stickers").into()));
                             trigger.send(()).ok();
                         }
-                        Err(err) => ctx.error("Couldn't add the sticker", err),
+                        Err(err) => ctx.error(msg!("Couldn't add the sticker"), err),
                     }
                 });
             }
@@ -344,7 +353,7 @@ impl Stickers {
                         Ok(()) => {
                             trigger.send(()).ok();
                         }
-                        Err(err) => ctx.error("Couldn't update the sticker", err),
+                        Err(err) => ctx.error(msg!("Couldn't update the sticker"), err),
                     }
                 });
             }
@@ -355,7 +364,7 @@ impl Stickers {
                         Ok(()) => {
                             trigger.send(()).ok();
                         }
-                        Err(err) => ctx.error("Couldn't delete the sticker", err),
+                        Err(err) => ctx.error(msg!("Couldn't delete the sticker"), err),
                     }
                 });
             }
@@ -366,7 +375,7 @@ impl Stickers {
                         Ok(()) => {
                             trigger.send(()).ok();
                         }
-                        Err(err) => ctx.error("Couldn't rename your sticker pack", err),
+                        Err(err) => ctx.error(msg!("Couldn't rename your sticker pack"), err),
                     }
                 });
             }
@@ -377,7 +386,7 @@ impl Stickers {
                         Ok(()) => {
                             trigger.send(()).ok();
                         }
-                        Err(err) => ctx.error("Couldn't update the room pack", err),
+                        Err(err) => ctx.error(msg!("Couldn't update the room pack"), err),
                     }
                 });
             }
@@ -457,10 +466,7 @@ async fn load_packs(
 
     for (room, include_all) in scope {
         let room_id: Arc<str> = Arc::from(room.room_id().as_str());
-        let room_name: Arc<str> = room
-            .cached_display_name()
-            .map(|name| Arc::from(name.to_string()))
-            .unwrap_or_else(|| room_id.clone());
+        let room_name = room_name(&room);
         let enabled_keys = enabled.get(room.room_id());
         for (state_key, content) in room_pack_contents(&room, cache, fetched).await {
             if !include_all && !enabled_keys.is_some_and(|keys| keys.contains(&state_key)) {
@@ -524,7 +530,7 @@ fn parse_pack(value: Option<&Value>, origin: PackOrigin) -> StickerPack {
     match origin {
         PackOrigin::Own => StickerPack {
             id: Arc::from("own"),
-            name: Arc::from(display_name.unwrap_or("My stickers")),
+            name: Arc::from(display_name.unwrap_or(tr!("My stickers"))),
             room: None,
             room_name: None,
             state_key: None,
@@ -538,7 +544,7 @@ fn parse_pack(value: Option<&Value>, origin: PackOrigin) -> StickerPack {
         PackOrigin::Room { room, room_name, state_key } => {
             let name = display_name
                 .or(room_name.as_deref())
-                .unwrap_or("Room stickers");
+                .unwrap_or(tr!("Room stickers"));
             let id: Arc<str> = format!("{room}:{state_key}").into();
             StickerPack {
                 id,
@@ -730,14 +736,13 @@ async fn read_account_data(client: &Client, event_type: &str) -> Option<Value> {
     }
 }
 
-async fn write_account_data(client: &Client, event_type: &str, value: &Value) -> Result<(), String> {
-    let json = serde_json::value::to_raw_value(value).map_err(|err| err.to_string())?;
+async fn write_account_data(client: &Client, event_type: &str, value: &Value) -> Result<(), Problem> {
+    let json = serde_json::value::to_raw_value(value)?;
     let raw = Raw::<AnyGlobalAccountDataEventContent>::from_json(json);
     client
         .account()
         .set_account_data_raw(GlobalAccountDataEventType::from(event_type.to_owned()), raw)
-        .await
-        .map_err(|err| err.to_string())?;
+        .await?;
     Ok(())
 }
 
@@ -752,13 +757,13 @@ fn ensure_object<'a>(value: &'a mut Value, key: &str) -> &'a mut serde_json::Map
     map.get_mut(key).and_then(Value::as_object_mut).expect("an object")
 }
 
-fn validate_shortcode(shortcode: &str) -> Result<String, String> {
+fn validate_shortcode(shortcode: &str) -> Result<String, Problem> {
     let shortcode = shortcode.trim();
     if shortcode.is_empty() {
-        return Err("a sticker needs a shortcode".into());
+        return Err(problem!(tr!("a sticker needs a shortcode")));
     }
     if shortcode.len() > 64 || shortcode.chars().any(|c| c.is_whitespace() || c == ':') {
-        return Err("shortcodes can't contain spaces or colons, or be longer than 64 characters".into());
+        return Err(problem!(tr!("shortcodes can't contain spaces or colons, or be longer than 64 characters")));
     }
     Ok(shortcode.to_owned())
 }
@@ -780,16 +785,16 @@ fn sanitize_shortcode(input: &str, body: &str) -> String {
     if out.is_empty() { "sticker".into() } else { out.to_owned() }
 }
 
-async fn add_own(client: &Client, path: &Path, shortcode: &str, body: &str) -> Result<Arc<str>, String> {
+async fn add_own(client: &Client, path: &Path, shortcode: &str, body: &str) -> Result<Arc<str>, Problem> {
     let shortcode = validate_shortcode(shortcode)?;
-    let bytes = tokio::fs::read(path).await.map_err(|err| err.to_string())?;
+    let bytes = tokio::fs::read(path).await?;
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     if mime.type_() != mime_guess::mime::IMAGE {
-        return Err("that file isn't an image".into());
+        return Err(problem!(tr!("that file isn't an image")));
     }
-    let dimensions = imagesize::blob_size(&bytes).map_err(|_| "that image format isn't supported".to_string())?;
+    let dimensions = imagesize::blob_size(&bytes).map_err(|_| problem!(tr!("that image format isn't supported")))?;
     let size = u64::try_from(bytes.len()).ok();
-    let upload = client.media().upload(&mime, bytes, None).await.map_err(|err| err.to_string())?;
+    let upload = client.media().upload(&mime, bytes, None).await?;
     let url = upload.content_uri.to_string();
 
     let mut content = match read_account_data(client, OWN_PACK_TYPE).await {
@@ -798,7 +803,7 @@ async fn add_own(client: &Client, path: &Path, shortcode: &str, body: &str) -> R
     };
     let images = ensure_object(&mut content, "images");
     if images.contains_key(&shortcode) {
-        return Err(format!("the shortcode {shortcode} is already in use"));
+        return Err(problem!(tr!("the shortcode {shortcode} is already in use", shortcode)));
     }
     let body = body.trim();
     let body = if body.is_empty() { shortcode.as_str() } else { body };
@@ -822,10 +827,10 @@ async fn add_own(client: &Client, path: &Path, shortcode: &str, body: &str) -> R
     Ok(Arc::from(shortcode))
 }
 
-async fn add_from_sticker(client: &Client, sticker: &Sticker) -> Result<Arc<str>, String> {
+async fn add_from_sticker(client: &Client, sticker: &Sticker) -> Result<Arc<str>, Problem> {
     let url = sticker.url.trim();
     if !url.starts_with("mxc://") || url.len() <= 6 {
-        return Err("the sticker has no valid image".into());
+        return Err(problem!(tr!("the sticker has no valid image")));
     }
     let mut content = match read_account_data(client, OWN_PACK_TYPE).await {
         Some(value @ Value::Object(_)) => value,
@@ -865,7 +870,7 @@ async fn add_from_sticker(client: &Client, sticker: &Sticker) -> Result<Arc<str>
     Ok(Arc::from(shortcode))
 }
 
-async fn edit_own(client: &Client, shortcode: &str, new_shortcode: &str, body: &str) -> Result<(), String> {
+async fn edit_own(client: &Client, shortcode: &str, new_shortcode: &str, body: &str) -> Result<(), Problem> {
     let new_shortcode = validate_shortcode(new_shortcode)?;
     let mut content = match read_account_data(client, OWN_PACK_TYPE).await {
         Some(value @ Value::Object(_)) => value,
@@ -873,13 +878,13 @@ async fn edit_own(client: &Client, shortcode: &str, new_shortcode: &str, body: &
     };
     let images = ensure_object(&mut content, "images");
     let Some(mut image) = images.remove(shortcode) else {
-        return Err("that sticker is no longer in your pack".into());
+        return Err(problem!(tr!("that sticker is no longer in your pack")));
     };
     if new_shortcode != shortcode && images.contains_key(&new_shortcode) {
-        return Err(format!("the shortcode {new_shortcode} is already in use"));
+        return Err(problem!(tr!("the shortcode {shortcode} is already in use", shortcode = new_shortcode)));
     }
     let Some(object) = image.as_object_mut() else {
-        return Err("that sticker is malformed".into());
+        return Err(problem!(tr!("that sticker is malformed")));
     };
     let body = body.trim();
     let body = if body.is_empty() { new_shortcode.as_str() } else { body };
@@ -889,7 +894,7 @@ async fn edit_own(client: &Client, shortcode: &str, new_shortcode: &str, body: &
     Ok(())
 }
 
-async fn remove_own(client: &Client, shortcode: &str) -> Result<(), String> {
+async fn remove_own(client: &Client, shortcode: &str) -> Result<(), Problem> {
     let mut content = match read_account_data(client, OWN_PACK_TYPE).await {
         Some(value @ Value::Object(_)) => value,
         _ => json!({}),
@@ -901,10 +906,10 @@ async fn remove_own(client: &Client, shortcode: &str) -> Result<(), String> {
     write_account_data(client, OWN_PACK_TYPE, &content).await
 }
 
-async fn rename_pack(client: &Client, name: &str) -> Result<(), String> {
+async fn rename_pack(client: &Client, name: &str) -> Result<(), Problem> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("a pack needs a name".into());
+        return Err(problem!(tr!("a pack needs a name")));
     }
     let mut content = match read_account_data(client, OWN_PACK_TYPE).await {
         Some(value @ Value::Object(_)) => value,
@@ -915,8 +920,8 @@ async fn rename_pack(client: &Client, name: &str) -> Result<(), String> {
     write_account_data(client, OWN_PACK_TYPE, &content).await
 }
 
-async fn set_room_pack_enabled(client: &Client, room: &str, state_key: &str, enabled: bool) -> Result<(), String> {
-    let room_id = RoomId::parse(room).map_err(|_| "unknown room".to_string())?;
+async fn set_room_pack_enabled(client: &Client, room: &str, state_key: &str, enabled: bool) -> Result<(), Problem> {
+    let room_id = RoomId::parse(room).map_err(|_| problem!(tr!("unknown room")))?;
     for event_type in [ROOM_PACKS_TYPE, STABLE_ROOM_PACKS_TYPE] {
         let mut content = match read_account_data(client, event_type).await {
             Some(value @ Value::Object(_)) => value,
