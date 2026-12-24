@@ -181,10 +181,11 @@ fn eventful_room(a: &mut Device, alice: &User, encrypted: bool) -> Arc<str> {
     a.send(Command::Redact { item, reason: None });
     a.wait("the deletion", |m| m.message(&room, "a regrettable secret").is_none().then_some(()));
     a.send(Command::OpenThread(root.clone()));
-    a.wait("the thread", |m| m.thread_timelines.get(&root).filter(|rows| !rows.is_empty()).map(drop));
     a.send(Command::Thread(Box::new(Command::Send { body: "Chocolate, please".into(), reply_to: None, mentions: Box::new([]) })));
     a.wait("the thread reply", |m| m.by_event_id(&room, &root).filter(|e| e.thread.is_some()).map(drop));
-    say(a, &room, HOSTILE);
+    // As code, since raw HTML in Markdown is markup to the sender too.
+    a.send(Command::Send { body: format!("`{HOSTILE}`"), reply_to: None, mentions: Box::new([]) });
+    a.wait("the hostile message", |m| m.message(&room, HOSTILE).filter(|e| e.event_id.is_some()).map(drop));
     attach(a, &room, "cake.png", PNG);
     attach(a, &room, "../../..\\\"><script>alert(2)</script>.png", PNG);
     attach(a, &room, "recipe.txt", b"flour, eggs");
@@ -198,6 +199,7 @@ fn eventful_room(a: &mut Device, alice: &User, encrypted: bool) -> Arc<str> {
             let formatted = "<b onmouseover=alert(4)>bold</b> <a href=\"javascript:alert(5)\">link</a> \
                              <a href=\"https://example.org/?q='&quot;\">fine</a><script>alert(6)</script>";
             room.send(RoomMessageEventContent::text_html("formatted fallback", formatted)).await.expect("formatted");
+            room.send(RoomMessageEventContent::text_plain("<img src=x onerror=alert(7)> as plain text")).await.expect("plain");
             send_raw(&room, "org.matrix.msc3381.poll.start", json!({
                 "org.matrix.msc1767.text": "Which cake?",
                 "org.matrix.msc3381.poll.start": {
@@ -260,7 +262,7 @@ fn exports_every_format_and_defuses_hostile_content() {
     }
     for expected in [
         "Who brings the cake?", "I will bring it", "(edited)", "Thanks!", "🎂", "Message deleted", "1 reply in thread",
-        "Chocolate, please", "In the thread of", "&lt;script&gt;alert(&#39;xss&#39;)", "<b>bold</b>", "Which cake?", "Lemon",
+        "Chocolate, please", "In the thread of", "&lt;script&gt;alert(&#39;xss&#39;)", "&lt;img src=x onerror=alert(7)&gt; as plain text", "<b>bold</b>", "Which cake?", "Lemon",
         "Unable to decrypt", "Alice &lt;img src=x onerror=alert(3)&gt;", "created the room", "cake.png",
         "https://example.org/?q=", "Content-Security-Policy",
     ] {
@@ -288,7 +290,7 @@ fn exports_every_format_and_defuses_hostile_content() {
     assert_eq!(find("Thanks!")["reply_to"], find("I will bring it")["event_id"]);
     assert!(find("I will bring it")["edited"].is_string());
     assert_eq!(find("Chocolate, please")["thread"], root["event_id"]);
-    assert_eq!(find(HOSTILE)["content"]["body"], HOSTILE);
+    assert_eq!(find(HOSTILE)["content"]["body"], format!("`{HOSTILE}`"));
     let recipe = list.iter().find(|m| m["content"]["body"] == "recipe.txt").expect("the attachment");
     let recipe = path.join(recipe["attachment"].as_str().expect("a path"));
     assert_eq!(std::fs::read(recipe).expect("the file"), b"flour, eggs");

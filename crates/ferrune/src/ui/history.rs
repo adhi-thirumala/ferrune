@@ -174,19 +174,16 @@ pub fn panel(_s: &State, session: &Session, t: &Theme) -> El {
         .child(body)
 }
 
+fn item_key(s: &State, item: GridSectionItem) -> Cow<'_, str> {
+    let key = history(s).and_then(|history| match item {
+        GridSectionItem::Header(section) => Some(format!("month-{}", history.months.get(section)?.label)),
+        GridSectionItem::Tile { section, index } => Some(format!("file-{}", history.file(section, index)?.event)),
+    });
+    key.map_or("gone".into(), Cow::Owned)
+}
+
 fn list(t: &Theme, history: &HistoryState, files: &RoomFiles) -> El {
     let media = history.tab == FileTab::Media;
-    let key = |s: &State, item: GridSectionItem| -> Cow<'static, str> {
-        let Some(history) = self::history(s) else { return "gone".into() };
-        match item {
-            GridSectionItem::Header(section) => {
-                history.months.get(section).map_or("gone".into(), |month| format!("month-{}", month.label).into())
-            }
-            GridSectionItem::Tile { section, index } => {
-                history.file(section, index).map_or("gone".into(), |file| format!("file-{}", file.event).into())
-            }
-        }
-    };
     let build = move |s: &State, item: GridSectionItem| {
         let t = Theme::get(s.dark.get());
         let Some(history) = self::history(s) else { return el() };
@@ -217,7 +214,7 @@ fn list(t: &Theme, history: &HistoryState, files: &RoomFiles) -> El {
         .label(if media { "Media" } else { "Files" })
         .w_full()
         .gap(if media { GRID_GAP } else { 0.0 })
-        .virtual_grid_sections(sections, cell, key, build)
+        .virtual_grid_sections(sections, cell, item_key, build)
         .virtual_grid_cols(if media { GRID_COLUMNS as usize } else { 1 })
         .virtual_rows_version((history.version, media, t.dark));
     col()
