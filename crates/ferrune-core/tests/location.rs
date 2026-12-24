@@ -13,7 +13,7 @@ mod support;
 use std::{sync::Arc, time::Duration};
 
 use ferrune_core::{
-    Command, LiveLocationRequest, LocationRequest, LocationUpdate, NewRoom, Sharing,
+    Command, JoinRule, LiveLocationRequest, LocationRequest, LocationUpdate, NewRoom, Sharing,
     geo::Place,
     vm::{Content, EventRow, LiveLocation, Location, TimelineRow},
 };
@@ -31,7 +31,7 @@ fn shared_room(a: &mut Device, b: &mut Device, bob: &User) -> Arc<str> {
     a.send(Command::CreateRoom(NewRoom {
         name: "Meeting point".into(),
         topic: String::new(),
-        public: false,
+        join_rule: JoinRule::Invite,
         encrypted: true,
         space: false,
         parent: None,

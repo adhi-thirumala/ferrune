@@ -9,6 +9,7 @@ use matrix_sdk::{
         UInt, UserId,
         events::{
             MessageLikeEventType, StateEventType,
+            poll::start::PollKind,
             room::message::{FormattedBody, MessageFormat, MessageType},
         },
     },
@@ -25,7 +26,7 @@ use crate::{
     html, location,
     vm::{
         self, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, NotifyMode, Reaction, ReplyPreview,
-        ReadReceipt, RichText, RoomSummary, SendState, Shield, TextKind, ThreadInfo, TimelineRow,
+        ReadReceipt, RichText, RoomSummary, SendState, Shield, StateKind, TextKind, ThreadInfo, TimelineRow,
     },
 };
 
@@ -42,6 +43,7 @@ pub(crate) async fn room_summary(room: &Room) -> RoomSummary {
         avatar: room.avatar_url().map(|uri| MediaRef::plain(&uri)),
         is_dm,
         is_invite: room.state() == RoomState::Invited,
+        knocked: room.state() == RoomState::Knocked,
         is_space: room.is_space(),
         encrypted: room.encryption_state().is_encrypted(),
         favourite: room.is_favourite(),
@@ -88,7 +90,7 @@ async fn latest_preview(room: &Room, is_dm: bool) -> Option<LatestPreview> {
         }
     };
     let content = convert_content(&content, &sender, &profile);
-    let sender = (!is_dm && !own && !matches!(content, Content::State(_))).then(|| profile_name(&profile, &sender));
+    let sender = (!is_dm && !own && !matches!(content, Content::State { .. })).then(|| profile_name(&profile, &sender));
     Some(LatestPreview { sender, text: one_line(&content.summary()), ts: ts.0.into(), failed })
 }
 
@@ -135,16 +137,18 @@ pub(crate) fn profile_avatar(profile: &TimelineDetails<Profile>) -> Option<Media
     }
 }
 
-pub(crate) fn timeline_row(item: &TimelineItem, own: &UserId) -> TimelineRow {
+pub(crate) fn timeline_row(item: &TimelineItem, own: &UserId, can_redact_others: bool) -> TimelineRow {
     match item.kind() {
         TimelineItemKind::Virtual(VirtualTimelineItem::DateDivider(ts)) => TimelineRow::DateDivider { ts: ts.0.into() },
         TimelineItemKind::Virtual(VirtualTimelineItem::ReadMarker) => TimelineRow::ReadMarker,
         TimelineItemKind::Virtual(VirtualTimelineItem::TimelineStart) => TimelineRow::Start,
-        TimelineItemKind::Event(event) => TimelineRow::Event(Box::new(event_row(&item.unique_id().0, event, own))),
+        TimelineItemKind::Event(event) => {
+            TimelineRow::Event(Box::new(event_row(&item.unique_id().0, event, own, can_redact_others)))
+        }
     }
 }
 
-fn event_row(id: &str, event: &EventTimelineItem, own: &UserId) -> EventRow {
+pub(crate) fn event_row(id: &str, event: &EventTimelineItem, own: &UserId, can_redact_others: bool) -> EventRow {
     let sender = event.sender();
     let profile = event.sender_profile();
     let content = event.content();
@@ -177,7 +181,7 @@ fn event_row(id: &str, event: &EventTimelineItem, own: &UserId) -> EventRow {
             senders: senders.keys().map(|s| Arc::from(s.as_str())).collect(),
         })
         .collect();
-    let converted = convert_content(content, sender, profile);
+    let converted = convert_content_with(content, sender, profile, Some(own), can_redact_others, event.is_editable());
     EventRow {
         id: Arc::from(id),
         item: ItemKey(event.identifier()),
@@ -187,13 +191,16 @@ fn event_row(id: &str, event: &EventTimelineItem, own: &UserId) -> EventRow {
         sender_avatar: profile_avatar(profile),
         own: event.is_own(),
         ts: event.timestamp().0.into(),
-        edited: content.as_message().is_some_and(|m| m.is_edited()),
+        edited: content.as_message().is_some_and(|m| m.is_edited()) || content.as_poll().is_some_and(|p| p.is_edit()),
         reply,
         thread,
         reactions,
         receipts: receipts(event),
         send: match event.send_state() {
             None => SendState::Remote,
+            Some(EventSendState::NotSentYet { progress: Some(upload) }) if upload.progress.total > 0 => {
+                SendState::Uploading { sent: upload.progress.current as u64, total: upload.progress.total as u64 }
+            }
             Some(EventSendState::NotSentYet { .. }) => SendState::Sending,
             Some(EventSendState::SendingFailed { error, is_recoverable }) => {
                 SendState::Failed { recoverable: *is_recoverable, reason: error.to_string().into() }
@@ -236,6 +243,19 @@ fn shield(state: TimelineEventShieldState) -> Shield {
 }
 
 pub(crate) fn convert_content(content: &TimelineItemContent, sender: &UserId, profile: &TimelineDetails<Profile>) -> Content {
+    convert_content_with(content, sender, profile, None, false, false)
+}
+
+/// Converts an item for a timeline row, where the viewer's own ID, moderation rights and edit
+/// permission shape what a poll offers them.
+fn convert_content_with(
+    content: &TimelineItemContent,
+    sender: &UserId,
+    profile: &TimelineDetails<Profile>,
+    own: Option<&UserId>,
+    can_redact_others: bool,
+    can_edit: bool,
+) -> Content {
     match content {
         TimelineItemContent::MsgLike(msglike) => match &msglike.kind {
             MsgLikeKind::Message(message) => message_content(message.msgtype()),
@@ -254,11 +274,7 @@ pub(crate) fn convert_content(content: &TimelineItemContent, sender: &UserId, pr
                 })
             }
             MsgLikeKind::Poll(poll) => {
-                let results = poll.results();
-                Content::Poll {
-                    question: results.question.into(),
-                    answers: results.answers.into_iter().map(|a| Arc::from(a.text)).collect(),
-                }
+                Content::Poll(poll_content(poll, sender, own, can_redact_others, can_edit))
             }
             MsgLikeKind::Redacted => Content::Redacted,
             MsgLikeKind::UnableToDecrypt(encrypted) => Content::Undecryptable { reason: utd_reason(encrypted) },
@@ -283,36 +299,81 @@ pub(crate) fn convert_content(content: &TimelineItemContent, sender: &UserId, pr
                 Some(MembershipChange::KnockDenied) => format!("{actor} rejected {who}'s request to join"),
                 _ => format!("{who} changed their membership"),
             };
-            Content::State(text.into())
+            Content::State { kind: StateKind::Membership, text: text.into() }
         }
         TimelineItemContent::ProfileChange(change) => {
             let who = change.user_id().localpart();
-            let text = match (change.displayname_change(), change.avatar_url_change()) {
-                (Some(name), _) => match (&name.old, &name.new) {
-                    (Some(old), Some(new)) => format!("{old} changed their display name to {new}"),
-                    (None, Some(new)) => format!("{who} set their display name to {new}"),
-                    (Some(old), None) => format!("{old} removed their display name"),
-                    (None, None) => format!("{who} changed their display name"),
-                },
-                (None, Some(_)) => format!("{} changed their profile picture", profile_name(profile, sender)),
-                (None, None) => format!("{who} updated their profile"),
+            let (kind, text) = match (change.displayname_change(), change.avatar_url_change()) {
+                (Some(name), _) => {
+                    let text = match (&name.old, &name.new) {
+                        (Some(old), Some(new)) => format!("{old} changed their display name to {new}"),
+                        (None, Some(new)) => format!("{who} set their display name to {new}"),
+                        (Some(old), None) => format!("{old} removed their display name"),
+                        (None, None) => format!("{who} changed their display name"),
+                    };
+                    (StateKind::DisplayName, text)
+                }
+                (None, Some(_)) => (StateKind::Avatar, format!("{} changed their profile picture", profile_name(profile, sender))),
+                (None, None) => (StateKind::Other, format!("{who} updated their profile")),
             };
-            Content::State(text.into())
+            Content::State { kind, text: text.into() }
         }
         TimelineItemContent::OtherState(state) => {
             let actor = profile_name(profile, sender);
-            Content::State(state_text(&actor, state.content()).into())
+            Content::State { kind: StateKind::Other, text: state_text(&actor, state.content()).into() }
         }
         TimelineItemContent::FailedToParseMessageLike { event_type, .. } => {
             Content::Unsupported(format!("Couldn't read this {event_type} event").into())
         }
         TimelineItemContent::FailedToParseState { event_type, .. } => {
-            Content::State(format!("Couldn't read this {event_type} change").into())
+            Content::State { kind: StateKind::Other, text: format!("Couldn't read this {event_type} change").into() }
         }
         TimelineItemContent::CallInvite => Content::Call(format!("{} started a call", profile_name(profile, sender)).into()),
         TimelineItemContent::RtcNotification { .. } => {
             Content::Call(format!("{} started a call", profile_name(profile, sender)).into())
         }
+    }
+}
+
+fn poll_content(
+    poll: &matrix_sdk_ui::timeline::PollState,
+    sender: &UserId,
+    own: Option<&UserId>,
+    can_redact_others: bool,
+    can_edit: bool,
+) -> vm::Poll {
+    let results = poll.results();
+    let ended = results.end_time.is_some();
+    let votes_of = |id: &str| results.votes.get(id).map_or(0, Vec::len);
+    let max_votes = results.answers.iter().map(|answer| votes_of(&answer.id)).max().unwrap_or(0);
+    let total_votes: u32 = results.answers.iter().map(|answer| votes_of(&answer.id) as u32).sum();
+    let answers: Box<[vm::PollAnswer]> = results
+        .answers
+        .iter()
+        .map(|answer| {
+            let voters = results.votes.get(&answer.id).map_or(&[][..], Vec::as_slice);
+            let votes = voters.len() as u32;
+            vm::PollAnswer {
+                id: Arc::from(answer.id.as_str()),
+                text: Arc::from(answer.text.as_str()),
+                votes,
+                mine: own.is_some_and(|own| voters.iter().any(|voter| voter == own)),
+                winner: ended && votes > 0 && votes as usize == max_votes,
+            }
+        })
+        .collect();
+    let disclosed = matches!(results.kind, PollKind::Disclosed);
+    let max_selections = u32::try_from(results.max_selections).unwrap_or(u32::MAX);
+    let own_poll = own.is_some_and(|own| own == sender);
+    vm::Poll {
+        question: Arc::from(results.question),
+        answers,
+        total_votes,
+        disclosed,
+        max_selections,
+        ended,
+        can_end: !ended && (own_poll || can_redact_others),
+        can_edit,
     }
 }
 
@@ -437,7 +498,7 @@ fn message_content(msgtype: &MessageType) -> Content {
             })
         }
         MessageType::Location(shared) => Content::Location(location::shared(shared)),
-        MessageType::VerificationRequest(_) => Content::State("Requested verification".into()),
+        MessageType::VerificationRequest(_) => Content::State { kind: StateKind::Other, text: "Requested verification".into() },
         other => Content::Text { kind: TextKind::Text, body: RichText::plain_text(other.body()), only_emoji: false },
     }
 }
@@ -482,6 +543,7 @@ impl vm::RoomDetails {
             }),
             can_redact_others: power.as_ref().is_some_and(|p| p.user_can_redact_event_of_other(&own)),
             is_invite: room.state() == RoomState::Invited,
+            knocked: room.state() == RoomState::Knocked,
             inviter,
             tombstoned: room.successor_room().is_some(),
             is_space: room.is_space(),
@@ -490,6 +552,8 @@ impl vm::RoomDetails {
             favourite: room.is_favourite(),
             low_priority: room.is_low_priority(),
             notify: notify_mode(room),
+            unread_messages: room.num_unread_messages(),
+            unread_mentions: room.num_unread_mentions(),
             pinned: room.pinned_event_ids().unwrap_or_default().iter().map(|id| Arc::from(id.as_str())).collect(),
             perms: power.as_ref().map_or_else(Default::default, |p| vm::Permissions {
                 invite: p.user_can_invite(&own),
@@ -499,6 +563,8 @@ impl vm::RoomDetails {
                     .into_iter()
                     .all(|kind| p.user_can_send_state(&own, kind)),
                 pin: p.user_can_send_state(&own, StateEventType::RoomPinnedEvents),
+                roles: p.user_can_send_state(&own, StateEventType::RoomPowerLevels),
+                upgrade: p.user_can_send_state(&own, StateEventType::RoomTombstone),
             }),
         }
     }

@@ -28,7 +28,7 @@ use crate::{
     locator::Locator,
     theme::{Theme, font},
     ui::{
-        time,
+        composer, time,
         widgets::{self, Kind, avatar, button_disabled, field, icon_button},
     },
 };
@@ -140,7 +140,8 @@ struct Tiles {
 
 enum Slot {
     Pending,
-    Ready { image: Image, used: Cell<u64> },
+    /// `image` is the decode behind `pixels`, which stay blank until it is done.
+    Ready { pixels: Pixels, _image: Option<Image>, used: Cell<u64> },
     Failed,
 }
 
@@ -152,9 +153,9 @@ const STAND_INS: u8 = 4;
 impl Tiles {
     fn ready(&self, tile: TileId) -> Option<Pixels> {
         match self.slots.borrow().get(&tile)? {
-            Slot::Ready { image, used } => {
+            Slot::Ready { pixels, used, .. } => {
                 used.set(self.loaded.get());
-                Some(image.pixels().clone())
+                Some(pixels.clone())
             }
             Slot::Pending | Slot::Failed => None,
         }
@@ -180,12 +181,11 @@ impl Tiles {
         })
     }
 
-    fn insert(&mut self, tile: TileId, image: Option<Image>) {
+    fn insert(&mut self, tile: TileId, slot: impl FnOnce(Cell<u64>) -> Slot) {
         let loaded = self.loaded.get() + 1;
         self.loaded.set(loaded);
         let slots = self.slots.get_mut();
-        let slot = image.map_or(Slot::Failed, |image| Slot::Ready { image, used: Cell::new(loaded) });
-        slots.insert(tile, slot);
+        slots.insert(tile, slot(Cell::new(loaded)));
         if slots.len() > MAX_TILES {
             let mut ready: Vec<(u64, TileId)> = slots
                 .iter()
@@ -228,7 +228,10 @@ pub fn apply(s: &mut State, update: LocationUpdate, _tx: &mut Tx) {
             if let Err(err) = result {
                 tracing::debug!("a map tile failed: {err}");
             }
-            state.tiles.insert(tile, image);
+            state.tiles.insert(tile, |used| match image {
+                Some(image) => Slot::Ready { pixels: image.pixels().clone(), _image: Some(image), used },
+                None => Slot::Failed,
+            });
         }
         LocationUpdate::LiveAllowed { room, allowed } => {
             if let Some(Open::Share(share)) = &mut state.dialog
@@ -923,10 +926,10 @@ fn send_place(s: &mut State, tx: &mut Tx) {
         ComposerMode::Reply(row) => event(row).and_then(|event| event.event_id.clone()),
         _ => None,
     };
-    if reply_to.is_some() {
-        target.mode = ComposerMode::Normal;
-    }
     let timeline = if target.is_thread { "thread-timeline" } else { "timeline" };
+    if reply_to.is_some() {
+        composer::cancel_mode(s, &view);
+    }
     s.send_in(&view, Command::Location(LocationRequest::Send { place, own, reply_to }));
     tx.scroll_to_bottom(timeline);
 }
@@ -1030,15 +1033,16 @@ pub fn preview_maps(s: &mut State, places: &[Place], draw: impl Fn(TileId) -> Ve
         attribution: "© OpenStreetMap contributors".into(),
         attribution_url: Some("https://www.openstreetmap.org/copyright".into()),
     };
-    let tiles: Vec<_> = places
+    let tiles: Vec<TileId> = places
         .iter()
         .flat_map(|place| Camera::new(*place, PLACE_ZOOM).tiles(MAP[0].into(), MAP[1].into(), source.tile_size.into(), source.max_level))
-        .filter_map(|placed| Some((placed.tile, s.images.cache()?.rgba(256, 256, draw(placed.tile)))))
+        .map(|placed| placed.tile)
         .collect();
     let Some(state) = state(s) else { return };
     state.source = Source::Ready(source);
-    for (tile, image) in tiles {
-        state.tiles.insert(tile, Some(image));
+    for tile in tiles {
+        let pixels = Pixels::from_rgba(256, 256, draw(tile));
+        state.tiles.insert(tile, |used| Slot::Ready { pixels, _image: None, used });
     }
 }
 
@@ -1068,5 +1072,140 @@ pub fn preview_sharing(s: &mut State, until: i64) {
     let Some(room) = s.session().and_then(|session| session.selected.clone()) else { return };
     if let Some(state) = state(s) {
         state.sharing = Arc::new([Sharing { room, name: "Design".into(), until, failing: false, stopping: false }]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Env, Mods, Runtime, a11y::Action};
+
+    use super::*;
+    use crate::ui::{self, scenes::SCENES};
+
+    const ROOM: &str = "!design:example.org";
+
+    fn window(scene: &str) -> Runtime<State> {
+        let mut state = State::new(None, crate::desktop::Desktop::new(rune::prefs::Prefs::memory(), "logs".into()));
+        SCENES.iter().find(|(name, _)| *name == scene).expect("scene").1(&mut state);
+        let mut rt = Runtime::new(state, ui::view, (1280.0, 820.0), Env { system_dark: false, scale: 1.0 });
+        settle(&mut rt);
+        rt
+    }
+
+    fn settle(rt: &mut Runtime<State>) {
+        for _ in 0..60 {
+            rt.frame(1.0 / 30.0);
+        }
+    }
+
+    fn rect(rt: &Runtime<State>, key: &str) -> Option<[f32; 4]> {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect)
+    }
+
+    fn press(rt: &mut Runtime<State>, key: &str) {
+        assert!(rt.accessibility_action(key, Action::Click, None), "{key} can be pressed");
+        settle(rt);
+    }
+
+    fn enter(rt: &mut Runtime<State>, typed: &str) {
+        assert!(rt.accessibility_action("location-entry", Action::Focus, None));
+        for c in typed.chars() {
+            rt.key(KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() });
+        }
+        settle(rt);
+    }
+
+    fn picked(rt: &mut Runtime<State>) -> Option<Place> {
+        share_mut(&mut rt.state).expect("the share dialog").place.map(|(place, _)| place)
+    }
+
+    fn banner_shown(rt: &Runtime<State>) -> bool {
+        rect(rt, "live-location-banner").is_some()
+    }
+
+    #[test]
+    fn no_map_loads_before_it_is_allowed_and_once_is_enough() {
+        let mut rt = window("location-ask");
+        assert!(rect(&rt, "pin-map-show").is_some() && rect(&rt, "own-map-show").is_some());
+        assert!(!rt.state.session().expect("signed in").features.location.asked.get(), "nothing asks where tiles come from");
+        press(&mut rt, "pin-map-show");
+        assert!(rt.state.desktop.prefs.maps);
+        assert!(rect(&rt, "own-map-show").is_none(), "every card shows its map");
+        assert!(rt.state.session().expect("signed in").features.location.asked.get());
+    }
+
+    #[test]
+    fn typing_a_place_and_sharing_it_answers_the_message() {
+        let mut rt = window("location-share-ask");
+        let view = rt.state.view_mut(ROOM).expect("the room");
+        view.mode = ComposerMode::Reply(view.items[2].clone());
+        enter(&mut rt, "nowhere");
+        assert_eq!(picked(&mut rt), None);
+        assert!(!rt.accessibility_action("location-send", Action::Click, None), "there is nothing to share yet");
+        share_mut(&mut rt.state).expect("the share dialog").entry.clear();
+        enter(&mut rt, "https://www.openstreetmap.org/#map=17/48.8584/2.2945");
+        assert_eq!(picked(&mut rt), Place::new(48.8584, 2.2945));
+        press(&mut rt, "location-send");
+        assert!(rect(&rt, "location-entry").is_none(), "the dialog closes");
+        assert!(matches!(rt.state.view_mut(ROOM).expect("the room").mode, ComposerMode::Normal), "the reply is sent");
+    }
+
+    #[test]
+    fn moving_the_map_moves_the_pin_and_zooming_does_not() {
+        let mut rt = window("location-share");
+        let start = picked(&mut rt).expect("the scene picks a place");
+        let [x, y, w, h] = rect(&rt, "location-map").expect("the map");
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        rt.pointer_down(x, y);
+        rt.pointer_move(x - 60.0, y + 40.0);
+        rt.pointer_up(x - 60.0, y + 40.0);
+        settle(&mut rt);
+        let moved = picked(&mut rt).expect("still a place");
+        assert!(moved.longitude() > start.longitude() && moved.latitude() > start.latitude(), "{moved:?}");
+        press(&mut rt, "location-zoom-in");
+        let map = &share_mut(&mut rt.state).expect("the share dialog").map;
+        assert_eq!(map.camera.zoom(), PLACE_ZOOM + 1.0);
+        let centre = map.camera.centre();
+        assert!((centre.latitude() - moved.latitude()).abs() < 1e-9 && (centre.longitude() - moved.longitude()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_live_share_waits_for_a_position_and_never_gets_stuck() {
+        let mut rt = window("location-share");
+        press(&mut rt, "location-live-start");
+        assert!(banner_shown(&rt), "the room says it is looking for this computer");
+        press(&mut rt, "live-location-cancel");
+        assert!(!banner_shown(&rt));
+
+        let wait = |rt: &mut Runtime<State>| {
+            rt.update(|s, _| preview_share(s, None));
+            settle(rt);
+            press(rt, "location-live-start");
+        };
+        wait(&mut rt);
+        rt.update(|s, _| not_located(s, "denied", true));
+        settle(&mut rt);
+        assert!(!banner_shown(&rt) && rt.state.toasts.iter().any(|toast| toast.text == "denied"));
+
+        wait(&mut rt);
+        rt.update(|s, _| located(s, Place::new(1.0, 2.0).expect("on Earth")));
+        settle(&mut rt);
+        assert!(banner_shown(&rt), "the server hasn't answered yet");
+        // The server refused.
+        rt.update(|s, tx| apply(s, LocationUpdate::Sharing(Arc::new([])), tx));
+        settle(&mut rt);
+        assert!(!banner_shown(&rt));
+
+        let until = now() + 60_000;
+        rt.update(|s, _| preview_sharing(s, until));
+        settle(&mut rt);
+        assert!(banner_shown(&rt) && rect(&rt, "live-location-stop").is_some() && rect(&rt, "live-location-reminder").is_some());
+    }
+
+    #[test]
+    fn a_live_location_disappears_from_the_map_when_it_ends() {
+        let rt = window("location-live");
+        assert!(rect(&rt, "live-map").is_some());
+        assert!(rect(&rt, "ended-map").is_none(), "nobody sees where someone was after they stopped");
     }
 }

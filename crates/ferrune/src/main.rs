@@ -12,6 +12,7 @@ mod icons;
 mod locator;
 mod media;
 mod secrets;
+mod sounds;
 mod theme;
 mod ui;
 
@@ -43,7 +44,7 @@ fn main() {
         scenes: ui::scenes::SCENES,
         ..AppSpec::new("Ferrune", (1280.0, 820.0), || State::new(None, Desktop::new(Prefs::memory(), "logs".into())), ui::view)
     };
-    let mut app = App::new(spec);
+    let mut app = App::new(spec).on_popup_menu(|s: &mut State, menu, _: &mut Tx| s.popup_menu = Some(menu));
     if headless {
         app.run();
         return;
@@ -88,7 +89,10 @@ fn main() {
         }
     };
     app = app.init(move || State::new(Some(engine), desktop)).on_ready(move |_| {
-        handle.update(|s: &mut State, _| s.send(Command::Restore));
+        handle.update(|s: &mut State, tx: &mut Tx| {
+            s.desktop.apply_fonts(tx);
+            s.send(Command::Restore);
+        });
     });
     app.run();
 }

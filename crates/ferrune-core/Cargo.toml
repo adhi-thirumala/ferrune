@@ -28,6 +28,7 @@ linkify.workspace = true
 mime_guess.workspace = true
 imagesize.workspace = true
 jiff.workspace = true
+pulldown-cmark.workspace = true
 ferrune-call.workspace = true
 sha2.workspace = true
 base64.workspace = true
@@ -35,6 +36,7 @@ hex.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+wiremock.workspace = true
 tracing-subscriber.workspace = true
 
 [lints]

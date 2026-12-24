@@ -25,6 +25,7 @@ use crate::{
         create_room::RoomDialog,
         emoji_picker::EmojiState,
         lightbox::Lightbox,
+        navigate::Navigation,
         room_info::RightPanel,
         settings::{SettingsData, SettingsView},
         switcher::Switcher,
@@ -42,6 +43,9 @@ pub struct State {
     next_toast: u64,
     pub desktop: Desktop,
     pub calls: crate::ui::call::Calls,
+    /// The open context menu where the system has no native ones (Linux).
+    pub popup_menu: Option<rune::PopupMenuRequest>,
+    pub sounds: crate::sounds::Sounds,
 }
 
 pub enum Phase {
@@ -56,7 +60,16 @@ pub enum Phase {
 pub enum LoginStep {
     Server,
     Credentials,
+    /// Signing in, or creating an account, in the browser.
     Browser,
+    /// The "Create account" form.
+    Register,
+    /// A step the server asks for to create the account.
+    Stage,
+    /// "Forgot password?": where to send the email.
+    ResetEmail,
+    /// The email is sent: the new password.
+    ResetPassword,
 }
 
 pub struct Login {
@@ -69,6 +82,12 @@ pub struct Login {
     pub error: Option<String>,
     /// Why the last session ended, shown once above the form.
     pub notice: Option<String>,
+    /// Creating an account rather than signing in.
+    pub creating: bool,
+    /// Cancellations the engine hasn't confirmed yet; what it reports until then is outdated.
+    pub cancelling: u32,
+    pub register: crate::ui::login::Registration,
+    pub reset: crate::ui::login::Reset,
 }
 
 impl Login {
@@ -82,6 +101,10 @@ impl Login {
             busy: false,
             error: None,
             notice,
+            creating: false,
+            cancelling: 0,
+            register: Default::default(),
+            reset: Default::default(),
         }
     }
 }
@@ -142,6 +165,7 @@ pub struct RoomView {
     pub typing: Typing,
     pub composer: TextEdit,
     pub mode: ComposerMode,
+    pub compose: crate::ui::composer::ViewComposer,
     pub at_bottom: bool,
     /// The message row under the pointer, which shows its action bar.
     pub hover: Option<Arc<str>>,
@@ -162,6 +186,7 @@ pub struct RoomView {
     pub is_thread: bool,
     /// The right panel: room info, members, threads and the open thread.
     pub right: RightPanel,
+    pub nav: Navigation,
 }
 
 impl RoomView {
@@ -175,6 +200,7 @@ impl RoomView {
             typing: Typing::default(),
             composer: TextEdit::default(),
             mode: ComposerMode::Normal,
+            compose: Default::default(),
             at_bottom: true,
             hover: None,
             menu: None,
@@ -186,6 +212,7 @@ impl RoomView {
             drop_hover: false,
             is_thread,
             right: RightPanel::default(),
+            nav: Navigation::default(),
         }
     }
 }
@@ -204,6 +231,11 @@ pub struct Toast {
 
 impl State {
     pub fn new(engine: Option<Engine>, desktop: Desktop) -> Self {
+        // Sent before any room opens; the engine keeps it across sessions, and the UI
+        // re-sends the saved preference on every launch.
+        if let Some(engine) = &engine {
+            engine.send(Command::SetPrivacy(desktop.prefs.privacy()));
+        }
         Self {
             engine,
             dark: Cell::new(false),
@@ -213,6 +245,8 @@ impl State {
             next_toast: 0,
             desktop,
             calls: crate::ui::call::Calls::default(),
+            popup_menu: None,
+            sounds: crate::sounds::Sounds::default(),
         }
     }
 
@@ -259,13 +293,17 @@ impl State {
 
     /// Opens room `id` and puts the caret in its composer, so the user can start typing.
     pub fn open_room(&mut self, id: Arc<str>, tx: &mut Tx) {
+        let rich = self.desktop.prefs.rich_text;
+        crate::ui::knocks::navigated(self);
         let Some(session) = self.session_mut() else { return };
         tx.focus("composer", false);
         if session.selected.as_deref() == Some(&*id) {
             return;
         }
         session.selected = Some(id.clone());
-        session.room = Some(RoomView::new(id.clone(), false));
+        let mut view = RoomView::new(id.clone(), false);
+        crate::ui::composer::prepare(&mut view, rich);
+        session.room = Some(view);
         self.send(Command::OpenRoom(id));
     }
 
@@ -288,35 +326,17 @@ impl State {
             Event::LoggedOut { reason } => {
                 self.images.clear();
                 self.calls.end();
+                self.sounds.stop();
                 self.desktop.set_badge(0);
                 self.phase = Phase::Login(Box::new(Login::new(reason)));
                 tx.set_title("Ferrune");
             }
-            Event::Server(result) => {
-                if let Phase::Login(login) = &mut self.phase {
-                    login.busy = false;
-                    match result {
-                        Ok(info) => {
-                            login.info = Some(info);
-                            login.step = LoginStep::Credentials;
-                            login.error = None;
-                            tx.focus("login-user", false);
-                        }
-                        Err(err) => login.error = Some(err),
-                    }
-                }
-            }
-            Event::LoginFailed(err) => {
-                if let Phase::Login(login) = &mut self.phase {
-                    login.busy = false;
-                    if login.step == LoginStep::Browser {
-                        login.step = LoginStep::Credentials;
-                    }
-                    login.error = Some(err);
-                }
-            }
+            Event::Server(result) => crate::ui::login::server_found(self, result, tx),
+            Event::LoginFailed(err) => crate::ui::login::failed(self, err),
+            Event::OpenUrl(_) if crate::ui::login::unwanted_page(self) => {}
             Event::OpenUrl(url) => {
-                if let Err(err) = tx.open_url(&url) {
+                // Sign-in pages carry secrets in their address.
+                if let Err(err) = tx.open_url_redacted(&url) {
                     self.toast(format!("Couldn't open your browser ({err:?}). Open this link: {url}"), true);
                 }
             }
@@ -373,6 +393,8 @@ impl State {
                         self.send(command);
                     }
                 }
+                // A room may have been muted or unmuted while it rings.
+                crate::sounds::refresh(self);
             }
             Event::SwitcherRooms { query, rooms } => crate::ui::switcher::apply(self, &query, rooms),
             Event::RoomCount(count) => {
@@ -396,22 +418,13 @@ impl State {
                     crate::ui::room_info::want_pins(self);
                 }
             }
-            Event::Timeline { room, diffs } => {
-                if let Some(view) = self.room_mut().filter(|view| view.id == room) {
-                    for diff in diffs {
-                        diff.apply(&mut view.items);
-                    }
-                    view.version += 1;
-                    if view.items.len() < 30 && view.pagination == Pagination::Idle {
-                        self.send(Command::Paginate);
-                    }
-                }
-            }
-            Event::Pagination { room, state } => {
-                if let Some(view) = self.room_mut().filter(|view| view.id == room) {
-                    view.pagination = state;
-                }
-            }
+            event @ (Event::TimelineOpened { .. }
+            | Event::Timeline { .. }
+            | Event::ReadMarker { .. }
+            | Event::Pagination { .. }
+            | Event::PaginationNewer { .. }
+            | Event::PageLoaded { .. }
+            | Event::Jumped { .. }) => crate::ui::navigate::apply(self, event, tx),
             Event::Typing { room, typing } => {
                 if let Some(view) = self.room_mut().filter(|view| view.id == room) {
                     view.typing = typing;
@@ -452,6 +465,9 @@ impl State {
             }
             Event::Members { room, query, members } => {
                 if let Some(view) = self.room_mut().filter(|view| view.id == room) {
+                    if let Some(thread) = view.right.thread.as_deref_mut() {
+                        crate::ui::autocomplete::members(thread, &query, members.clone());
+                    }
                     crate::ui::autocomplete::members(view, &query, members);
                 }
             }
@@ -469,15 +485,21 @@ impl State {
                 crate::ui::create_room::navigated(self);
                 self.open_room(room, tx);
             }
-            event @ (Event::Spaces(_) | Event::SpaceHome(_)) => crate::ui::spaces::apply(self, event),
+            Event::NavigateToEvent { room, event } => {
+                crate::ui::create_room::navigated(self);
+                crate::ui::navigate::to_event(self, room, event, tx);
+            }
+            event @ (Event::Spaces(_) | Event::SpaceHome(_) | Event::Space(_)) => crate::ui::spaces::apply(self, event),
             event @ (Event::ThreadTimeline { .. }
             | Event::ThreadPagination { .. }
             | Event::Threads { .. }
-            | Event::ThreadsPagination { .. }) => crate::ui::threads::apply(self, event),
+            | Event::ThreadsPagination { .. }) => crate::ui::threads::apply(self, event, tx),
             event @ (Event::PinnedTimeline { .. } | Event::RoomMembers { .. } | Event::UserInfo(_)) => {
                 crate::ui::room_info::apply(self, event)
             }
-            event @ (Event::UserDirectory { .. } | Event::PublicRooms { .. }) => crate::ui::create_room::apply(self, event),
+            event @ (Event::UserDirectory { .. } | Event::PublicRooms { .. } | Event::DirectoryNetworks { .. }) => {
+                crate::ui::create_room::apply(self, event)
+            }
             event @ (Event::Call(_)
             | Event::Ring(_)
             | Event::RingEnded(_)
@@ -501,6 +523,7 @@ impl State {
                     *busy = false;
                 }
                 crate::ui::create_room::failed(self);
+                crate::ui::knocks::failed(self);
                 self.toast(text, true);
             }
         }
