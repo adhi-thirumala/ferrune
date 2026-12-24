@@ -606,6 +606,12 @@ pub(crate) fn test_ctx(sink: Sink) -> Arc<Ctx> {
             Ok(())
         }
     }
+    struct NoProbe;
+    impl crate::MediaProbe for NoProbe {
+        fn probe(&self, _: &std::path::Path, _: bool, _: (u32, u32)) -> Result<crate::MediaFacts, String> {
+            Err("no decoder".into())
+        }
+    }
     let (internal, _rx) = mpsc::unbounded_channel();
     let dir = std::env::temp_dir();
     let paths = Arc::new(Paths { data: dir.clone(), cache: dir.clone() });
@@ -618,6 +624,7 @@ pub(crate) fn test_ctx(sink: Sink) -> Arc<Ctx> {
             client_name: "Ferrune test".into(),
             client_uri: "https://ferrune.invalid".into(),
             secrets: Arc::new(NoSecrets),
+            probe: Arc::new(NoProbe),
         }),
         paths,
         internal,

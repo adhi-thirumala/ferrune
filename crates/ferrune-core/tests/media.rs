@@ -14,7 +14,7 @@ mod support;
 use std::sync::Arc;
 
 use ferrune_core::{
-    Command, NewRoom, VOICE_RATE, VoiceMessage, VoiceRequest,
+    Command, JoinRule, NewRoom, VOICE_RATE, VoiceMessage, VoiceRequest,
     vm::{Content, EventRow, Media, MediaSize, TimelineRow},
 };
 use support::{Device, User};
@@ -49,7 +49,7 @@ fn shared_room(encrypted: bool) -> (Device, Device, Arc<str>) {
     a.send(Command::CreateRoom(NewRoom {
         name: "Media".into(),
         topic: String::new(),
-        public: false,
+        join_rule: JoinRule::Invite,
         encrypted,
         space: false,
         parent: None,

@@ -121,7 +121,7 @@ fn wav_samples(wav: &[u8]) -> Result<&[u8], String> {
 }
 
 fn samples(pcm: &[u8]) -> impl Iterator<Item = i16> {
-    pcm.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]))
+    pcm.as_chunks().0.iter().copied().map(i16::from_le_bytes)
 }
 
 /// Encodes 16-bit little-endian mono samples as Ogg Opus (RFC 7845).

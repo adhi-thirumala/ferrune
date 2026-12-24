@@ -18,7 +18,7 @@ impl MediaProbe for PlatformProbe {
             let frames = rune::media::Thumbnails::request(path).at(0.0).max_size(width.max(height)).start();
             frames.wait();
             let (width, height, rgba) = frames.frame(0)?.pixels().to_rgba()?;
-            Some(Picture { width, height, rgb: rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect() })
+            Some(Picture { width, height, rgb: rgba.as_chunks().0.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect() })
         });
         Ok(MediaFacts { duration: duration(info.duration), size: info.natural_size, picture })
     }
