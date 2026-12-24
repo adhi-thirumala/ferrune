@@ -228,6 +228,7 @@ pub struct Model {
     // Encryption
     pub reset: Option<ferrune_core::IdentityReset>,
     pub identities: HashMap<Arc<str>, Arc<[ferrune_core::IdentityChange]>>,
+    pub locations: Vec<ferrune_core::LocationUpdate>,
     // Composer
     /// Stored drafts by room, as Markdown.
     pub stored_drafts: Option<Vec<(Arc<str>, String)>>,
@@ -363,6 +364,7 @@ impl Model {
             Event::Crypto(ferrune_core::CryptoUpdate::Identities { room, changes }) => {
                 self.identities.insert(room, changes);
             }
+            Event::Location(update) => self.locations.push(update),
             Event::Draft(ferrune_core::DraftUpdate::Stored(stored)) => self.stored_drafts = Some(stored.into()),
             Event::Draft(ferrune_core::DraftUpdate::Restored { view, draft }) => {
                 self.drafts.insert(view, draft);

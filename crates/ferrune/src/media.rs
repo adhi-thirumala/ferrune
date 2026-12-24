@@ -46,6 +46,11 @@ impl Images {
         }
     }
 
+    /// The decoder, for pictures kept elsewhere; `None` before the window exists.
+    pub fn cache(&self) -> Option<&ImageCache> {
+        self.cache.as_ref()
+    }
+
     /// Pixels for `media` at `size`, requesting them on a miss.
     pub fn pixels(&self, engine: Option<&Engine>, media: &MediaRef, size: MediaSize) -> Option<Pixels> {
         let key = (media.key().clone(), size);

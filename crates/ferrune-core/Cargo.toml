@@ -27,6 +27,7 @@ getrandom.workspace = true
 linkify.workspace = true
 mime_guess.workspace = true
 imagesize.workspace = true
+jiff.workspace = true
 pulldown-cmark.workspace = true
 ferrune-call.workspace = true
 sha2.workspace = true
