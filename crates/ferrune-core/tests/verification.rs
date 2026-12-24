@@ -73,11 +73,14 @@ fn trusted(user: &User, name: &str) -> Device {
 /// A trusted device of a new account and a second, untrusted one.
 fn two_devices() -> (User, Device, Device) {
     let alice = User::register("alice");
-    let a = trusted(&alice, "A");
+    let mut a = trusted(&alice, "A");
     let mut b = Device::login("B", &alice);
     b.wait("untrusted, with another device to ask", |m| {
         (m.security.trust == DeviceTrust::Unverified && m.security.has_other_devices).then_some(())
     });
+    // The SDK drops requests from a device whose keys it hasn't fetched yet, and doesn't say when
+    // it has. A person takes longer than this to ask.
+    a.settle(Duration::from_secs(1));
     (alice, a, b)
 }
 
