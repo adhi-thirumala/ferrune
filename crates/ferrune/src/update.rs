@@ -345,6 +345,7 @@ fn engine(config: UpdaterConfig, feed: Arc<dyn Feed>, store: Arc<dyn UpdateStore
 enum Owner {
     Ferrune,
     /// The package manager, or whoever unpacked it somewhere Ferrune can't write.
+    #[cfg_attr(target_os = "macos", expect(dead_code, reason = "an app bundle always belongs to itself there"))]
     Person,
 }
 
