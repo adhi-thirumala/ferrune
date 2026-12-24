@@ -11,8 +11,10 @@ use rune_update::{
 };
 use tracing::warn;
 
-use super::{CHANNEL, Installer, Log, OWNER, PUBLIC_KEYS, REPO, Source, Updates, VERSION, config, platform, trusted_keys};
+use super::{CHANNEL, Installer, Log, OWNER, PUBLIC_KEYS, REPO, Source, Updates, config, platform, trusted_keys};
 use crate::{APP_ID, app::State};
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Update work a process does instead of running the app: swapping in a new version, the Windows
 /// installer and uninstaller, and `--version`, which a new version must answer before it's

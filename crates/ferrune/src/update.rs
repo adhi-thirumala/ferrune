@@ -40,7 +40,6 @@ pub use native::{start, startup};
 #[cfg(test)]
 mod tests;
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Trusted manifest signing keys; the file documents how to make one.
 const PUBLIC_KEYS: &str = include_str!("../../../packaging/update/public-keys");
 const OWNER: &str = "adhi-thirumala";
