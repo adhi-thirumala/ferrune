@@ -24,7 +24,7 @@ use rune_kit::{RadioGroup, RadioItem};
 
 pub use self::{
     advanced::UpgradeForm,
-    leave::{DeleteDialog, DeleteStage, LeaveDialog, leave_room_or_space, open_delete, open_leave, open_left},
+    leave::{DeleteDialog, DeleteStage, LeaveDialog, leave_now, leave_room_or_space, open_delete, open_leave, open_left},
     roles::CustomLevel,
 };
 use crate::{
@@ -232,6 +232,15 @@ pub fn open(s: &mut State, room: Arc<str>) {
     state.select = None;
     state.custom = None;
     send(s, RoomSettingsRequest::Open(room));
+}
+
+/// Opens the settings of `room` with the upgrade to `version` ready to confirm.
+pub fn open_upgrade(s: &mut State, room: Arc<str>, version: Arc<str>) {
+    open(s, room);
+    if let Some(view) = view_mut(s) {
+        view.tab = Tab::Advanced;
+        view.upgrade = Some(UpgradeForm { version, invite: true, access: None, step: None });
+    }
 }
 
 pub fn close(s: &mut State) {

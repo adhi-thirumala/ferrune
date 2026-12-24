@@ -145,8 +145,8 @@ async fn last_admin(room: &Room, own: &UserId) -> bool {
     true
 }
 
-/// Leaves `room` and the older versions of it.
-pub(super) async fn leave(room: &Room, reason: Option<String>) -> matrix_sdk::Result<()> {
+/// Leaves `room` and the older versions of it, or declines the invite to it.
+pub(crate) async fn leave(room: &Room, reason: Option<String>) -> matrix_sdk::Result<()> {
     if let Some(reason) = reason {
         let mut request = leave_room::v3::Request::new(room.room_id().to_owned());
         request.reason = Some(reason);

@@ -138,6 +138,8 @@ pub(super) fn upgrade_dialog(state: &RoomSettingsState, t: &Theme, config: &Room
         };
         SelectOption::new(version.id.as_ref(), label).disabled(!fits || version.id == config.version)
     });
+    // One named in a command may not be on offer.
+    let offered = available.iter().any(|version| version.id == form.version);
     let mut menu = Vec::new();
     let picker = Select::options(VERSION, options)
         .label("Room version")
@@ -145,6 +147,7 @@ pub(super) fn upgrade_dialog(state: &RoomSettingsState, t: &Theme, config: &Room
         .width(280.0)
         .menu_width(280.0)
         .current(Some(&form.version))
+        .current_label((!offered).then(|| format!("Version {}", form.version)))
         .open(state.select.as_deref() == Some(VERSION))
         .on_toggle(|s: &mut State| super::roles::toggle_select(s, VERSION))
         .on_close(super::roles::close_select)
@@ -156,12 +159,19 @@ pub(super) fn upgrade_dialog(state: &RoomSettingsState, t: &Theme, config: &Room
         })
         .build(&t.kit(), &mut menu);
 
+    let problem = if form.version == config.version {
+        Some(format!("This {what} already has version {}.", form.version))
+    } else if config.versions.is_none() {
+        Some("Checking what your server supports…".to_owned())
+    } else {
+        (!offered).then(|| format!("Your server doesn't support version {}.", form.version))
+    };
     let intro = match &form.access {
         Some(Access::Spaces { .. }) => format!("This upgrade will allow members of selected spaces access to this {what} without an invite."),
         Some(_) => format!("This upgrade will allow people to ask to join this {what}."),
         None => format!("Upgrading a {what} is an advanced action and is usually recommended when a {what} is unstable due to bugs, missing features or security vulnerabilities."),
     };
-    let submit = if form.version == config.version {
+    let submit = if !offered || form.version == config.version {
         button_disabled(t, "room-upgrade-submit", "Upgrade", true)
     } else {
         button(t, "room-upgrade-submit", "Upgrade", Kind::Primary, true).on_press(start)
@@ -170,7 +180,7 @@ pub(super) fn upgrade_dialog(state: &RoomSettingsState, t: &Theme, config: &Room
         .gap(16.0)
         .child(form_heading(t, &format!("Upgrade {}", config.display_name), &intro))
         .child(note(t, &format!("Upgrading makes a new version of the {what}. All current messages stay in this archived one, and people have to join the new one.")))
-        .child(col().gap(6.0).items_start().child(text("New version").font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(picker))
+        .child(col().gap(6.0).items_start().child(text("New version").font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(picker).children(problem.map(|problem| hint(t, &problem))))
         .child(toggle(t, "room-upgrade-invite", &format!("Automatically invite members from this {what} to the new one"), None, form.invite, true, |s, on, _| {
             if let Some(form) = view_mut(s).and_then(|view| view.upgrade.as_mut()) {
                 form.invite = on;

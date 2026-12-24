@@ -271,7 +271,9 @@ fn room_row(s: &State, session: &Session, room: &Arc<RoomSummary>, t: &Theme) ->
         .center_y()
         .child(text(room.name.as_ref()).font(name_font).color(t.text_primary).grow(1.0).shrink().truncate())
         .child(text(timestamp).font(font::BODY_XS).color(if unread { t.text_accent } else { t.text_secondary }));
+    let draft = session.features.composer.drafts.get(&room.id).filter(|_| !selected && !room.is_invite);
     let preview: Cow<'_, str> = match (&room.latest, room.is_invite, room.knocked) {
+        _ if let Some(draft) = draft => Cow::Owned(format!("Draft: {draft}")),
         (_, true, _) => Cow::Borrowed("Invitation"),
         (_, _, true) => Cow::Borrowed("Request to join sent"),
         (Some(latest), _, _) => match &latest.sender {
@@ -347,7 +349,7 @@ pub fn room_menu(t: &Theme, room: &RoomSummary, layer: &mut Vec<El>) {
         let (a, b) = (id.clone(), id.clone());
         menu = menu
             .item(item("Accept invite", &icons::CHECK).on_select(move |s: &mut State| s.send(Command::JoinRoom(a.clone()))))
-            .item(item("Decline invite", &icons::CLOSE).danger(true).on_select(move |s: &mut State| s.send(Command::LeaveRoom(b.clone()))));
+            .item(item("Decline invite", &icons::CLOSE).danger(true).on_select(move |s: &mut State| crate::ui::room_settings::leave_now(s, b.clone())));
     } else if room.knocked {
         menu = menu.item(
             item("Cancel request", &icons::LEAVE)

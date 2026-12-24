@@ -35,6 +35,7 @@ pub use self::{
     leave::{DeleteCheck, DeleteStep, LeaveCheck, LeftRoom, Rejoin},
     upgrade::{UpgradeStep, Upgraded},
 };
+pub(crate) use self::leave::leave;
 use self::config::ServerFacts;
 use crate::{
     Event,
@@ -176,7 +177,7 @@ impl RoomSettings {
                 let Some(room) = self.room(&id) else { return };
                 ctx.tasks().spawn(async move {
                     let updates = room.subscribe_to_updates();
-                    let result = leave::leave(&room, reason).await.map_err(|err| err.to_string());
+                    let result = leave(&room, reason).await.map_err(|err| err.to_string());
                     let left = result.is_ok();
                     emit(&ctx, RoomSettingsUpdate::Left { room: id, result });
                     if left

@@ -61,6 +61,11 @@ pub fn open_leave(s: &mut State, room: Arc<str>) {
     send(s, RoomSettingsRequest::CheckLeave(room));
 }
 
+/// Leaves `room`, or declines the invite to it, without asking.
+pub fn leave_now(s: &mut State, room: Arc<str>) {
+    send(s, RoomSettingsRequest::Leave { room, reason: None, forget: false });
+}
+
 /// Asks whether to delete `room`.
 pub fn open_delete(s: &mut State, room: Arc<str>) {
     let Some(state) = state_mut(s) else { return };

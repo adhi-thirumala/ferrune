@@ -16,7 +16,10 @@ use crate::{
     app::{ComposerMode, RoomView, Session, State, event},
     icons,
     theme::{Theme, font},
-    ui::widgets::{Kind, button as compound_button, button_disabled, field, icon_button},
+    ui::{
+        composer,
+        widgets::{Kind, button as compound_button, button_disabled, field, icon_button},
+    },
 };
 
 const COLUMNS: usize = 4;
@@ -324,21 +327,10 @@ fn pick(s: &mut State, index: usize, tx: &mut Tx) {
     state.recent.insert(0, Recent { pack: entry.pack_id.clone(), sticker: entry.sticker.clone() });
     state.recent.truncate(RECENT);
 
-    let mut thread = false;
-    if let Some(room) = session.room.as_mut() {
-        thread = room.right.thread.as_ref().is_some_and(|target| target.id == view);
-        let target = if thread {
-            room.right.thread.as_deref_mut()
-        } else if room.id == view {
-            Some(room)
-        } else {
-            None
-        };
-        if let Some(target) = target
-            && matches!(target.mode, ComposerMode::Reply(_))
-        {
-            target.mode = ComposerMode::Normal;
-        }
+    let target = view_of(session, &view);
+    let thread = target.is_some_and(|target| target.is_thread);
+    if target.is_some_and(|target| matches!(target.mode, ComposerMode::Reply(_))) {
+        composer::cancel_mode(s, &view);
     }
 
     s.send_in(&view, Command::Sticker(StickerRequest::Send { sticker: entry.sticker, reply_to, thread_root }));

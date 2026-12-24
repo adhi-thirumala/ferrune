@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ferrune_core::{
-    ActionRequest, ActionUpdate, Command, EventSource, NewRoom,
+    ActionRequest, ActionUpdate, AttachmentRequest, Command, EventSource, NewRoom, Upload, UploadSource,
     vm::{Content, MediaSize},
 };
 use support::{Device, User, text_of};
@@ -149,7 +149,7 @@ fn permalink_source_forward_and_report() {
     // Forwarding uses the latest edited content.
     a.send(Command::Send { body: "Before edit".into(), reply_to: None, mentions: Box::new([]) });
     let editable = a.wait("message to edit", |m| m.message(&source_room, "Before edit").cloned());
-    a.send(Command::Edit { item: editable.item.clone(), body: "After edit".into() });
+    a.send(Command::Edit { item: editable.item.clone(), body: "After edit".into(), mentions: Box::new([]) });
     let edited_id = a.wait("edited", |m| {
         m.by_event_id(&source_room, editable.event_id.as_deref()?)
             .filter(|e| e.edited && text_of(e).as_deref() == Some("After edit"))
@@ -163,7 +163,10 @@ fn permalink_source_forward_and_report() {
 
     // Forward an encrypted image: the receiver downloads and decrypts the same bytes.
     let bytes = STANDARD.decode(PNG).expect("sample PNG");
-    a.send(Command::SendData { bytes: bytes.clone(), name: "pic.png".into() });
+    a.send(Command::Attachment(AttachmentRequest::Send(vec![Upload::new(UploadSource::Data {
+        bytes: bytes.clone().into(),
+        name: "pic.png".into(),
+    })])));
     let image_id = a.wait("image sent", |m| {
         m.events(&source_room).find_map(|e| match &e.content {
             Content::Image(media) if &*media.name == "pic.png" && e.event_id.is_some() => e.event_id.clone(),

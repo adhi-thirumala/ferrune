@@ -161,6 +161,19 @@ impl SecretStore for MemorySecrets {
     }
 }
 
+/// The timeline in the open room's message list.
+#[derive(Default)]
+#[allow(dead_code)] // Only tests/timeline.rs looks at all of it.
+pub struct Shown {
+    pub generation: u64,
+    pub live: bool,
+    pub landing: Option<ferrune_core::Landing>,
+    pub read_marker: Option<Arc<str>>,
+    pub newer: Pagination,
+    /// Pages of older and newer messages that weren't the last.
+    pub pages: [usize; 2],
+}
+
 /// Everything the engine reported so far, folded like the UI folds it.
 #[derive(Default)]
 pub struct Model {
@@ -178,6 +191,9 @@ pub struct Model {
     pub room: Option<RoomDetails>,
     pub timelines: HashMap<Arc<str>, imbl::Vector<Arc<TimelineRow>>>,
     pub pagination: HashMap<Arc<str>, Pagination>,
+    pub shown: Shown,
+    pub jumps: Vec<ferrune_core::Jump>,
+    pub event_links: Vec<(Arc<str>, Arc<str>)>,
     pub typing: HashMap<Arc<str>, Typing>,
     pub media: HashMap<Arc<str>, Result<Arc<[u8]>, String>>,
     pub sticker_packs: Option<Box<[ferrune_core::StickerPack]>>,
@@ -218,6 +234,12 @@ pub struct Model {
     pub calls_ended: usize,
     pub rings: Vec<ferrune_core::IncomingCall>,
     pub screen_sources: Option<Vec<ferrune_core::ScreenSource>>,
+    // Composer
+    /// Stored drafts by room, as Markdown.
+    pub stored_drafts: Option<Vec<(Arc<str>, String)>>,
+    /// The draft each room or thread was last opened with.
+    pub drafts: HashMap<Arc<str>, Option<ferrune_core::RestoredDraft>>,
+    pub staged: Option<(Vec<ferrune_core::StagedFile>, Option<u64>)>,
     // Message actions
     pub message_actions: Vec<ferrune_core::ActionUpdate>,
     // Link previews
@@ -246,13 +268,31 @@ impl Model {
             Event::RoomList(diffs) => diffs.into_iter().for_each(|d| d.apply(&mut self.rooms)),
             Event::RoomCount(_) => {}
             Event::Room(details) => self.room = details,
-            Event::Timeline { room, diffs } => {
+            Event::TimelineOpened { room, generation, live, landing, read_marker, rows } => {
+                assert!(generation > self.shown.generation, "generations only grow");
+                self.pagination.remove(&room);
+                self.timelines.insert(room, rows);
+                self.shown = Shown { generation, live, landing: Some(landing), read_marker, newer: Pagination::Idle, pages: [0; 2] };
+            }
+            // Late events of an earlier timeline are void.
+            Event::Timeline { generation, .. }
+            | Event::Pagination { generation, .. }
+            | Event::PaginationNewer { generation, .. }
+            | Event::PageLoaded { generation, .. }
+            | Event::ReadMarker { generation, .. }
+                if generation != self.shown.generation => {}
+            Event::Timeline { room, diffs, .. } => {
                 let rows = self.timelines.entry(room).or_default();
                 diffs.into_iter().for_each(|d| d.apply(rows));
             }
-            Event::Pagination { room, state } => {
+            Event::ReadMarker { event, .. } => self.shown.read_marker = event,
+            Event::Pagination { room, state, .. } => {
                 self.pagination.insert(room, state);
             }
+            Event::PaginationNewer { state, .. } => self.shown.newer = state,
+            Event::PageLoaded { newer, .. } => self.shown.pages[usize::from(newer)] += 1,
+            Event::Jumped { jump, .. } => self.jumps.push(jump),
+            Event::NavigateToEvent { room, event } => self.event_links.push((room, event)),
             Event::Typing { room, typing } => {
                 self.typing.insert(room, typing);
             }
@@ -318,6 +358,11 @@ impl Model {
                 self.configs.insert(config.id.clone(), *config);
             }
             Event::RoomSettings(update) => self.room_updates.push(update),
+            Event::Draft(ferrune_core::DraftUpdate::Stored(stored)) => self.stored_drafts = Some(stored.into()),
+            Event::Draft(ferrune_core::DraftUpdate::Restored { view, draft }) => {
+                self.drafts.insert(view, draft);
+            }
+            Event::Attachment(ferrune_core::AttachmentUpdate::Staged { files, limit, .. }) => self.staged = Some((files, limit)),
             Event::MessageAction(update) => self.message_actions.push(update),
             Event::UrlPreview(update) => match update {
                 ferrune_core::PreviewUpdate::Previews(answers) => {

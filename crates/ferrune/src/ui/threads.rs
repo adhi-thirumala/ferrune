@@ -4,18 +4,18 @@
 use std::{borrow::Cow, sync::Arc};
 
 use ferrune_core::{Command, Event, ThreadSummary, vm::Pagination};
-use rune::{Color, Cursor, El, ScrollPos, ScrollSpec, Tx, col, el, icon, row, text, text_input};
+use rune::{Cursor, El, ScrollPos, ScrollSpec, Tx, VisibleRows, col, el, icon, row, text};
 
 use crate::{
-    app::{ComposerMode, RoomView, State, event},
+    app::{RoomView, Session, State},
     icons,
     theme::{Theme, font},
     ui::{
-        autocomplete,
+        composer,
         message::{row_key, timeline_row},
-        polls,
+        navigate,
         room_info::{Panel, panel_header, show},
-        stickers, time,
+        time,
         widgets::{avatar, icon_button},
     },
 };
@@ -23,7 +23,7 @@ use crate::{
 /// Thread list rows, in points.
 const THREAD_ROW_H: f32 = 88.0;
 
-pub fn apply(s: &mut State, event: Event) {
+pub fn apply(s: &mut State, event: Event, tx: &mut Tx) {
     let Some(room) = s.room_mut() else { return };
     match event {
         Event::ThreadTimeline { root, diffs } => {
@@ -31,11 +31,13 @@ pub fn apply(s: &mut State, event: Event) {
                 diffs.into_iter().for_each(|diff| diff.apply(&mut thread.items));
                 thread.version += 1;
             }
+            navigate::settle_thread(s, tx);
         }
         Event::ThreadPagination { root, state } => {
             if let Some(thread) = room.right.thread.as_mut().filter(|thread| thread.id == root) {
                 thread.pagination = state;
             }
+            navigate::settle_thread(s, tx);
         }
         Event::Threads { room: id, diffs } if id == room.id => {
             diffs.into_iter().for_each(|diff| diff.apply(&mut room.right.threads));
@@ -48,9 +50,12 @@ pub fn apply(s: &mut State, event: Event) {
 
 /// Opens the thread rooted at `root` in the right panel.
 pub fn open(s: &mut State, root: Arc<str>, tx: &mut Tx) {
+    let rich = s.desktop.prefs.rich_text;
     let Some(room) = s.room_mut() else { return };
     if room.right.thread.as_ref().is_none_or(|thread| thread.id != root) {
-        room.right.thread = Some(Box::new(RoomView::new(root.clone(), true)));
+        let mut thread = RoomView::new(root.clone(), true);
+        composer::prepare(&mut thread, rich);
+        room.right.thread = Some(Box::new(thread));
         s.send(Command::OpenThread(root));
     }
     show(s, Panel::Thread);
@@ -166,7 +171,7 @@ fn thread_row(s: &State, t: &Theme, thread: &ThreadSummary) -> El {
         .on_press(move |s: &mut State, tx: &mut Tx| open(s, root.clone(), tx))
 }
 
-pub fn thread_panel(s: &State, room: &RoomView, thread: &RoomView, t: &Theme) -> El {
+pub fn thread_panel(s: &State, session: &Session, room: &RoomView, thread: &RoomView, t: &Theme) -> El {
     let rows = col()
         .key("thread-timeline-rows")
         .w_full()
@@ -187,7 +192,8 @@ pub fn thread_panel(s: &State, room: &RoomView, thread: &RoomView, t: &Theme) ->
                 }
             },
         )
-        .virtual_rows_version((thread.version, thread.hover.clone(), t.dark, s.desktop.revision));
+        .virtual_rows_version((thread.version, thread.hover.clone(), t.dark, s.desktop.revision))
+        .on_visible_rows_detail(|s: &mut State, rows: VisibleRows| navigate::on_visible_thread_rows(s, &rows));
     let mut header = col().w_full();
     if thread.pagination == Pagination::Loading {
         header = header.child(row().h(40.0).center().child(text("Loading…").font(font::BODY_SM).color(t.text_secondary)));
@@ -220,108 +226,13 @@ pub fn thread_panel(s: &State, room: &RoomView, thread: &RoomView, t: &Theme) ->
     let mut column = col().w_full().h_full().child(panel_header(t, "Thread", Some(Panel::Threads))).child(timeline);
     let can_send = room.details.as_ref().is_none_or(|d| d.can_send && !d.tombstoned);
     if can_send {
-        column = column.child(composer(t, thread));
+        column = composer::drop_target(column.child(composer::view(s, session, thread, t)), t, thread);
     }
     column
 }
 
 fn open_thread(s: &State) -> Option<&RoomView> {
     s.session()?.room.as_ref()?.right.thread.as_deref()
-}
-
-fn composer(t: &Theme, thread: &RoomView) -> El {
-    let has_text = !thread.composer.text.trim().is_empty();
-    let placeholder = match thread.mode {
-        ComposerMode::Edit { .. } => "Edit message",
-        _ => "Reply in thread…",
-    };
-    let mut column = col().px(12.0).pb(12.0).pt(4.0).gap(4.0);
-    let banner = match &thread.mode {
-        ComposerMode::Normal => None,
-        ComposerMode::Reply(target) => event(target).map(|e| (&icons::REPLY, format!("Replying to {}", e.sender_name), e.content.summary())),
-        ComposerMode::Edit { row, .. } => event(row).map(|e| (&icons::EDIT, "Editing".to_owned(), e.content.summary())),
-    };
-    if let Some((glyph, title, summary)) = banner {
-        column = column.child(
-            row()
-                .gap(8.0)
-                .px(10.0)
-                .py(6.0)
-                .center_y()
-                .radius(8.0)
-                .fill(t.bg_subtle_secondary)
-                .child(icon(glyph, 16.0).color(t.icon_secondary))
-                .child(text(title).font(font::BODY_SM_SEMI).color(t.text_primary))
-                .child(text(summary.to_string()).font(font::BODY_SM).color(t.text_secondary).grow(1.0).shrink().truncate())
-                .child(icon_button(t, "thread-mode-cancel", &icons::CLOSE, "Cancel", 24.0).on_press(|s: &mut State| {
-                    if let Some(thread) = s.room_mut().and_then(|r| r.right.thread.as_mut()) {
-                        if matches!(thread.mode, ComposerMode::Edit { .. }) {
-                            thread.composer.replace_text("");
-                        }
-                        thread.mode = ComposerMode::Normal;
-                    }
-                })),
-        );
-    }
-    let input = text_input(&thread.composer, font::MESSAGE)
-        .key("thread-composer")
-        .label(placeholder)
-        .placeholder(placeholder, t.text_secondary)
-        .color(t.text_primary)
-        .grow(1.0)
-        .shrink()
-        .min_h(24.0)
-        .max_h(200.0)
-        .py(9.0)
-        .on_edit_opt(|s: &mut State| s.room_mut().and_then(|r| r.right.thread.as_mut()).map(|t| &mut t.composer))
-        .on_submit(send);
-    let send_button = el()
-        .key("thread-send")
-        .role("button")
-        .label("Send reply")
-        .help("Send reply")
-        .focusable(has_text)
-        .disabled(!has_text)
-        .size(32.0, 32.0)
-        .radius(16.0)
-        .center()
-        .fill(if has_text { t.bg_accent } else { Color::TRANSPARENT })
-        .cursor(if has_text { Cursor::Pointer } else { Cursor::Default })
-        .child(icon(&icons::SEND_SOLID, 18.0).color(if has_text { t.icon_on_solid } else { t.icon_tertiary }))
-        .on_press(send);
-    column.child(
-        row()
-            .key("thread-composer-box")
-            .pl(12.0)
-            .pr(6.0)
-            .gap(4.0)
-            .items_end()
-            .min_h(44.0)
-            .radius(12.0)
-            .fill(t.bg_canvas)
-            .border(1.0, t.border_interactive_secondary)
-            .child(input)
-            .children(polls::button(t, thread).map(|b| b.mb(6.0)))
-            .children(stickers::button(t, thread).into_iter().map(|button| button.mb(6.0)))
-            .child(send_button.mb(6.0)),
-    )
-}
-
-fn send(s: &mut State, tx: &mut Tx) {
-    let Some(thread) = s.room_mut().and_then(|r| r.right.thread.as_mut()) else { return };
-    let (body, mentions) = autocomplete::compose(&thread.composer);
-    let body = body.trim().to_owned();
-    if body.is_empty() {
-        return;
-    }
-    let command = match std::mem::replace(&mut thread.mode, ComposerMode::Normal) {
-        ComposerMode::Normal => Command::Send { body, reply_to: None, mentions },
-        ComposerMode::Reply(row) => Command::Send { body, reply_to: event(&row).and_then(|e| e.event_id.clone()), mentions },
-        ComposerMode::Edit { item, .. } => Command::Edit { item, body },
-    };
-    thread.composer.replace_text("");
-    s.send(Command::Thread(Box::new(command)));
-    tx.scroll_to_bottom("thread-timeline");
 }
 
 /// The "Threads" button of the room header, highlighted while the thread panels are open.
