@@ -329,10 +329,53 @@ jobs:
           path: dist/*.flatpak
           if-no-files-found: error
 
+  arch:
+    name: Build Arch package
+    runs-on: ubuntu-24.04
+    needs: version
+    if: needs.version.outputs.should_release == 'true' || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build Arch package
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p arch-build srcdest dist
+          git archive --format=tar.gz --prefix="ferrune-${VERSION}/" HEAD \
+            > "srcdest/ferrune-${VERSION}.tar.gz"
+          cp packaging/arch/PKGBUILD arch-build/PKGBUILD
+          sed -i "s/^pkgver=.*/pkgver=${VERSION}/" arch-build/PKGBUILD
+          docker run --rm \
+            -v "$PWD:/work" \
+            -w /work \
+            archlinux:latest \
+            bash -euo pipefail -c '
+              pacman -Syu --noconfirm --needed \
+                base-devel git rust clang cmake nasm pkgconf linux-headers \
+                glib2 libxkbcommon wayland libxcb libx11 libxcomposite libxdamage \
+                libxext libxfixes libxrandr vulkan-icd-loader libglvnd libdrm \
+                libgbm libva fontconfig icu alsa-lib libpulse opus pipewire \
+                gstreamer gst-plugins-base
+              useradd -m builder
+              chown -R builder:builder /work/arch-build /work/srcdest /work/dist
+              su builder -c "cd /work/arch-build && SRCDEST=/work/srcdest makepkg --noconfirm --cleanbuild --nodeps"
+              cp /work/arch-build/ferrune-*.pkg.tar.zst /work/dist/
+            '
+
+      - name: Upload Arch package
+        uses: actions/upload-artifact@v7
+        with:
+          name: installers-arch
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+
   release:
     name: Publish release
     runs-on: ubuntu-24.04
-    needs: [version, build, flatpak]
+    needs: [version, build, flatpak, arch]
     if: needs.version.outputs.should_release == 'true'
     permissions:
       contents: write

@@ -216,9 +216,11 @@ Releases are automated by `.github/workflows/release.yml`. Bump `[workspace.pack
 `Cargo.toml` on `main`, or push a matching `v<version>` tag. The workflow skips versions that
 already have a GitHub Release, builds with the Nix dev shell on Linux and macOS and with MSVC on
 Windows, caches the Cargo target directory, and publishes `.deb`, `.rpm` (from
-`packaging/linux/nfpm.yaml.in`), `.dmg` (arm64 and x86_64), Windows `-setup.exe`, and Flatpak
-(`packaging/flatpak/im.ferrune.Ferrune.yaml`) installers. Run it manually with `force` to rebuild
-and re-upload an existing release; a manual run also builds the Flatpak bundle without publishing.
+`packaging/linux/nfpm.yaml.in`), `.dmg` (arm64 and x86_64), Windows `-setup.exe`, Flatpak
+(`packaging/flatpak/im.ferrune.Ferrune.yaml`), and Arch `.pkg.tar.zst` (from
+`packaging/arch/PKGBUILD`) installers. The `.deb`, `.rpm`, and Arch packages include the FreeDesktop
+desktop entry and hicolor icon. Run it manually with `force` to rebuild and re-upload an existing
+release; a manual run also builds the Flatpak and Arch packages without publishing.
 
 Signing is optional and off by default. Add repository secrets to sign releases:
 
