@@ -25,7 +25,7 @@ use tracing::{error, warn};
 
 use crate::{
     AuthRequest, AuthUpdate, Command, Config, Event, Privacy, Sink, SyncStatus, auth, crypto::Crypto, media, rooms::RoomList, secrets::Paths,
-    settings::Settings, timeline::OpenRoom, vm::Account,
+    settings::Settings, timeline::{OpenRoom, Report}, vm::Account,
     directory, room_admin,
     history::History,
     knocks::Knocks,
@@ -47,6 +47,7 @@ pub(crate) struct Ctx {
     pub paths: Arc<Paths>,
     internal: mpsc::UnboundedSender<Internal>,
     tasks: Tasks,
+    pub drafts: crate::drafts::Drafts,
     /// Shared by every session of this engine, so a re-login keeps the person's choice.
     privacy: Arc<PrivacyState>,
 }
@@ -60,6 +61,7 @@ impl Ctx {
             paths: self.paths.clone(),
             internal: self.internal.clone(),
             tasks: Tasks::default(),
+            drafts: Default::default(),
             privacy: self.privacy.clone(),
         })
     }
@@ -127,6 +129,8 @@ pub(crate) enum Internal {
     SessionRevoked(String),
     /// The selected space's rooms changed; `None` lifts the room list's space narrowing.
     SpaceRooms(Option<SpaceRooms>),
+    /// A task of the open room's timeline `generation` has something to report.
+    Timeline { generation: u64, report: Report },
 }
 
 /// The work of one context: cancelled, and waited for, when its session ends.
@@ -151,6 +155,11 @@ impl Tasks {
     /// that must finish, such as hanging up a call.
     pub fn spawn_to_end(&self, future: impl Future<Output = ()> + Send + 'static) {
         self.tracker.spawn(future);
+    }
+
+    /// Resolves once the session is ending: work run with [`Self::spawn_to_end`] should finish.
+    pub async fn ended(&self) {
+        self.cancel.cancelled().await;
     }
 
     /// Cancels the work and waits for it to wind down.
@@ -261,6 +270,7 @@ pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedRe
         paths,
         internal,
         tasks: Tasks::default(),
+        drafts: Default::default(),
         privacy: Arc::new(PrivacyState::new()),
     });
     let mut phase = Phase::LoggedOut;
@@ -305,6 +315,13 @@ pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedRe
                 Internal::SpaceRooms(rooms) => {
                     if let Phase::Active(session) = &mut phase {
                         session.rooms.set_space(rooms);
+                    }
+                }
+                Internal::Timeline { generation, report } => {
+                    if let Phase::Active(session) = &mut phase
+                        && let Some(open) = &mut session.open
+                    {
+                        open.report(generation, report).await;
                     }
                 }
             },
@@ -395,21 +412,13 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
             });
         }
         Command::VisibleRooms(ids) => session.rooms.set_visible(&session.sync, ids),
-        Command::OpenRoom(id) => {
-            session.open = None;
-            session.features.stickers.set_room(None);
-            match session.client.get_room(&room_id(&id)) {
-                Some(room) => {
-                    session.features.knocks.watch_room(&room);
-                    session.rooms.set_open(&session.sync, Some(id));
-                    let room = room.clone();
-                    session.open = Some(OpenRoom::open(ctx.clone(), room.clone()).await);
-                    session.features.stickers.set_room(Some(room));
-                }
-                None => {
-                    session.features.knocks.unwatch();
-                    ctx.error("Couldn't open room", "unknown room");
-                }
+        Command::OpenRoom(id) => open_room(ctx, session, id).await,
+        Command::JumpTo { room, event } => {
+            if session.open.as_ref().is_none_or(|open| open.id() != &*room) {
+                open_room(ctx, session, room.clone()).await;
+            }
+            if let Some(open) = &mut session.open {
+                open.handle(Command::JumpTo { room, event }).await;
             }
         }
         Command::CloseRoom => {
@@ -513,6 +522,23 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
     }
 }
 
+async fn open_room(ctx: &Arc<Ctx>, session: &mut Session, id: Arc<str>) {
+    session.open = None;
+    session.features.stickers.set_room(None);
+    match session.client.get_room(&room_id(&id)) {
+        Some(room) => {
+            session.features.knocks.watch_room(&room);
+            session.rooms.set_open(&session.sync, Some(id));
+            session.open = Some(OpenRoom::open(ctx.clone(), room.clone()).await);
+            session.features.stickers.set_room(Some(room));
+        }
+        None => {
+            session.features.knocks.unwatch();
+            ctx.error("Couldn't open room", "unknown room");
+        }
+    }
+}
+
 pub(crate) fn room_id(id: &str) -> OwnedRoomId {
     RoomId::parse(id).expect("room ids come from the engine")
 }
@@ -543,6 +569,8 @@ async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_s
     let crypto = Crypto::start(ctx.clone(), client.clone());
     let spaces = Spaces::start(ctx.clone(), client.clone()).await;
     let features = Features::start(ctx, &client);
+    client.send_queue().enable_upload_progress(true);
+    ctx.tasks().spawn(crate::drafts::announce(ctx.clone(), client.clone()));
     Ok(Session { ctx: ctx.clone(), client, sync, rooms, open: None, crypto, settings, spaces, calls, features, _watchers: watchers })
 }
 
@@ -615,6 +643,7 @@ pub(crate) fn test_ctx(sink: Sink) -> Arc<Ctx> {
         paths,
         internal,
         tasks: Tasks::default(),
+        drafts: Default::default(),
         privacy: Arc::new(PrivacyState::new()),
     })
 }

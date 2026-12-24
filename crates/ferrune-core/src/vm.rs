@@ -183,6 +183,9 @@ pub struct RoomDetails {
     pub favourite: bool,
     pub low_priority: bool,
     pub notify: NotifyMode,
+    /// Messages since the user's read receipt, and those of them that mention the user.
+    pub unread_messages: u64,
+    pub unread_mentions: u64,
     /// Pinned event IDs, in pin order.
     pub pinned: Box<[Arc<str>]>,
     pub perms: Permissions,
@@ -197,6 +200,10 @@ pub struct Permissions {
     /// Change the name, topic and avatar.
     pub edit_details: bool,
     pub pin: bool,
+    /// Change other users' power levels.
+    pub roles: bool,
+    /// Replace the room with a newer version.
+    pub upgrade: bool,
 }
 
 /// Opaque handle naming a timeline event in commands (local echo or remote event).
@@ -213,6 +220,9 @@ impl ItemKey {
 #[derive(Clone, Debug)]
 pub enum TimelineRow {
     DateDivider { ts: i64 },
+    /// The SDK's own read marker, not to be drawn: it moves as soon as messages are marked, and
+    /// lands too late where messages were missing and get filled in. The unread messages begin
+    /// after the event [`Event::ReadMarker`](crate::Event::ReadMarker) names.
     ReadMarker,
     Start,
     Event(Box<EventRow>),
@@ -385,6 +395,8 @@ pub struct ReadReceipt {
 pub enum SendState {
     Remote,
     Sending,
+    /// A file on its way to the server; the units only mean something as a fraction.
+    Uploading { sent: u64, total: u64 },
     /// `reason` is the send queue's error, shown when hovering the failure.
     Failed { recoverable: bool, reason: Arc<str> },
     Sent,

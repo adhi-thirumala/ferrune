@@ -18,7 +18,7 @@ use rune::{
 use rune_notify::{Click, Identity, Notification, NotificationImage};
 use tracing::warn;
 
-use crate::{APP_ID, app::State};
+use crate::{APP_ID, app::State, ui::navigate};
 
 /// Links the OS hands to Ferrune (`matrix:r/room:server`), and Windows notification clicks.
 pub const URL_SCHEME: &str = "matrix";
@@ -54,6 +54,10 @@ const RINGTONE: &str = "notifications.ringtone";
 const RINGTONE_VOLUME: &str = "notifications.ringtone_volume";
 const URL_PREVIEWS: &str = "timeline.url_previews";
 const CLOSE_TO_TRAY: &str = "window.close_to_tray";
+const RICH_TEXT: &str = "composer.rich_text";
+const FORMAT_BAR: &str = "composer.format_bar";
+const SPELLCHECK: &str = "composer.spellcheck";
+const SPELL_LANGUAGES: &str = "composer.spellcheck_languages";
 const DIRECTORY_SERVERS: &str = "directory.servers";
 const PLACEMENT: &str = "window.placement";
 
@@ -165,6 +169,13 @@ pub struct Preferences {
     pub url_previews: bool,
     /// Closing the window keeps Ferrune running in the tray.
     pub close_to_tray: bool,
+    /// Write messages as rich text instead of Markdown.
+    pub rich_text: bool,
+    /// Show the composer's formatting toolbar.
+    pub format_bar: bool,
+    pub spellcheck: bool,
+    /// Dictionaries to check with, as language tags; empty follows the system's languages.
+    pub spell_languages: Vec<String>,
     /// Extra room directory servers the user added.
     pub directory_servers: Vec<String>,
     pub message_layout: MessageLayout,
@@ -206,6 +217,10 @@ impl Default for Preferences {
             previews: true,
             url_previews: true,
             close_to_tray: false,
+            rich_text: false,
+            format_bar: false,
+            spellcheck: true,
+            spell_languages: Vec::new(),
             directory_servers: Vec::new(),
             message_layout: MessageLayout::Modern,
             compact_messages: false,
@@ -277,6 +292,9 @@ pub struct Desktop {
     pub logs: PathBuf,
     /// `None` until the OS has answered.
     pub login_item: Option<LoginItemStatus>,
+    /// The dictionaries there are to choose from, by language tag. Empty where the system
+    /// picks the language itself, and until they have been looked up.
+    pub dictionaries: Vec<String>,
     focused: bool,
     app: Option<AppHandle<State>>,
     window: Option<WindowHandle>,
@@ -326,8 +344,13 @@ impl Desktop {
             previews: store.get(PREVIEWS).unwrap_or(defaults.previews),
             url_previews: store.get(URL_PREVIEWS).unwrap_or(defaults.url_previews),
             close_to_tray: store.get(CLOSE_TO_TRAY).unwrap_or(defaults.close_to_tray),
+            rich_text: store.get(RICH_TEXT).unwrap_or(defaults.rich_text),
+            format_bar: store.get(FORMAT_BAR).unwrap_or(defaults.format_bar),
+            spellcheck: store.get(SPELLCHECK).unwrap_or(defaults.spellcheck),
+            spell_languages: store.get(SPELL_LANGUAGES).unwrap_or(defaults.spell_languages),
             directory_servers: store.get::<Vec<String>>(DIRECTORY_SERVERS).unwrap_or(defaults.directory_servers),
         };
+        rune::spell::set_languages(&prefs.spell_languages);
         let placement = store.get::<SavedPlacement>(PLACEMENT).map(|p| WindowPlacement {
             position: p.0,
             content_size: p.1,
@@ -344,12 +367,18 @@ impl Desktop {
             placement,
             logs,
             login_item: None,
+            dictionaries: Vec::new(),
             focused: true,
             app: None,
             window: None,
             tray: None,
             badge: 0,
         }
+    }
+
+    /// The window is the one the person is using.
+    pub fn focused(&self) -> bool {
+        self.focused
     }
 
     pub fn has_tray(&self) -> bool {
@@ -424,10 +453,17 @@ impl Desktop {
             (PREVIEWS, old.previews, new.previews),
             (URL_PREVIEWS, old.url_previews, new.url_previews),
             (CLOSE_TO_TRAY, old.close_to_tray, new.close_to_tray),
+            (RICH_TEXT, old.rich_text, new.rich_text),
+            (FORMAT_BAR, old.format_bar, new.format_bar),
+            (SPELLCHECK, old.spellcheck, new.spellcheck),
         ] {
             if old != new {
                 writes.push((key, Saved::Flag(new)));
             }
+        }
+        if old.spell_languages != new.spell_languages {
+            rune::spell::set_languages(&new.spell_languages);
+            writes.push((SPELL_LANGUAGES, Saved::List(new.spell_languages.clone())));
         }
         if old.directory_servers != new.directory_servers {
             writes.push((DIRECTORY_SERVERS, Saved::List(new.directory_servers.clone())));
@@ -502,6 +538,7 @@ impl Desktop {
             let mut note = Notification::new(id, &**title)
                 .body(body)
                 .info("room", &*notify.room)
+                .info("event", notify.event.as_deref().unwrap_or_default())
                 .group(&*notify.room)
                 .sound(sound);
             if let Some(bytes) = notify.avatar {
@@ -528,10 +565,12 @@ impl Desktop {
         let handle = app.clone();
         let spawned = rune::task::spawn("ferrune desktop setup", move || {
             let login_item = rune::login_item_status();
+            let dictionaries = rune::spell::available_languages();
             let tray = rune::task::block_on(rune::decode_rgba_scaled(TRAY_ICON, 64, ImageLimits::new()));
             let app = handle.clone();
             handle.update(move |s: &mut State, _| {
                 s.desktop.login_item = Some(login_item);
+                s.desktop.dictionaries = dictionaries;
                 match tray {
                     Ok((width, height, pixels)) => s.desktop.tray = install_tray(app, TrayIcon::rgba(width, height, pixels)),
                     Err(err) => warn!("couldn't decode the tray icon: {err}"),
@@ -593,7 +632,11 @@ fn install_tray(app: AppHandle<State>, icon: TrayIcon) -> Option<Tray> {
 fn open_from_notification(app: &AppHandle<State>, click: &Click) {
     if let Some(room) = click.get("room") {
         let room = Arc::from(room);
-        app.update(move |s: &mut State, tx: &mut Tx| s.open_room(room, tx));
+        let event = click.get("event").filter(|event| !event.is_empty()).map(Arc::from);
+        app.update(move |s: &mut State, tx: &mut Tx| match event {
+            Some(event) => navigate::to_event(s, room, event, tx),
+            None => s.open_room(room, tx),
+        });
     }
     match click.activation_token() {
         Some(token) => app.activate(token),
@@ -609,6 +652,7 @@ pub fn on_window(s: &mut State, window: WindowHandle) {
 
 pub fn on_focus(s: &mut State, focused: bool, _: &mut Tx) {
     s.desktop.focused = focused;
+    navigate::on_focus(s);
 }
 
 /// Closing the window quits, unless the person keeps Ferrune in the tray.
@@ -624,9 +668,11 @@ pub fn on_placement(s: &mut State, placement: WindowPlacement, _: &mut Tx) -> bo
     false
 }
 
-/// Saves where the window is, so the next launch reopens it there.
+/// Ends the engine, which writes unsaved drafts, and saves where the window is, so the next
+/// launch reopens it there.
 pub fn on_quit(s: &mut State, _: &mut Tx) {
     s.sounds.stop();
+    drop(s.engine.take());
     let Some(p) = s.desktop.placement else { return };
     let saved: SavedPlacement = (p.position, p.content_size, p.scale, p.maximized, p.full_screen, p.restore);
     let mut store = s.desktop.store.lock().unwrap_or_else(|e| e.into_inner());

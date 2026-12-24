@@ -25,6 +25,7 @@ use crate::{
         create_room::RoomDialog,
         emoji_picker::EmojiState,
         lightbox::Lightbox,
+        navigate::Navigation,
         room_info::RightPanel,
         security::ResetStep,
         settings::{SettingsData, SettingsView},
@@ -45,6 +46,8 @@ pub struct State {
     next_toast: u64,
     pub desktop: Desktop,
     pub calls: crate::ui::call::Calls,
+    /// The open context menu where the system has no native ones (Linux).
+    pub popup_menu: Option<rune::PopupMenuRequest>,
     pub sounds: crate::sounds::Sounds,
 }
 
@@ -166,6 +169,7 @@ pub struct RoomView {
     pub typing: Typing,
     pub composer: TextEdit,
     pub mode: ComposerMode,
+    pub compose: crate::ui::composer::ViewComposer,
     pub at_bottom: bool,
     /// The message row under the pointer, which shows its action bar.
     pub hover: Option<Arc<str>>,
@@ -186,6 +190,7 @@ pub struct RoomView {
     pub is_thread: bool,
     /// The right panel: room info, members, threads and the open thread.
     pub right: RightPanel,
+    pub nav: Navigation,
 }
 
 impl RoomView {
@@ -199,6 +204,7 @@ impl RoomView {
             typing: Typing::default(),
             composer: TextEdit::default(),
             mode: ComposerMode::Normal,
+            compose: Default::default(),
             at_bottom: true,
             hover: None,
             menu: None,
@@ -210,6 +216,7 @@ impl RoomView {
             drop_hover: false,
             is_thread,
             right: RightPanel::default(),
+            nav: Navigation::default(),
         }
     }
 }
@@ -243,6 +250,7 @@ impl State {
             next_toast: 0,
             desktop,
             calls: crate::ui::call::Calls::default(),
+            popup_menu: None,
             sounds: crate::sounds::Sounds::default(),
         }
     }
@@ -290,6 +298,7 @@ impl State {
 
     /// Opens room `id` and puts the caret in its composer, so the user can start typing.
     pub fn open_room(&mut self, id: Arc<str>, tx: &mut Tx) {
+        let rich = self.desktop.prefs.rich_text;
         crate::ui::knocks::navigated(self);
         let Some(session) = self.session_mut() else { return };
         tx.focus("composer", false);
@@ -297,7 +306,9 @@ impl State {
             return;
         }
         session.selected = Some(id.clone());
-        session.room = Some(RoomView::new(id.clone(), false));
+        let mut view = RoomView::new(id.clone(), false);
+        crate::ui::composer::prepare(&mut view, rich);
+        session.room = Some(view);
         self.send(Command::OpenRoom(id));
     }
 
@@ -412,22 +423,13 @@ impl State {
                     crate::ui::room_info::want_pins(self);
                 }
             }
-            Event::Timeline { room, diffs } => {
-                if let Some(view) = self.room_mut().filter(|view| view.id == room) {
-                    for diff in diffs {
-                        diff.apply(&mut view.items);
-                    }
-                    view.version += 1;
-                    if view.items.len() < 30 && view.pagination == Pagination::Idle {
-                        self.send(Command::Paginate);
-                    }
-                }
-            }
-            Event::Pagination { room, state } => {
-                if let Some(view) = self.room_mut().filter(|view| view.id == room) {
-                    view.pagination = state;
-                }
-            }
+            event @ (Event::TimelineOpened { .. }
+            | Event::Timeline { .. }
+            | Event::ReadMarker { .. }
+            | Event::Pagination { .. }
+            | Event::PaginationNewer { .. }
+            | Event::PageLoaded { .. }
+            | Event::Jumped { .. }) => crate::ui::navigate::apply(self, event, tx),
             Event::Typing { room, typing } => {
                 if let Some(view) = self.room_mut().filter(|view| view.id == room) {
                     view.typing = typing;
@@ -463,6 +465,9 @@ impl State {
             }
             Event::Members { room, query, members } => {
                 if let Some(view) = self.room_mut().filter(|view| view.id == room) {
+                    if let Some(thread) = view.right.thread.as_deref_mut() {
+                        crate::ui::autocomplete::members(thread, &query, members.clone());
+                    }
                     crate::ui::autocomplete::members(view, &query, members);
                 }
             }
@@ -480,11 +485,15 @@ impl State {
                 crate::ui::create_room::navigated(self);
                 self.open_room(room, tx);
             }
+            Event::NavigateToEvent { room, event } => {
+                crate::ui::create_room::navigated(self);
+                crate::ui::navigate::to_event(self, room, event, tx);
+            }
             event @ (Event::Spaces(_) | Event::SpaceHome(_) | Event::Space(_)) => crate::ui::spaces::apply(self, event),
             event @ (Event::ThreadTimeline { .. }
             | Event::ThreadPagination { .. }
             | Event::Threads { .. }
-            | Event::ThreadsPagination { .. }) => crate::ui::threads::apply(self, event),
+            | Event::ThreadsPagination { .. }) => crate::ui::threads::apply(self, event, tx),
             event @ (Event::PinnedTimeline { .. } | Event::RoomMembers { .. } | Event::UserInfo(_)) => {
                 crate::ui::room_info::apply(self, event)
             }

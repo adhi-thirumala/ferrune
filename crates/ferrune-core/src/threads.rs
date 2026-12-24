@@ -21,7 +21,7 @@ use crate::{
     Command, Event,
     convert::{convert_content, one_line, profile_avatar, profile_name},
     engine::{Ctx, Task},
-    timeline::{PAGE, TimelineEvent, can_redact_others, message_command, watch_items},
+    timeline::{PAGE, TimelineEvent, can_redact_others, message_command, next_generation, watch_items},
     vm::{MediaRef, Pagination},
 };
 
@@ -70,8 +70,9 @@ impl OpenThread {
         let timeline = room
             .timeline_builder()
             .with_focus(TimelineFocus::Thread { thread_id })
-            // Distinct item IDs from the room's timeline, which shows the root too.
-            .with_internal_id_prefix(format!("{root}/"))
+            // Distinct item IDs from the room's timeline, which shows the root too. They key the
+            // UI's rows, where a slash (as in some event IDs) would separate a path.
+            .with_internal_id_prefix(format!("{}-", next_generation()))
             .build()
             .await;
         let timeline = match timeline {
@@ -85,6 +86,7 @@ impl OpenThread {
         let own = room.own_user_id().to_owned();
         let can_redact = can_redact_others(room, &own).await;
         let items = watch_items(ctx.clone(), root.clone(), &timeline, own, can_redact, event).await;
+        crate::drafts::restore(ctx.clone(), timeline.clone(), root.clone());
         let thread = Self { ctx, root, timeline, paginating: Arc::new(AtomicBool::new(false)), _items: items };
         thread.paginate();
         Some(thread)

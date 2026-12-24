@@ -1558,6 +1558,7 @@ dependencies = [
  "matrix-sdk-base",
  "matrix-sdk-ui",
  "mime_guess",
+ "pulldown-cmark",
  "ruma",
  "serde",
  "serde_json",
