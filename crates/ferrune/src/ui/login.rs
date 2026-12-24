@@ -120,7 +120,7 @@ pub fn unwanted_page(s: &mut State) -> bool {
 /// Opens a page that signs in or finishes a step; its address is a secret.
 fn open_url(s: &mut State, url: &str, tx: &mut Tx) {
     if let Err(err) = tx.open_url_redacted(url) {
-        s.toast(tr!("Couldn't open your browser ({error}). Open this link: {url}", error = format!("{err:?}")), true);
+        s.toast(tr!("Couldn't open your browser ({error}). Open this link: {url}", error = format!("{err:?}"), url = url), true);
     }
 }
 

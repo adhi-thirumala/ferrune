@@ -86,13 +86,13 @@ pub(super) fn view(config: &RoomConfig, t: &Theme) -> El {
         let reason = locked(config, Permission::Upgrade);
         version = version
             .child(row().child(if reason.is_none() {
-                button(t, "room-settings-upgrade", &label, Kind::Secondary, false).on_press(|s: &mut State| {
+                button(t, "room-settings-upgrade", label, Kind::Secondary, false).on_press(|s: &mut State| {
                     if let Some(view) = view_mut(s) {
                         view.upgrade = view.config.as_ref().and_then(UpgradeForm::recommended);
                     }
                 })
             } else {
-                button_disabled(t, "room-settings-upgrade", &label, false)
+                button_disabled(t, "room-settings-upgrade", label, false)
             }))
             .children(reason.as_deref().map(|reason| hint(t, reason)));
     }
@@ -207,8 +207,8 @@ pub(super) fn upgrade_dialog(state: &RoomSettingsState, t: &Theme, config: &Room
     };
     let body = col()
         .gap(16.0)
-        .child(form_heading(t, &tr!("Upgrade {room}", room = config.display_name), &intro))
-        .child(note(t, &if is_space {
+        .child(form_heading(t, &tr!("Upgrade {room}", room = config.display_name), intro))
+        .child(note(t, if is_space {
             tr!("Upgrading makes a new version of the space. All current messages stay in this archived one, and people have to join the new one.")
         } else {
             tr!("Upgrading makes a new version of the room. All current messages stay in this archived one, and people have to join the new one.")

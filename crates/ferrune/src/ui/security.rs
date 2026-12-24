@@ -158,7 +158,7 @@ pub fn verify_this_device(s: &mut State) {
 
 fn open_url(s: &mut State, url: &str, tx: &mut Tx) {
     if let Err(err) = tx.open_url(url) {
-        s.toast(tr!("Couldn't open your browser ({error}). Open this link: {url}", error = format!("{err:?}")), true);
+        s.toast(tr!("Couldn't open your browser ({error}). Open this link: {url}", error = format!("{err:?}"), url = url), true);
     }
 }
 
