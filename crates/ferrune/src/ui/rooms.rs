@@ -128,19 +128,6 @@ fn filter_key(filter: RoomFilter) -> &'static str {
     }
 }
 
-fn filter_label(filter: RoomFilter) -> &'static str {
-    match filter {
-        RoomFilter::All => tr!("All"),
-        RoomFilter::Unreads => tr!("Unreads"),
-        RoomFilter::People => tr!("People"),
-        RoomFilter::Rooms => tr!("Rooms"),
-        RoomFilter::Mentions => tr!("Mentions"),
-        RoomFilter::Invites => tr!("Invites"),
-        RoomFilter::Favourites => tr!("Favourites"),
-        RoomFilter::LowPriority => tr!("Low priority"),
-    }
-}
-
 fn chip(t: &Theme, session: &Session, filter: RoomFilter) -> El {
     let selected = session.filter == filter;
     let (fill, color, border) = if selected {
@@ -161,7 +148,7 @@ fn chip(t: &Theme, session: &Session, filter: RoomFilter) -> El {
         .fill(fill)
         .border(1.0, border)
         .hover_fill(if selected { t.bg_action_primary_hovered } else { t.bg_tertiary_hovered })
-        .child(text(filter_label(filter)).font(font::BODY_SM_MEDIUM).color(color))
+        .child(text(filter.label()).font(font::BODY_SM_MEDIUM).color(color))
         .on_press(move |s: &mut State| {
             let Some(session) = s.session_mut() else { return };
             let next = if session.filter == filter { RoomFilter::All } else { filter };

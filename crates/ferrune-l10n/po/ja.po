@@ -7,11 +7,2717 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: crates/ferrune/src/app.rs
+#: crates/ferrune/src/ui/update.rs
+msgid "Couldn't open your browser ({err}). Open this link: {url}"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Match system"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Light"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Dark"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Modern"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "IRC"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Message bubbles"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "12-hour"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "24-hour"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "{n} unread message"
+msgid_plural "{n} unread messages"
+msgstr[0] ""
+
+#: crates/ferrune/src/desktop.rs
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune/src/ui/room_info.rs
+#: crates/ferrune/src/ui/rooms.rs
+#: crates/ferrune/src/ui/threads.rs
+#: crates/ferrune-core/src/history/export.rs
+msgid "{sender}: {message}"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "New message"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "{sender} sent a message"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Couldn't change launching at login: {err}"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Show Ferrune"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Quit"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Cut"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+#: crates/ferrune/src/ui/message_menu.rs
+#: crates/ferrune/src/ui/security.rs
+msgid "Copy"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Paste"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Select All"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Undo"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Redo"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Learn Spelling"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "No Guesses Found"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Spellcheck"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Spellcheck Languages"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "key"
+msgid "Ctrl"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "key"
+msgid "Shift"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Open Link"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Copy Link"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Context menu"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+#: crates/ferrune/src/ui/history.rs
+#: crates/ferrune/src/ui/lightbox.rs
+#: crates/ferrune/src/ui/room_info.rs
+#: crates/ferrune/src/ui/room_settings/leave.rs
+#: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Close"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Loading"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+#: crates/ferrune/src/ui/lightbox.rs
+#: crates/ferrune/src/ui/location.rs
+msgid "Zoom in"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+#: crates/ferrune/src/ui/lightbox.rs
+#: crates/ferrune/src/ui/location.rs
+msgid "Zoom out"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Zoom to fit"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Edit"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Window"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Minimize"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Zoom"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Bring All to Front"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Start Dictation…"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Emoji & Symbols"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Spelling and Grammar"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Check Spelling While Typing"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Substitutions"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Smart Quotes"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Smart Dashes"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Text Replacement"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "About {app}"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Services"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Hide {app}"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Hide Others"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Show All"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgctxt "menu bar"
+msgid "Quit {app}"
+msgstr ""
+
+#: crates/ferrune/src/desktop.rs
+msgid "Sign in to open Matrix links"
+msgstr ""
+
+#: crates/ferrune/src/locator.rs
+msgid "Ferrune isn't allowed to use this computer's location. You can allow it in the system's privacy settings."
+msgstr ""
+
+#: crates/ferrune/src/locator.rs
+msgid "This computer can't tell where it is."
+msgstr ""
+
+#: crates/ferrune/src/locator.rs
+msgid "This computer's location isn't known right now. Try again in a moment."
+msgstr ""
+
+#: crates/ferrune/src/ui/autocomplete.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Members"
+msgstr ""
+
+#: crates/ferrune/src/ui/autocomplete.rs
+#: crates/ferrune/src/ui/composer.rs
+msgid "Emoji"
+msgstr ""
+
+#: crates/ferrune/src/ui/autocomplete.rs
+#: crates/ferrune/src/ui/composer_dialogs.rs
+msgid "Commands"
+msgstr ""
+
+#: crates/ferrune/src/ui/autocomplete.rs
+msgid "No matching members"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Connecting…"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Reconnecting…"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Waiting for others to join"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+#: crates/ferrune-core/src/convert.rs
+msgid "{n} person"
+msgid_plural "{n} people"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/call.rs
+msgctxt "noun"
+msgid "Call"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "This call is end-to-end encrypted"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Show the chat"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgctxt "microphone"
+msgid "Muted"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "You are presenting"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "{name} is presenting"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "{name} (you)"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Their media can't be decrypted"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Mute microphone"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Unmute microphone"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Stop camera"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Start camera"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Stop sharing"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Share screen"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Audio and video settings"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Leave call"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Voice call"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Video call"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "A call is in progress"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/knocks.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Join"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Ongoing call"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "In call"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Return to call"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Video call in {room}"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Voice call in {room}"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Incoming video call"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Incoming voice call"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+#: crates/ferrune/src/ui/room.rs
+msgid "Decline"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+#: crates/ferrune/src/ui/room.rs
+msgid "Accept"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Share your screen"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Audio and video"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Looking for screens and windows…"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "There is no screen or window to share."
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgctxt "screen sharing"
+msgid "Screens"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgctxt "screen sharing"
+msgid "Windows"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "Looking for devices…"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgctxt "device"
+msgid "Microphone"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgctxt "device"
+msgid "Speaker"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgctxt "device"
+msgid "Camera"
+msgstr ""
+
+#: crates/ferrune/src/ui/call.rs
+msgid "None found"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgctxt "command category"
+msgid "Messages"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgctxt "command category"
+msgid "Actions"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgctxt "command category"
+msgid "Admin"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgctxt "command category"
+msgid "Advanced"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "<message>"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Displays action"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "[<message>]"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Prepends ¯\\_(ツ)_/¯ to a plain-text message"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Prepends (╯°□°）╯︵ ┻━┻ to a plain-text message"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Prepends ┬──┬ ノ( ゜-゜ノ) to a plain-text message"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Prepends ( ͡° ͜ʖ ͡°) to a plain-text message"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Sends a message as plain text, without interpreting it as Markdown"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Sends a message as HTML, without interpreting it as Markdown"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Sends the given message as a spoiler"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Sends the given message coloured as a rainbow"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Sends the given emote coloured as a rainbow"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "[<topic>]"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Gets or sets the room topic"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "<name>"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Sets the room name"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "<display_name>"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Changes your display name"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Changes your display name in the current room only"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "[<mxc_url>]"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Changes your profile picture in this current room only"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Changes your profile picture in all rooms"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "<user-id> [<reason>]"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Invites user with given id to current room"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "<room-address>"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Joins room with given address"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "[<room-address>]"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+#: crates/ferrune/src/ui/room_info.rs
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/room_settings/leave.rs
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Leave room"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Removes user with given id from this room"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Bans user with given id"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "<user-id>"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Unbans user with given ID"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Ignores a user, hiding their messages from you"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Stops ignoring a user, showing their messages going forward"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "<user-id> [<power-level>]"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Define the power level of a user"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Deops user with given id"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "<user-id> <message>"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Sends a message to the given user"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Opens chat with the given user"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Converts the room to a DM"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Converts the DM to a room"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Forces the current outbound group session in an encrypted room to be discarded"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "This room isn't encrypted"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "<new_version>"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Upgrades a room to a new version"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Displays list of commands with usages and descriptions"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "You don't have permission to use /{command} in this room"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "Usage: {usage}"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "No room is open"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "{user} isn't a user ID like @alice:example.org"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "You can't ignore yourself"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+msgid "You don't have permission to change the topic of this room"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Choose a profile picture"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/settings/account.rs
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Images"
+msgstr ""
+
+#: crates/ferrune/src/ui/commands.rs
+#: crates/ferrune/src/ui/composer.rs
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Couldn't open the file chooser: {err}"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Edit caption"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Edit message"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Reply to encrypted thread…"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Reply to thread…"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Send an encrypted reply…"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Send a reply…"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Send an encrypted message…"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Send a message…"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Attach files"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Hide formatting"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Show formatting"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+#: crates/ferrune/src/ui/polls.rs
+msgid "Save changes"
+msgstr "変更を保存"
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Send reply"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+#: crates/ferrune/src/ui/members.rs
+msgid "Send message"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Rich text editor"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Switch to Markdown"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Switch to the rich text editor"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Rich text"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Formatting"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Editing"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Replying to {name}"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer.rs
+#: crates/ferrune/src/ui/composer_dialogs.rs
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/history.rs
+#: crates/ferrune/src/ui/knocks.rs
+#: crates/ferrune/src/ui/location.rs
+#: crates/ferrune/src/ui/login.rs
+#: crates/ferrune/src/ui/message_menu.rs
+#: crates/ferrune/src/ui/polls.rs
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/room_settings/mod.rs
+#: crates/ferrune/src/ui/room_settings/roles.rs
+#: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/settings/mod.rs
+#: crates/ferrune/src/ui/spaces.rs
+#: crates/ferrune/src/ui/stickers.rs
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Cancel"
+msgstr "キャンセル"
+
+#: crates/ferrune/src/ui/composer.rs
+msgid "Drop file here to upload"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer_dialogs.rs
+msgid "This room has no topic."
+msgstr ""
+
+#: crates/ferrune/src/ui/composer_dialogs.rs
+#: crates/ferrune/src/ui/security.rs
+msgid "OK"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer_dialogs.rs
+msgid "Room topic"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer_dialogs.rs
+msgctxt "link"
+msgid "Text"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer_dialogs.rs
+msgctxt "link"
+msgid "Link"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer_dialogs.rs
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune/src/ui/message_menu.rs
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/settings/account.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Remove"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer_dialogs.rs
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/settings/account.rs
+#: crates/ferrune/src/ui/settings/sessions.rs
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Save"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer_dialogs.rs
+msgid "Edit link"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer_dialogs.rs
+msgid "Create a link"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer_dialogs.rs
+msgid "Unrecognised command: /{name}"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer_dialogs.rs
+msgid "You can use /help to list available commands. Did you mean to send this as a message?"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer_dialogs.rs
+msgid "Hint: Begin your message with // to start it with a slash."
+msgstr ""
+
+#: crates/ferrune/src/ui/composer_dialogs.rs
+msgid "Send as message"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer_dialogs.rs
+msgid "Unknown command"
+msgstr ""
+
+#: crates/ferrune/src/ui/composer_dialogs.rs
+msgid "Aliases: {names}"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Start chat"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "New room"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "New space"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Explore public rooms"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Invite to {name}"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Invite to this room"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Create space"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Create room"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Creating…"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "People can only join this space if you invite them."
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "People can only join this room if you invite them."
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "People can ask to join this space and an admin approves them."
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "People can ask to join this room and an admin approves them."
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Anyone can find and join this space."
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Anyone can find and join this room. Public rooms aren't encrypted."
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Name"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Topic (optional)"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Who can join"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/knocks.rs
+#: crates/ferrune/src/ui/room_info.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Invite only"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/knocks.rs
+#: crates/ferrune/src/ui/room_settings/access.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Ask to join"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/knocks.rs
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Public"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Enable end-to-end encryption"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Messages can only be read by the people in the room. This can't be turned off later."
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "It will be added to the current space."
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Create a space"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Create a room"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Name or user ID (@user:server)"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Opening the chat…"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "No one found. Try a full user ID like @user:example.org."
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "{server} (this server)"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "This server"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "That isn't a server name, like matrix.org"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Room directory"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Remove server"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "All networks"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Add server…"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "All rooms and spaces"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/spaces.rs
+#: crates/ferrune-core/src/vm.rs
+msgid "Rooms"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Spaces"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Room type"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Room directory: {label}"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Search rooms"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Server name, like matrix.org"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/rooms.rs
+#: crates/ferrune/src/ui/settings/notifications.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Add"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "No public rooms found."
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "{n} member · {rule} · {topic}"
+msgid_plural "{n} members · {rule} · {topic}"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/knocks.rs
+msgid "{n} member · {rule}"
+msgid_plural "{n} members · {rule}"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "View"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/search.rs
+msgid "Searching…"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Show more"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Joining…"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Remove {name}?"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "They can rejoin if the room is public or they're invited again."
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Ban {name}?"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "They won't be able to rejoin until they are unbanned."
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+msgid "Ban"
+msgstr ""
+
+#: crates/ferrune/src/ui/create_room.rs
+#: crates/ferrune/src/ui/message_menu.rs
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Reason (optional)"
+msgstr ""
+
+#: crates/ferrune/src/ui/emoji_picker.rs
+msgctxt "emoji category"
+msgid "Smileys & Emotion"
+msgstr ""
+
+#: crates/ferrune/src/ui/emoji_picker.rs
+msgctxt "emoji category"
+msgid "People & Body"
+msgstr ""
+
+#: crates/ferrune/src/ui/emoji_picker.rs
+msgctxt "emoji category"
+msgid "Animals & Nature"
+msgstr ""
+
+#: crates/ferrune/src/ui/emoji_picker.rs
+msgctxt "emoji category"
+msgid "Food & Drink"
+msgstr ""
+
+#: crates/ferrune/src/ui/emoji_picker.rs
+msgctxt "emoji category"
+msgid "Travel & Places"
+msgstr ""
+
+#: crates/ferrune/src/ui/emoji_picker.rs
+msgctxt "emoji category"
+msgid "Activities"
+msgstr ""
+
+#: crates/ferrune/src/ui/emoji_picker.rs
+msgctxt "emoji category"
+msgid "Objects"
+msgstr ""
+
+#: crates/ferrune/src/ui/emoji_picker.rs
+msgctxt "emoji category"
+msgid "Symbols"
+msgstr ""
+
+#: crates/ferrune/src/ui/emoji_picker.rs
+msgctxt "emoji category"
+msgid "Flags"
+msgstr ""
+
+#: crates/ferrune/src/ui/emoji_picker.rs
+msgid "Emoji picker"
+msgstr ""
+
+#: crates/ferrune/src/ui/emoji_picker.rs
+#: crates/ferrune/src/ui/rooms.rs
+#: crates/ferrune/src/ui/search.rs
+msgid "Search"
+msgstr ""
+
+#: crates/ferrune/src/ui/emoji_picker.rs
+msgid "Frequently used"
+msgstr ""
+
+#: crates/ferrune/src/ui/emoji_picker.rs
+#: crates/ferrune/src/ui/stickers.rs
+msgid "{n} result"
+msgid_plural "{n} results"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/emoji_picker.rs
+msgid "No emoji found"
+msgstr ""
+
+#: crates/ferrune/src/ui/emoji_picker.rs
+msgid "Pick an emoji"
+msgstr ""
+
+#: crates/ferrune/src/ui/format.rs
+msgctxt "formatting"
+msgid "Bold"
+msgstr ""
+
+#: crates/ferrune/src/ui/format.rs
+msgctxt "formatting"
+msgid "Italic"
+msgstr ""
+
+#: crates/ferrune/src/ui/format.rs
+msgctxt "formatting"
+msgid "Underline"
+msgstr ""
+
+#: crates/ferrune/src/ui/format.rs
+msgctxt "formatting"
+msgid "Strikethrough"
+msgstr ""
+
+#: crates/ferrune/src/ui/format.rs
+msgctxt "formatting"
+msgid "Code"
+msgstr ""
+
+#: crates/ferrune/src/ui/format.rs
+msgctxt "formatting"
+msgid "Code block"
+msgstr ""
+
+#: crates/ferrune/src/ui/format.rs
+msgctxt "formatting"
+msgid "Quote"
+msgstr ""
+
+#: crates/ferrune/src/ui/format.rs
+msgctxt "formatting"
+msgid "Bulleted list"
+msgstr ""
+
+#: crates/ferrune/src/ui/format.rs
+msgctxt "formatting"
+msgid "Numbered list"
+msgstr ""
+
+#: crates/ferrune/src/ui/format.rs
+msgctxt "formatting"
+msgid "Link"
+msgstr ""
+
+#: crates/ferrune/src/ui/format.rs
+msgid "Ctrl+Shift+{key}"
+msgstr ""
+
+#: crates/ferrune/src/ui/format.rs
+msgid "Ctrl+{key}"
+msgstr ""
+
+#: crates/ferrune/src/ui/format.rs
+msgid "{label} ({keys})"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Media"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+#: crates/ferrune/src/ui/room_info.rs
+msgid "Files"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Kind of files"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "You've reached the start of this room."
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Looking for files. Searched back to {date}."
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Looking for files…"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Couldn't load more files: {error}"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+#: crates/ferrune/src/ui/location.rs
+#: crates/ferrune/src/ui/login.rs
+#: crates/ferrune/src/ui/room_settings/leave.rs
+#: crates/ferrune/src/ui/search.rs
+#: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/settings/updates.rs
+#: crates/ferrune/src/ui/update.rs
+msgid "Try again"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Searched back to {date}."
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Keep looking"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "There may be older files."
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "No media yet"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Photos and videos shared in this room will show up here."
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "No files yet"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Documents, audio and other files shared in this room will show up here."
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "{name}, from {sender}, {date}"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Show in chat"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+#: crates/ferrune/src/ui/lightbox.rs
+#: crates/ferrune/src/ui/message.rs
+msgid "Download"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/settings/account.rs
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Couldn't open the file chooser: {error}"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+#: crates/ferrune/src/ui/room_info.rs
+msgid "Export chat"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Exporting chat"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Export successful"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Export failed"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Format"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Web page (HTML)"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Plain text"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "JSON"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Messages"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "From the beginning"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "What the timeline shows now"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "A number of recent messages"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Save messages from {room} to this computer. The export isn't encrypted, so keep it somewhere safe."
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Number of messages"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Include attachments"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Saves a folder with the messages and their files."
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Size limit for all attachments (MB)"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Size limit in megabytes"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Export"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Choose a folder for the export"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Couldn't open the folder chooser: {error}"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Web page"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Saved {done} of {total} events."
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Messages fetched so far: {messages}."
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Saving messages from {room}. This can take a while for a long history."
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Export progress"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "The export of {room} is ready. Messages: {messages}."
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Attachments saved: {attachments}."
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Attachments left out, over the size limit or unavailable: {skipped}."
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Open folder"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Couldn't open the folder: {error}"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Couldn't export the chat: {error}"
+msgstr ""
+
+#: crates/ferrune/src/ui/history.rs
+msgid "Nothing was saved."
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "Your request to join {name} was accepted. Open the invite to join."
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "Your request to join {name} was declined."
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "Restricted"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "Restricted access"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+#: crates/ferrune/src/ui/room.rs
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Request to join sent"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "An admin will need to approve your request before you can join."
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+#: crates/ferrune/src/ui/room.rs
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Cancel request"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "You've been invited to this room."
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "View invitation"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "You've been banned from this room."
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "This room requires approval to join."
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "You can't join this room without an invite."
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "Close preview"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "{name} wants to join"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "{n} people want to join"
+msgid_plural "{n} people want to join"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "Approve"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "Deny"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+#: crates/ferrune/src/ui/room_info.rs
+msgid "View all"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+#: crates/ferrune/src/ui/login/reset.rs
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Sending…"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "Send request"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "Send a request to join this room. An admin will need to approve it."
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "Message (optional)"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "Ask to join {name}"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "Join requests"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "No one is waiting to join."
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "Deny and ban"
+msgstr ""
+
+#: crates/ferrune/src/ui/knocks.rs
+msgid "Mark as seen"
+msgstr ""
+
+#: crates/ferrune/src/ui/lightbox.rs
+msgid "{date} · {time}"
+msgstr ""
+
+#: crates/ferrune/src/ui/lightbox.rs
+msgid "Couldn't load this image"
+msgstr ""
+
+#: crates/ferrune/src/ui/lightbox.rs
+#: crates/ferrune/src/ui/members.rs
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune/src/ui/settings/help.rs
+#: crates/ferrune/src/ui/threads.rs
+msgid "Loading…"
+msgstr ""
+
+#: crates/ferrune/src/ui/lightbox.rs
+#: crates/ferrune/src/ui/player.rs
+msgid "Pause"
+msgstr ""
+
+#: crates/ferrune/src/ui/lightbox.rs
+msgid "Pause {name}"
+msgstr ""
+
+#: crates/ferrune/src/ui/lightbox.rs
+#: crates/ferrune/src/ui/player.rs
+msgid "Play"
+msgstr ""
+
+#: crates/ferrune/src/ui/lightbox.rs
+msgid "Play {name}"
+msgstr ""
+
+#: crates/ferrune/src/ui/lightbox.rs
+msgctxt "sound"
+msgid "Unmute"
+msgstr ""
+
+#: crates/ferrune/src/ui/lightbox.rs
+msgctxt "sound"
+msgid "Mute"
+msgstr ""
+
+#: crates/ferrune/src/ui/lightbox.rs
+msgid "Exit full screen"
+msgstr ""
+
+#: crates/ferrune/src/ui/lightbox.rs
+msgid "Full screen"
+msgstr ""
+
+#: crates/ferrune/src/ui/lightbox.rs
+msgid "Video controls"
+msgstr ""
+
+#: crates/ferrune/src/ui/lightbox.rs
+msgid "Volume"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "15 minutes"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "1 hour"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "8 hours"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Share location"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Shared their location: {body}"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Shared a location: {body}"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Last updated at {time}"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Live until {time}"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Live location ended"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Waiting for the first position…"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Pinned location"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "{name}'s live location"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "{name}'s location"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Open {title}"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Map"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Show map"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "The map's server will see which places you look at. You can change this in Settings > Preferences."
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Couldn't load the map"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Live until {until}, last updated at {updated}"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Shared by {sender}, {time}"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Back to the place"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Copy coordinates"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Coordinates copied"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Open in browser"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Couldn't open your browser: {error}"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Finding this computer…"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Your location: {coordinates}"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "That names no place. Enter coordinates such as 51.5008, -0.1247, or a map link that contains them."
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Move the map to put the pin on a place, or enter one below."
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Enter a place below, or show the map to pick one."
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Coordinates or a map link"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "My location"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Share my location"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Share this location"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+#: crates/ferrune-core/src/vm.rs
+msgid "Live location"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "You don't have permission to share your live location in this room."
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "How long"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Share live location"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Everyone in this room can follow you, and can still see where you have been after it ends."
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Stop"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Stop sharing your live location"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Finding this computer to share your live location…"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Stopping your live location…"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Your live location isn't reaching this room. Ferrune keeps trying."
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "You're sharing your live location until {time}"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Sharing your live location in {room}"
+msgstr ""
+
+#: crates/ferrune/src/ui/location.rs
+msgid "Sharing your live location in {n} rooms"
+msgid_plural "Sharing your live location in {n} rooms"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/login/register.rs
+#: crates/ferrune/src/ui/login.rs
+msgid "Create account"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "on {host}"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "Checking whether {host} allows new accounts…"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "Choose another server"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "Others find you by it. It can't be changed later."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "Use only lowercase letters, digits and the characters . _ = - / +"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+#: crates/ferrune/src/ui/login.rs
+msgid "Checking…"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "{username} is available."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+#: crates/ferrune-core/src/auth/register.rs
+msgid "Someone already has that username. Try another."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "The server couldn't say whether it's free. You can still try it."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+#: crates/ferrune/src/ui/login.rs
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Username"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+#: crates/ferrune/src/ui/login.rs
+#: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/settings/account.rs
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Password"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "Confirm password"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "The server sends a link to it to confirm it's yours."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "It lets you reset your password. The server sends a link to it to confirm it's yours."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "Email address"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "Email address (optional)"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "Creating your account…"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+#: crates/ferrune/src/ui/login.rs
+msgid "Already have an account?"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+#: crates/ferrune/src/ui/login.rs
+msgid "Sign in"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "Enter your registration token"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "{host} only lets people with a registration token create an account. Its administrator can give you one."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "Registration token"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+#: crates/ferrune/src/ui/login.rs
+#: crates/ferrune/src/ui/room_settings/leave.rs
+#: crates/ferrune/src/ui/security.rs
+msgid "Continue"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "Review the terms"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "To create an account on {host}, read and accept its policies."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "I have read and accept these policies"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "Check your email"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "We sent another link to {address}. Open the newest one, then come back here."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "We sent a link to {address}. Open it to confirm the address is yours, then come back here."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "I've opened the link"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "Nothing arrived?"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "Send it again"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "Show that you're human"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "Complete the check on the page that just opened in your browser, then come back here."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "Confirm your phone number"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "Confirm your number on the page that just opened in your browser, then come back here."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+#: crates/ferrune/src/ui/login.rs
+#: crates/ferrune/src/ui/security.rs
+msgid "Continue in your browser"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "The server needs one more step. Finish it on the page that just opened in your browser, then come back here."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "I've finished"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "No page opened?"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+msgid "Open it again"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/register.rs
+#: crates/ferrune/src/ui/room_info.rs
+#: crates/ferrune/src/ui/security.rs
+msgid "Back"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "Your password has been reset. Sign in with the new one."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "Send email"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "Reset your password"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "Enter the email address of your account on {host}. The server will send you a link to confirm it's you."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "Back to sign in"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "We sent another link to {email}. Open the newest one first, then choose a new password."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "We sent a link to {email}. Open it first, then choose a new password."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "One moment…"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "Reset password"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/reset.rs
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "New password"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/reset.rs
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Confirm new password"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "Sign out of all devices"
+msgstr ""
+
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "Encrypted messages are lost on devices that are signed out, unless their keys are backed up."
+msgstr ""
+
+#: crates/ferrune/src/ui/login/reset.rs
+msgid "Use another email address"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Reset your password on the page that just opened in your browser, then sign in here."
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+#: crates/ferrune/src/ui/security.rs
+msgid "Couldn't open your browser ({error}). Open this link: {url}"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Couldn't open your session"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Ferrune couldn't read your saved sign-in from the system keyring. Your messages and keys are still on this device; make sure the keyring is unlocked and try again."
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Sign in instead"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Where should your account live? Enter a homeserver, like matrix.org or your organisation's server."
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Where does your account live? Enter your homeserver, like matrix.org or your organisation's server."
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "New to Matrix?"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Create an account"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+#: crates/ferrune/src/ui/settings/account.rs
+#: crates/ferrune/src/ui/settings/help.rs
+msgid "Homeserver"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "to {host}"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Forgot password?"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Continue with {host}"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "or sign in with a password"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Signing in…"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Username or @user:server"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Continue with single sign-on"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Continue with {provider}"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Create your account on {host} in the browser window that just opened, then come back here."
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Finish signing in to {host} in the browser window that just opened, then come back here."
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "The passwords don't match."
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Use at least 8 characters."
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgctxt "separator"
+msgid "or"
+msgstr ""
+
+#: crates/ferrune/src/ui/login.rs
+msgid "Change"
+msgstr ""
+
+#: crates/ferrune/src/ui/members.rs
+msgid "Search people"
+msgstr ""
+
+#: crates/ferrune/src/ui/members.rs
+#: crates/ferrune/src/ui/room_info.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Invite"
+msgstr ""
+
+#: crates/ferrune/src/ui/members.rs
+msgid "Loading people…"
+msgstr ""
+
+#: crates/ferrune/src/ui/members.rs
+msgid "No people match your search"
+msgstr ""
+
+#: crates/ferrune/src/ui/members.rs
+#: crates/ferrune/src/ui/room_info.rs
+#: crates/ferrune-core/src/vm.rs
+msgid "People"
+msgstr ""
+
+#: crates/ferrune/src/ui/members.rs
+msgid "People ({n})"
+msgid_plural "People ({n})"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/members.rs
+msgid "Invited"
+msgstr ""
+
+#: crates/ferrune/src/ui/members.rs
+#: crates/ferrune/src/ui/security.rs
+msgid "Verified"
+msgstr ""
+
+#: crates/ferrune/src/ui/members.rs
+msgid "Banned"
+msgstr ""
+
+#: crates/ferrune/src/ui/members.rs
+msgid "Verify user"
+msgstr ""
+
+#: crates/ferrune/src/ui/members.rs
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Unignore"
+msgstr ""
+
+#: crates/ferrune/src/ui/members.rs
+#: crates/ferrune/src/ui/security.rs
+msgid "Ignore"
+msgstr ""
+
+#: crates/ferrune/src/ui/members.rs
+msgid "Remove from room"
+msgstr ""
+
+#: crates/ferrune/src/ui/members.rs
+msgid "Ban from room"
+msgstr ""
+
+#: crates/ferrune/src/ui/members.rs
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Unban"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "New messages"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune-core/src/history/export.rs
+#: crates/ferrune-core/src/history/html_page.rs
+msgid "(edited)"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "Failed to send. Retry"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "Failed to send: {reason}"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune/src/ui/message_menu.rs
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Retry"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune/src/ui/message_menu.rs
+msgctxt "message"
+msgid "Failed"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "Open thread, {n} reply"
+msgid_plural "Open thread, {n} replies"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune/src/ui/threads.rs
+msgid "{n} reply"
+msgid_plural "{n} replies"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "Seen by {n} person"
+msgid_plural "Seen by {n} people"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "and {n} more · click to see all"
+msgid_plural "and {n} more · click to see all"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "Go to the message by {name} this replies to"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "{senders} reacted with {emoji}"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "Reacted with {emoji} by {senders}"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "React with {emoji}"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "React"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "Reply"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "Reply in thread"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune/src/ui/polls.rs
+msgid "Edit poll"
+msgstr "アンケートを編集"
+
+#: crates/ferrune/src/ui/message.rs
+msgid "Edit"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune/src/ui/room_info.rs
+msgid "Unpin"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "Pin"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "Add to my stickers"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+msgid "Copy text"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune-core/src/history/html_page.rs
+#: crates/ferrune-core/src/vm.rs
+msgid "Message deleted"
+msgstr ""
+
+#: crates/ferrune/src/ui/message.rs
+msgctxt "image"
+msgid "View"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+#: crates/ferrune/src/ui/room_info.rs
+msgid "Link copied"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Couldn't copy the link: {err}"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Message reported"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Room reported"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "More actions"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Message actions"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Forward"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Copy link to message"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "View source"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Resend"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Report content"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Search for rooms"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+#: crates/ferrune/src/ui/room_settings/leave.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Loading rooms…"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+#: crates/ferrune/src/ui/rooms.rs
+#: crates/ferrune/src/ui/spaces.rs
+#: crates/ferrune/src/ui/switcher.rs
+msgid "No rooms match your search"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Send this message to another room."
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Forward message"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Send"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgctxt "message"
+msgid "Sent"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Event ID"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Room ID"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Original event"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Decrypted event"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Couldn't load the event source: {err}"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Loading event source…"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Event JSON"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Event source copied"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Reporting…"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Report"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Report this message to your homeserver's administrators."
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Ignore this user"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Hide their messages from you and stop their notifications."
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Couldn't report the message: {err}"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Report this room to your homeserver's administrators."
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Couldn't report the room: {err}"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+#: crates/ferrune/src/ui/room_info.rs
+msgid "Report room"
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "This removes the message for everyone in the room. You can optionally give a reason."
+msgstr ""
+
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "Remove message"
+msgstr ""
+
+#: crates/ferrune/src/ui/mod.rs
+msgid "Welcome, {name}"
+msgstr ""
+
+#: crates/ferrune/src/ui/mod.rs
+msgid "Pick a conversation from the list to start chatting."
+msgstr ""
+
+#: crates/ferrune/src/ui/mod.rs
+msgid "All settings"
+msgstr ""
+
+#: crates/ferrune/src/ui/mod.rs
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Verify this device"
+msgstr ""
+
+#: crates/ferrune/src/ui/mod.rs
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Rooms you've left"
+msgstr ""
+
+#: crates/ferrune/src/ui/mod.rs
+#: crates/ferrune/src/ui/rooms.rs
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Set up recovery"
+msgstr ""
+
+#: crates/ferrune/src/ui/mod.rs
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Change recovery key"
+msgstr ""
+
+#: crates/ferrune/src/ui/mod.rs
+#: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Sign out"
+msgstr ""
+
+#: crates/ferrune/src/ui/navigate.rs
+msgid "Couldn't show the message: {why}"
+msgstr ""
+
+#: crates/ferrune/src/ui/navigate.rs
+msgid "Loading message…"
+msgstr ""
+
+#: crates/ferrune/src/ui/navigate.rs
+msgid "Jump to first unread message"
+msgstr ""
+
+#: crates/ferrune/src/ui/navigate.rs
+msgid "Jump to first unread"
+msgstr ""
+
+#: crates/ferrune/src/ui/navigate.rs
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Mark as read"
+msgstr ""
+
+#: crates/ferrune/src/ui/navigate.rs
+msgid "Loading newer messages…"
+msgstr ""
+
+#: crates/ferrune/src/ui/navigate.rs
+msgid "Jump to latest message"
+msgstr ""
+
+#: crates/ferrune/src/ui/navigate.rs
+msgid "Jump to latest message, {n} unread message"
+msgid_plural "Jump to latest message, {n} unread messages"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/navigate.rs
+msgid "Jump to latest message, {unread} unread, {n} mention"
+msgid_plural "Jump to latest message, {unread} unread, {n} mentions"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/player.rs
+msgid "This file couldn't be downloaded. Play it again to retry."
+msgstr ""
+
+#: crates/ferrune/src/ui/player.rs
+msgid "This file can't be played here. Download it to open it in another app."
+msgstr ""
+
+#: crates/ferrune/src/ui/player.rs
+msgid "Playback speed {speed}"
+msgstr ""
+
+#: crates/ferrune/src/ui/player.rs
+msgid "Playback speed"
+msgstr ""
+
+#: crates/ferrune/src/ui/player.rs
+#: crates/ferrune/src/ui/voice.rs
+#: crates/ferrune-core/src/vm.rs
+msgid "Voice message"
+msgstr ""
+
+#: crates/ferrune/src/ui/player.rs
+msgid "Audio file {name}"
+msgstr ""
+
+#: crates/ferrune/src/ui/player.rs
+msgctxt "playback"
+msgid "Position"
+msgstr ""
+
 #: crates/ferrune/src/ui/polls.rs
 msgid "Create poll"
 msgstr "アンケートを作成"
 
 #: crates/ferrune/src/ui/polls.rs
+#: crates/ferrune-core/src/history/html_page.rs
 msgid "{n} vote"
 msgid_plural "{n} votes"
 msgstr[0] "{n}票"
@@ -24,10 +2730,6 @@ msgstr[0] "{n}票に基づく結果"
 #: crates/ferrune/src/ui/polls.rs
 msgid "Results will be visible when the poll is ended"
 msgstr "結果はアンケートの終了後に表示されます"
-
-#: crates/ferrune/src/ui/polls.rs
-msgid "Edit poll"
-msgstr "アンケートを編集"
 
 #: crates/ferrune/src/ui/polls.rs
 msgid "End poll"
@@ -78,14 +2780,6 @@ msgid "People can see the votes once the poll has ended"
 msgstr "投票はアンケートの終了後に表示されます"
 
 #: crates/ferrune/src/ui/polls.rs
-msgid "Save changes"
-msgstr "変更を保存"
-
-#: crates/ferrune/src/ui/polls.rs
-msgid "Cancel"
-msgstr "キャンセル"
-
-#: crates/ferrune/src/ui/polls.rs
 msgid "End poll?"
 msgstr "アンケートを終了しますか？"
 
@@ -94,24 +2788,2220 @@ msgid "Once you end this poll, no one can vote and the results will be visible t
 msgstr "アンケートを終了すると、誰も投票できなくなり、結果が全員に表示されます。"
 
 #: crates/ferrune/src/ui/polls.rs
+#: crates/ferrune-core/src/polls.rs
 msgid "Add a question"
 msgstr "質問を入力してください"
 
 #: crates/ferrune/src/ui/polls.rs
+#: crates/ferrune-core/src/polls.rs
 msgid "Add at least two options"
 msgstr "選択肢を2つ以上追加してください"
 
 #: crates/ferrune/src/ui/polls.rs
+#: crates/ferrune-core/src/polls.rs
 msgid "You can only have up to 20 options"
 msgstr "選択肢は20個までです"
 
 #: crates/ferrune/src/ui/polls.rs
+#: crates/ferrune-core/src/polls.rs
 msgid "Poll options can't be empty"
 msgstr "空の選択肢は使えません"
 
 #: crates/ferrune/src/ui/polls.rs
+#: crates/ferrune-core/src/polls.rs
 msgid "Poll options must be unique"
 msgstr "同じ選択肢は使えません"
+
+#: crates/ferrune/src/ui/room.rs
+msgid "Direct message"
+msgstr ""
+
+#: crates/ferrune/src/ui/room.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "{n} member"
+msgid_plural "{n} members"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/room.rs
+#: crates/ferrune-core/src/convert.rs
+#: crates/ferrune-core/src/problem.rs
+msgid "Messages in this room are end-to-end encrypted"
+msgstr "このルームのメッセージはエンドツーエンドで暗号化されています"
+
+#: crates/ferrune/src/ui/room.rs
+msgid "An admin of {room} will need to approve your request before you can join."
+msgstr ""
+
+#: crates/ferrune/src/ui/room.rs
+msgid "{who} invited you to {room}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room.rs
+msgid "Someone invited you to {room}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room.rs
+msgid "You can accept the invitation to start chatting, or decline it."
+msgstr ""
+
+#: crates/ferrune/src/ui/room.rs
+msgid "Loading older messages…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room.rs
+msgid "Message list"
+msgstr ""
+
+#: crates/ferrune/src/ui/room.rs
+msgid "{name} is typing…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room.rs
+msgid "{first} and {second} are typing…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room.rs
+msgid "{name} and {n} other are typing…"
+msgid_plural "{name} and {n} others are typing…"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/room_info.rs
+msgid "Room info"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_info.rs
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Encrypted"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_info.rs
+msgid "Public room"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_info.rs
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Favourite"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_info.rs
+#: crates/ferrune/src/ui/threads.rs
+msgid "Threads"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_info.rs
+msgid "Pinned messages"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_info.rs
+#: crates/ferrune/src/ui/rooms.rs
+#: crates/ferrune/src/ui/settings/mod.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Settings"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_info.rs
+msgid "Copy link"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_info.rs
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Leave space"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_info.rs
+msgid "No pinned messages. Pin important messages from their action bar."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_info.rs
+msgid "Loading pinned messages…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_info.rs
+msgid "Pinned message"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_info.rs
+msgid "Pinned message {n} of {total}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_info.rs
+msgid "{n} pinned message"
+msgid_plural "{n} pinned messages"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/room_info.rs
+msgid "Go to pinned message by {line}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Once enabled, encryption cannot be disabled."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Encryption"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "It's not recommended to add encryption to public rooms. Anyone can find and join them, so anyone can read their messages. Encryption will make receiving and sending messages slower, and it can never be turned off."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Once enabled, encryption for a room cannot be disabled. Messages sent in an encrypted room cannot be seen by the server, only by the participants of the room. Enabling encryption may prevent many bots and bridges from working correctly."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Enable encryption?"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Enable encryption"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Anyone in a space you choose can find and join."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Anyone in a space you choose can find and join. This space needs an upgrade first."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Anyone in a space you choose can find and join. This room needs an upgrade first."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "People cannot join unless access is granted."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "People cannot join unless access is granted. This space needs an upgrade first."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "People cannot join unless access is granted. This room needs an upgrade first."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Private (invite only)"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Only invited people can join."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Space members"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Anyone can find and join."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Access"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Decide who can join {room}."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Another app set a rule Ferrune doesn't know. Choosing one here replaces it."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Members of {n} space can join."
+msgid_plural "Members of {n} spaces can join."
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Edit spaces"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Let everyone else ask to join"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Make this space visible in the public room directory"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Make this room visible in the public room directory"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Make {room} public?"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "It's not recommended to make encrypted rooms public. It will mean anyone can find and join the room, so anyone can read messages, and you'll get none of the benefits of encryption."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Make public"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Spaces you're in that contain this room"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Other spaces you're in"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Other spaces or rooms you might not know"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "You aren't in any space. Create or join one first."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Confirm"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Select spaces"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Members of the spaces you select can find and join {room}."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "With no space selected, only invited people can join."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Preview"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Preview space"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Allow people to preview your space before they join."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Anyone"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Even people who aren't in the room."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Members only, since you select this option"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "New members see everything sent from now on, including before they joined."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Members only, since they were invited"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "New members see what was sent after their invitation."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Members only, since they joined"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "New members see only what is sent after they join."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Who can read history"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Who can read history?"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Changes only apply to future messages in this room. The visibility of existing history will be unchanged."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Guests"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "Enable guest access"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/access.rs
+msgid "People with supported apps will be able to join without having a registered account."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Space information"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Room information"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Internal room ID"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Copy the internal room ID"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Room ID copied"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "View older version of this space"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "View older version of this room"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Room version"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Checking for newer versions…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "This space has the version your server recommends."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "This room has the version your server recommends."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Your server recommends version {version}."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Upgrade this space"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Upgrade this room"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Upgrading the space…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Upgrading the room…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Loading the new space…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Loading the new room…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Inviting people: {done} of {n}"
+msgid_plural "Inviting people: {done} of {n}"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Updating spaces: {done} of {n}"
+msgid_plural "Updating spaces: {done} of {n}"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Upgrading {room}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Keep Ferrune open until this is done."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Version {version} (recommended)"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Version {version}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Version {version} (unstable)"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "This space already has version {version}."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "This room already has version {version}."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Checking what your server supports…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Your server doesn't support version {version}."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "This upgrade will allow members of selected spaces access to this space without an invite."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "This upgrade will allow members of selected spaces access to this room without an invite."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "This upgrade will allow people to ask to join this space."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "This upgrade will allow people to ask to join this room."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Upgrading a space is an advanced action and is usually recommended when a space is unstable due to bugs, missing features or security vulnerabilities."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Upgrading a room is an advanced action and is usually recommended when a room is unstable due to bugs, missing features or security vulnerabilities."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Upgrade"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Upgrade {room}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Upgrading makes a new version of the space. All current messages stay in this archived one, and people have to join the new one."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Upgrading makes a new version of the room. All current messages stay in this archived one, and people have to join the new one."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "New version"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Automatically invite members from this space to the new one"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Automatically invite members from this room to the new one"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/advanced.rs
+msgid "Couldn't upgrade the room: {error}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Room list"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune-core/src/vm.rs
+msgid "Low priority"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Show this room at the bottom of the list, under the Low priority filter."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Link previews"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/settings/account.rs
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Upload"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Profile"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Space name"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Room name"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Description"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Topic"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Choose a room picture"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "No main address"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Main address"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "List this space in the public directory of {server}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "List this room in the public directory of {server}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Published addresses"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Anyone on any server can use a published address to join your space. To publish an address, add it as a local address first."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Anyone on any server can use a published address to join your room. To publish an address, add it as a local address first."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "People can find it by searching there. Who can join doesn't change."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Publish another address, such as #name:example.org"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "People on {server} can find the space by these addresses."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "People on {server} can find the room by these addresses."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Local addresses"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Loading addresses…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "There are no local addresses."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Add a local address"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Space addresses"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Room addresses"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Remove {address}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Delete space"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Delete room"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Deleting removes everyone from the space, takes it out of the directory and leaves it for good. Its rooms stay."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/general.rs
+msgid "Deleting removes everyone from the room, takes it out of the directory and leaves it for good."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Couldn't leave the room: {error}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Deleted {name}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "The room was deleted"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Couldn't finish deleting the room: {error}. Open its settings to try again."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Leave this room?"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Checking who else is here…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "This room is not public. You will have to ask to join it again."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "This room is not public. You will not be able to rejoin without an invite."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "You're the only person here. Nobody will look after the room once you leave."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "You're the only person here. If you leave, no one will be able to join in the future, including you."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "You're the only administrator of this room. If you leave, nobody else will be able to change its settings or to take other important actions."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Leaving…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Leave {name}?"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Are you sure you want to leave the room?"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Also forget this room"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Its messages are removed from this device and your account."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Delete this room?"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Checking who is here…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Delete {name} for good?"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "This can't be undone. Type the name to confirm:"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Closing the space…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Closing the room…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Removing people: {done} of {n}"
+msgid_plural "Removing people: {done} of {n}"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Erasing it from the server…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Leaving the space…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Leaving the room…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Deleting {name}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "You can hide this; deleting goes on while Ferrune is running."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Hide"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Couldn't finish deleting {name}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "What was done so far stays done. Trying again does the rest."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Nobody else is in it."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "The other person in it is removed."
+msgid_plural "All {n} other people in it are removed."
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "It becomes invite only, and its addresses and its place in the public directory go away."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "As an administrator of your server, you erase it there with all its messages."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "You leave and forget it. Copies of its messages may remain on the servers and devices of people who were in it."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Your role doesn't let you remove people and change who can join, so you can't delete this space."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Your role doesn't let you remove people and change who can join, so you can't delete this room."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "{one} and {two}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "{one} and {n} other"
+msgid_plural "{one} and {n} others"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "You can't remove people whose role is as high as yours: {names}. Ask them to leave or to give up their role first."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Delete {name}?"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Matrix has no delete button for a space, so Ferrune takes it apart:"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Matrix has no delete button for a room, so Ferrune takes it apart:"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Reason shown to the people removed (optional)"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "There are no rooms you've left."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "You were banned"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Forget"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/leave.rs
+msgid "Forgetting a room removes its messages from this device and your account."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "General"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+#: crates/ferrune/src/ui/settings/mod.rs
+msgid "Security & Privacy"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "Roles & Permissions"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+#: crates/ferrune/src/ui/settings/mod.rs
+msgid "Notifications"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "Advanced"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "You're no longer in {name}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "Room settings"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Space settings"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "Loading settings…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "This room has been replaced by a newer version. Changes here don't affect that one."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "Saving…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+#: crates/ferrune/src/ui/settings/mod.rs
+msgid "Close settings"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "Match your account settings"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "Follow what you chose for every room in your own settings."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "All messages"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "Get notified of every message."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Mentions and keywords"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "Get notified only when someone mentions you or uses one of your keywords."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "Off"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "You won't get any notifications."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "Notify me about"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "This room has been replaced and is no longer active."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "Joining the new room…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "The conversation continues here."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "You're no longer in this room."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "Rejoin"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "Forget this room"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "You do not have permission to post to this room"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "This room is a continuation of another conversation."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/mod.rs
+msgid "Click here to see older messages."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+#: crates/ferrune-core/src/room_admin.rs
+msgctxt "role"
+msgid "Owner"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+#: crates/ferrune-core/src/room_admin.rs
+msgctxt "role"
+msgid "Admin"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+#: crates/ferrune-core/src/room_admin.rs
+msgctxt "role"
+msgid "Moderator"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgctxt "role"
+msgid "Default"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgctxt "role"
+msgid "Custom ({level})"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Only admins can change this."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Only moderators and admins can change this."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "You need a power level of {level} to change this."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgctxt "role"
+msgid "Custom level…"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "You will not be able to undo this change as you are demoting yourself. If you are the last privileged user in the room, it will be impossible to regain privileges."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Demote yourself?"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Demote"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "You will not be able to undo this change as you are promoting {name} to have the same power level as yourself."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Promote {name}?"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Promote"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Set"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Power level"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Enter a whole number."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "You can't set a level higher than your own."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "People who created the room have every permission, for good."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Role of {name}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Privileged users"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "No users have specific privileges in this space."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "No users have specific privileges in this room."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Give someone else a role: name or user ID"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Muted users"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Banned users"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Nobody is banned."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Banned by {by}: {reason}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Banned by {by}"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Default role"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Send messages"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Send reactions"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Remove messages sent by me"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Remove messages sent by others"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Notify everyone"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Start and join calls"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Invite users"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Remove users"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Ban users"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Change settings"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Change space name"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Change room name"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Change space avatar"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Change room avatar"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Change description"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Change topic"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Change main address for the space"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Change main address for the room"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Change who can join"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Change guest access"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Change history visibility"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Enable room encryption"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Manage pinned messages"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Modify widgets"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Manage rooms in this space"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Change permissions"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Change server access rules"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Upgrade the space"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Upgrade the room"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Permissions"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Select the roles required to change various parts of the space."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Select the roles required to change various parts of the room."
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "Role"
+msgstr ""
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgid "You can't change this person's role."
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "User menu"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Home"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Syncing…"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Offline"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Verify to access your encrypted message history and show other users you trust this device."
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Verify"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Generate a recovery key to restore your encrypted history if you lose all your devices."
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Set up"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Your key storage is out of sync"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Enter your recovery key to keep access to your encrypted messages."
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Enter recovery key"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Loading your rooms…"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "You're not in any rooms yet"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "No rooms match this filter"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Draft: {message}"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Invitation"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Accept invite"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Decline invite"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Mark as unread"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Remove from favourites"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+msgid "Add to space…"
+msgstr ""
+
+#: crates/ferrune/src/ui/rooms.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Remove from space"
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Search messages"
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Search messages for “{query}”"
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Search messages…"
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Clear search"
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "This room"
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "All rooms"
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Where to search"
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Your homeserver couldn't search unencrypted rooms, so only messages already loaded on this device are shown: {error}"
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Still indexing this room's older messages. More results may appear."
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Still indexing older messages: {done} of {n} encrypted rooms done. More results may appear."
+msgid_plural "Still indexing older messages: {done} of {n} encrypted rooms done. More results may appear."
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Couldn't search messages: {error}"
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Trying again may help."
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Find messages in this room by the words in them."
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Find messages in all your rooms by the words in them."
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Older messages are still being indexed and will appear here if they match."
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Check the spelling, or try fewer or different words."
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "No messages match “{query}”"
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Search results"
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "Loading more results…"
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "{sender} in {room}, {time}: {message}"
+msgstr ""
+
+#: crates/ferrune/src/ui/search.rs
+msgid "{sender}, {time}: {message}"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "QR code to verify with"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Use another device"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Use recovery key"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Can't confirm?"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Reset your identity"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Skip for now"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Confirm your digital identity"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Verify this device to set up secure messaging and read your encrypted message history."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "You have no other verified device and no recovery key to confirm it with. Reset your identity to use secure messaging on this device."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Verifying…"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Enter your recovery key"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Your recovery key was shown when you set up recovery. It starts with E and is 48 characters long."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Recovery key"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Forgot recovery key?"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Save your recovery key"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Store it somewhere safe, like a password manager. You'll need it to read your encrypted history if you lose access to all your devices."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Recovery key copied"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "I've saved it"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Sign out?"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "You can restore your encrypted history on another device with your recovery key."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "You haven't set up recovery. If you sign out of your last device you will lose access to your encrypted messages."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Reset your identity?"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Only do this if you don't have access to another signed-in, verified device and you have lost your recovery key."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Your account details, contacts, preferences and list of chats will be kept."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "You will lose any message history that is stored only on the server."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "You will need to verify all your existing devices and contacts again."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Resetting your identity…"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "This takes a moment. Don't close Ferrune."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Reset identity"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Enter your account password"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Confirm that it's you to reset your identity."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Approve the reset on the page of your account provider. Ferrune goes on by itself once you have."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Waiting for your approval…"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Open the page again"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Something went wrong"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Your device \"{device_name}\" ({device}) wants to be verified with this one."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Your device {device} wants to be verified with this one."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "{name} ({user}) wants to verify that you are who you say you are, so that you can both trust your messages."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Verification requested"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Start verification"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Waiting for your other device"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Open Element or Ferrune on your other device and accept the verification request."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Waiting for {name} to accept…"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "For the best security, be together in person or use another trusted way to talk while you verify."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Starting verification…"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Emoji to compare will appear in a moment."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Verify by scanning"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Scan this code with your other device, or choose another way to verify."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Verify {name} by scanning"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Ask {name} to scan this code, or choose another way to verify."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Choose how to verify"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Both sides are ready."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Scan their code"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Compare emoji instead"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Compare emoji"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Your camera"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "You can choose a picture of the code instead."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Starting the camera…"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Point your camera at the code on your other device."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Point your camera at the code on their screen."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Try the camera again"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Choose a picture…"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Almost there! Does your other device show a green shield too?"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Almost there! Does {name} see a green shield too?"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Did they see a green shield?"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Yes"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "No"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Almost there! Confirm on your other device that you see this green shield."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Almost there! Tell {name} that you see this green shield, so that they can confirm."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Code scanned"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Confirm the emoji below are displayed on both devices, in the same order."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Confirm that {name} sees the emoji below, in the same order."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "They match"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "They don't match"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Waiting for your other device…"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Finish the verification there too."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Waiting for {name}…"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "They have to finish the verification too."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Both devices now trust each other, and other people see them as yours."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "You've verified {name}. Ferrune will warn you should their identity ever change."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Done"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Verification cancelled"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Choose a picture of the code"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Pictures"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "{name}'s ({user}) verified identity was reset. Verify them again to make sure nobody is impersonating them."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "{name}'s ({user}) identity was reset. This happens when someone loses all their devices."
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Withdraw verification"
+msgstr ""
+
+#: crates/ferrune/src/ui/security.rs
+msgid "Verify again"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Profile picture"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Display name"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Copy user ID"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "User ID copied"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+#: crates/ferrune/src/ui/settings/mod.rs
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Account"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Deactivate account"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Deactivating your account is permanent: you won't be able to sign in again or reuse your user ID, and you will leave every room."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Loading account details…"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Your account details, password and sessions are managed by your account provider."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Manage account"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Change password"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Your homeserver doesn't allow changing the password here."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "The new passwords don't match"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Use at least 8 characters. Your other sessions will be signed out."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Current password"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Deactivate account?"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "This can't be undone. Confirm with your password; you will be signed out everywhere."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Forget the messages I've sent"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
+msgid "Ask the server to hide them from people who join later. Not every server honours this."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Font size"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Text and the rest of the interface scale together."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Smaller"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "{size} (default)"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Larger"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "The quick brown fox jumps over the lazy dog."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Message layout"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Choose how messages appear in the timeline."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Use compact text and messages"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Fit more messages on screen with tighter spacing and smaller text."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Chat"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Show avatars in chat"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Show people's profile pictures next to their messages."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Show read receipts sent by other users"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "See when other people have read your messages."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Show typing notifications"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "See when other people are typing."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Show join/leave messages"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Show when people join, leave, are invited or are removed."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Show avatar changes"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Show when someone changes their profile picture."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Show display name changes"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Show when someone changes their display name."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Always show timestamps"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Show the time on every message, not only on hover."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Time format"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "How times appear in the room list and timeline."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Theme"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Fonts"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Fonts apply right away. Emoji keep their own colour font."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Use a system font"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Write the interface in a font installed on this computer instead of the bundled Inter."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Font name"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Pick a family below or type its name. A name that isn't installed falls back to Inter."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Custom monospace font"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Use a different font for code blocks and monospace text."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Pick a monospace family below or type its name. A name that isn't installed falls back to the default monospace font."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Use {name}"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "No installed fonts found. Type a name above."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Installed fonts"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/help.rs
+msgid "About"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/help.rs
+msgid "Ferrune version"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/help.rs
+msgid "User ID"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/help.rs
+msgid "Session ID"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/help.rs
+msgid "Troubleshooting"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/help.rs
+msgid "Ferrune writes a log of the last few days. Include it when you report a problem."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/help.rs
+msgid "Open logs folder"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/help.rs
+msgid "Couldn't open the logs folder: {error}"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/mod.rs
+msgid "Sessions"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/mod.rs
+msgid "Appearance"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/mod.rs
+msgid "Preferences"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/mod.rs
+msgid "Help & About"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/mod.rs
+msgid "Enter your password to continue"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/mod.rs
+msgid "Working…"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "This device"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Desktop notifications"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Show a system notification for new messages while Ferrune isn't in front."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Show message previews"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Include what the message says in the notification."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Play a sound"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Play a ringtone for incoming calls"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Incoming calls ring unless notifications are turned off or the room is muted."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Loading notification settings…"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Enable notifications for this account"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Turn off to stop notifications on all your devices and sessions."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Default for every room"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Rooms you haven't set yourself notify you like this. Otherwise you're notified only of mentions and keywords."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "All messages in group chats"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "All messages in direct chats"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Mentions of you"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "When someone mentions you by name or user ID."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "When someone notifies the whole room."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Other"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Invitations"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "When you're invited to a room."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Calls"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "When someone starts a call in a room you're in."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Test"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Ringtone volume"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Used for incoming calls and call sounds."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "{volume}%"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Remove {keyword}"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Keywords"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Messages containing these words notify you."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/notifications.rs
+msgid "Add a keyword"
+msgstr ""
 
 #: crates/ferrune/src/ui/settings/preferences.rs
 msgid "Checking with the system…"
@@ -409,6 +5299,642 @@ msgstr "ベトナム語"
 msgid "{language} ({region})"
 msgstr "{language}（{region}）"
 
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Privacy"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Control what other people can see while you read and type."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Send read receipts"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Other people see when you've read their messages. When this is off, your unread messages still clear for you."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Send typing notifications"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Let other people see when you're typing."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Recovery"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Recovery is set up. Your recovery key restores your encrypted messages and identity on a new device."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "This device is missing some of your encryption secrets. Enter your recovery key to fetch them."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Recovery isn't set up. Without it, you lose your encrypted messages if you sign out of every device."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Checking recovery…"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Turn off recovery"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Cryptographic identity"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "This session is verified."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "This session isn't verified yet. Verify it to read encrypted history and be trusted by others."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Checking this session…"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Cross-signing is ready: your sessions vouch for each other."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Cross-signing is set up, but this session doesn't have all its keys."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Cross-signing isn't set up for your account."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Verify this session"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "If you can't use any verified device or your recovery key any more, you can reset your identity and start over."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Room keys"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Save the keys of your encrypted rooms to a file protected by a passphrase, for example to read your history in another app."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Export room keys"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Import room keys"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Ignored users"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "You haven't ignored anyone. Ignored people's messages and invites are hidden from you."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Turn off recovery?"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Your key backup and recovery key will be deleted from the server. If you lose all your devices you won't be able to read your encrypted messages."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "The passphrases don't match"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Choose a passphrase to encrypt the file. You'll need it to import the keys."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Passphrase"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Confirm passphrase"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Room key files"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Enter the passphrase {file} was exported with."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Import"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Current session"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Loading your sessions…"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Other sessions"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "For the best security, verify your sessions and sign out of any you don't recognise or use anymore."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "You're not signed in anywhere else."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Sign out of {n} other session"
+msgid_plural "Sign out of {n} other sessions"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Verified session"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Unverified session"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Session ID: {id}"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Last activity {time}"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Rename"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Rename session"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Other people in encrypted rooms can see the names of your sessions."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Session name"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Sign out of this session?"
+msgid_plural "Sign out of {n} sessions?"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Confirm it's you with your account password."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Signed-out sessions lose access to your encrypted messages unless they're verified again."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Updates"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "This copy of Ferrune doesn't look for updates."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Ferrune looks for a new version when it starts and every hour."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Automatic checks are turned off in Preferences."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Checking for updates…"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Ferrune is up to date."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+#: crates/ferrune/src/ui/update.rs
+msgid "Ferrune {version} is available."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Ferrune {version} is available. Download it from the release page to update."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Downloading Ferrune {version}: {percent}%"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Downloading Ferrune {version}…"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Verifying and unpacking Ferrune {version}…"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Ferrune {version} is ready to install. You can restart once your call has ended."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Ferrune {version} is ready to install."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Restarting into Ferrune {version}…"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Ferrune {version} is installed. Quit and reopen Ferrune to use it."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+#: crates/ferrune/src/ui/update.rs
+msgid "Couldn't update to Ferrune {version}: {error}"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Couldn't check for updates: {error}"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+#: crates/ferrune/src/ui/update.rs
+msgid "What's new"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Check for updates"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+#: crates/ferrune/src/ui/update.rs
+msgid "Update now"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+#: crates/ferrune/src/ui/update.rs
+msgid "Open release page"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+#: crates/ferrune/src/ui/update.rs
+msgid "Restart to update"
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Ferrune tells you when there is a new version. You choose whether to install it."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Not available for this copy of Ferrune."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/updates.rs
+msgid "Check for updates automatically"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Add existing rooms"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Create subspace"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Manage rooms"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Remove {n} from space"
+msgid_plural "Remove {n} from space"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Select rooms to remove them, mark them suggested, or reorder them."
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Rooms in this space"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "This space has no rooms yet."
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Show more rooms"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "{n} member · {topic}"
+msgid_plural "{n} members · {topic}"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Space"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Suggested"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Unmark suggested"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Mark suggested"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Move up"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Move down"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "{name} actions"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Add rooms"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Mark all as read"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Rooms you can add"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "All your rooms and spaces are already in this space."
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Adding…"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Added"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Add {n}"
+msgid_plural "Add {n}"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Add rooms to {space}"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Choose which rooms to leave along with {space}."
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "You're the last admin of this space. Leaving it will leave it without an admin."
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Loading the space's rooms…"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Leave all rooms"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Leave the space and every room in it."
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Leave only this space"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Leave the space but stay in its rooms."
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Choose rooms"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Leave only the rooms you select."
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "This space has no rooms to leave."
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Rooms to leave"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "You're the last admin"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "You're not in any spaces yet."
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Add to {n} space"
+msgid_plural "Add to {n} spaces"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Add to space"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Add {room} to a space"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Loading spaces…"
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "This room isn't in any space."
+msgstr ""
+
+#: crates/ferrune/src/ui/spaces.rs
+msgid "Remove {room} from a space"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Stickers"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Search stickers"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Manage stickers"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Recently used"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid ":{shortcode}: · {pack}"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Pick a sticker"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "No stickers match your search"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "No stickers yet"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Add images to your own sticker pack, or enable a pack from a room. Stickers work in every room, including encrypted ones."
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Pack name"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Change image"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Choose image"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Choose a sticker image"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "No image chosen"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Shortcode"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Description (optional)"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Add sticker"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Add a sticker"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "You haven't added any stickers yet. Choose an image above to make your first one."
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+#: crates/ferrune-core/src/stickers.rs
+msgid "My stickers"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Use {pack} in every room"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Room"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "{room} · {n} sticker"
+msgid_plural "{room} · {n} stickers"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "This room doesn't have any sticker packs yet. Packs added to this room or its spaces will appear here."
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Room packs"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Packs from this room and its parent spaces are available here. Turn one on to use it in every room."
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Edit sticker"
+msgstr ""
+
+#: crates/ferrune/src/ui/stickers.rs
+msgid "Delete sticker"
+msgstr ""
+
+#: crates/ferrune/src/ui/switcher.rs
+msgid "Search for rooms and people"
+msgstr ""
+
+#: crates/ferrune/src/ui/switcher.rs
+msgid "Switch to"
+msgstr ""
+
+#: crates/ferrune/src/ui/switcher.rs
+msgctxt "invited room"
+msgid "Invite"
+msgstr ""
+
+#: crates/ferrune/src/ui/threads.rs
+msgid "No threads yet. Reply in a thread to keep a conversation tidy."
+msgstr ""
+
+#: crates/ferrune/src/ui/threads.rs
+msgid "Loading threads…"
+msgstr ""
+
+#: crates/ferrune/src/ui/threads.rs
+msgid "Thread"
+msgstr ""
+
 #: crates/ferrune/src/ui/time.rs
 msgid "Yesterday"
 msgstr "昨日"
@@ -418,6 +5944,7 @@ msgid "Yesterday, {time}"
 msgstr "昨日 {time}"
 
 #: crates/ferrune/src/ui/time.rs
+#: crates/ferrune-core/src/history/export.rs
 msgid "{date}, {time}"
 msgstr "{date} {time}"
 
@@ -425,12 +5952,527 @@ msgstr "{date} {time}"
 msgid "Today"
 msgstr "今日"
 
+#: crates/ferrune/src/ui/update.rs
+msgid "Couldn't install the update: {err}"
+msgstr ""
+
+#: crates/ferrune/src/ui/update.rs
+msgid "Update available"
+msgstr ""
+
+#: crates/ferrune/src/ui/update.rs
+msgid "Ferrune {version} is available. Download it from the release page."
+msgstr ""
+
+#: crates/ferrune/src/ui/update.rs
+msgid "Update ready"
+msgstr ""
+
+#: crates/ferrune/src/ui/update.rs
+msgid "Restart Ferrune when it suits you to finish updating to {version}."
+msgstr ""
+
+#: crates/ferrune/src/ui/update.rs
+msgid "Update failed"
+msgstr ""
+
+#: crates/ferrune/src/ui/update.rs
+msgid "Updating Ferrune"
+msgstr ""
+
+#: crates/ferrune/src/ui/update.rs
+msgid "Downloading Ferrune {version}. You can keep using Ferrune."
+msgstr ""
+
+#: crates/ferrune/src/ui/update.rs
+msgid "Update progress"
+msgstr ""
+
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Upload files"
+msgstr ""
+
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Upload files ({number} of {n})"
+msgid_plural "Upload files ({number} of {n})"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Remove this file"
+msgstr ""
+
+#: crates/ferrune/src/ui/uploads.rs
+msgid "This file is too large to upload. The file size limit is {limit} but this file is {size}."
+msgstr ""
+
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Caption"
+msgstr ""
+
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Add a caption…"
+msgstr ""
+
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Cancel all"
+msgstr ""
+
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Upload all"
+msgstr ""
+
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Skip this file"
+msgstr ""
+
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Upload failed"
+msgstr ""
+
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Delete"
+msgstr ""
+
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Uploading"
+msgstr ""
+
+#: crates/ferrune/src/ui/uploads.rs
+msgid "{percent}%"
+msgstr ""
+
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Cancel upload"
+msgstr ""
+
+#: crates/ferrune/src/ui/url_preview.rs
+msgid "Show fewer previews"
+msgstr ""
+
+#: crates/ferrune/src/ui/url_preview.rs
+msgid "Show {n} other preview"
+msgid_plural "Show {n} other previews"
+msgstr[0] ""
+
+#: crates/ferrune/src/ui/url_preview.rs
+msgid "Link preview: {title}"
+msgstr ""
+
+#: crates/ferrune/src/ui/url_preview.rs
+msgid "Open {url}"
+msgstr ""
+
+#: crates/ferrune/src/ui/url_preview.rs
+msgid "Hide link previews"
+msgstr ""
+
+#: crates/ferrune/src/ui/url_preview.rs
+msgid "Hide the link previews of this message"
+msgstr ""
+
+#: crates/ferrune/src/ui/url_preview.rs
+msgid "Link previews are off by default in encrypted rooms because your homeserver learns every link it previews. Turning them on sends the links in this room to your homeserver."
+msgstr ""
+
+#: crates/ferrune/src/ui/url_preview.rs
+msgid "Show link previews under messages in this room."
+msgstr ""
+
+#: crates/ferrune/src/ui/url_preview.rs
+msgid "URL previews"
+msgstr ""
+
+#: crates/ferrune/src/ui/voice.rs
+msgid "Record a voice message"
+msgstr ""
+
+#: crates/ferrune/src/ui/voice.rs
+msgid "Couldn't record a voice message: {err}"
+msgstr ""
+
+#: crates/ferrune/src/ui/voice.rs
+msgid "Couldn't record a voice message: nothing was recorded"
+msgstr ""
+
+#: crates/ferrune/src/ui/voice.rs
+msgid "The recording ended early: {reason}"
+msgstr ""
+
+#: crates/ferrune/src/ui/voice.rs
+msgid "Delete the recording"
+msgstr ""
+
+#: crates/ferrune/src/ui/voice.rs
+msgid "Stop recording"
+msgstr ""
+
+#: crates/ferrune/src/ui/voice.rs
+msgid "Preparing your voice message…"
+msgstr ""
+
+#: crates/ferrune/src/ui/voice.rs
+msgid "Send voice message"
+msgstr ""
+
+#: crates/ferrune/src/ui/voice.rs
+msgid "Waiting for the microphone…"
+msgstr ""
+
+#: crates/ferrune/src/ui/voice.rs
+msgid "Recording length"
+msgstr ""
+
+#: crates/ferrune/src/update.rs
+msgid "Ferrune can't replace this copy of itself"
+msgstr ""
+
+#: crates/ferrune-call/src/lib.rs
+msgid "no audio device: {reason}"
+msgstr ""
+
+#: crates/ferrune-call/src/lib.rs
+msgid "camera: {reason}"
+msgstr ""
+
+#: crates/ferrune-call/src/lib.rs
+msgid "no camera is connected"
+msgstr ""
+
+#: crates/ferrune-call/src/lib.rs
+msgid "the system doesn't let Ferrune use the camera"
+msgstr ""
+
+#: crates/ferrune-call/src/lib.rs
+msgid "camera: the camera is no longer connected"
+msgstr ""
+
+#: crates/ferrune-call/src/lib.rs
+msgid "camera: the camera stopped"
+msgstr ""
+
+#: crates/ferrune-call/src/lib.rs
+msgid "camera: {name} sends no picture"
+msgstr ""
+
+#: crates/ferrune-call/src/lib.rs
+msgid "camera: the capture ended before its first picture"
+msgstr ""
+
+#: crates/ferrune-call/src/lib.rs
+msgid "unreadable picture: {reason}"
+msgstr ""
+
+#: crates/ferrune-call/src/lib.rs
+msgid "screen sharing: {reason}"
+msgstr ""
+
+#: crates/ferrune-call/src/lib.rs
+msgid "screen sharing: this system offers no screen capture"
+msgstr ""
+
+#: crates/ferrune-call/src/lib.rs
+msgid "screen sharing: “{title}” is no longer available"
+msgstr ""
+
+#: crates/ferrune-call/src/lib.rs
+msgid "screen sharing: sharing “{title}” stopped"
+msgstr ""
+
+#: crates/ferrune-call/src/lib.rs
+msgid "screen sharing: the capture ended before its first picture"
+msgstr ""
+
+#: crates/ferrune-call/src/screen.rs
+msgid "Choose what to share"
+msgstr ""
+
+#: crates/ferrune-call/src/screen.rs
+msgid "Screen {number}"
+msgstr ""
+
+#: crates/ferrune-core/src/attachments.rs
+msgid "Couldn't open {name}: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/attachments.rs
+msgid "Couldn't upload {name}: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/attachments.rs
+msgid "folders can't be uploaded"
+msgstr ""
+
+#: crates/ferrune-core/src/auth/lookup.rs
+msgid "Couldn't reach the server: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/auth/lookup.rs
+msgid "Couldn't reach {server}: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/auth/lookup.rs
+msgid "{server} doesn't offer a login this app supports"
+msgstr ""
+
+#: crates/ferrune-core/src/auth/lookup.rs
+msgid "This server doesn't allow new accounts. Choose another server, or ask its administrator for an account."
+msgstr ""
+
+#: crates/ferrune-core/src/auth/lookup.rs
+msgid "Couldn't ask the server about new accounts: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/auth/lookup.rs
+msgid "No account on this server uses that email address."
+msgstr ""
+
+#: crates/ferrune-core/src/auth/lookup.rs
+msgid "This server can't reset passwords by email. Ask its administrator for help."
+msgstr ""
+
+#: crates/ferrune-core/src/auth/lookup.rs
+msgid "This server can't reset the password of that email address. Ask its administrator for help. ({reason})"
+msgstr ""
+
+#: crates/ferrune-core/src/auth/lookup.rs
+#: crates/ferrune-core/src/auth/register.rs
+msgid "Couldn't send the email: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/auth/lookup.rs
+msgid "The server hasn't seen you open the link yet. Open the link in the email, then try again."
+msgstr ""
+
+#: crates/ferrune-core/src/auth/lookup.rs
+msgid "Couldn't reset your password: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/auth/lookup.rs
+msgid "This server doesn't say where to reset your password. Reset it on the server's website."
+msgstr ""
+
+#: crates/ferrune-core/src/auth/register.rs
+msgid "That username is reserved. Try another."
+msgstr ""
+
+#: crates/ferrune-core/src/auth/register.rs
+msgid "Your account was created, but the server didn't sign you in. Go back and sign in with your new password."
+msgstr ""
+
+#: crates/ferrune-core/src/auth/register.rs
+msgid "The server is too busy right now. Try again in a moment."
+msgstr ""
+
+#: crates/ferrune-core/src/auth/register.rs
+msgid "The server didn't offer a way to finish creating the account."
+msgstr ""
+
+#: crates/ferrune-core/src/auth/register.rs
+msgid "The server hasn't seen you open the link yet. Open the link in the email, then continue."
+msgstr ""
+
+#: crates/ferrune-core/src/auth/register.rs
+msgid "The server didn't accept that registration token."
+msgstr ""
+
+#: crates/ferrune-core/src/auth/register.rs
+msgid "The server says this step isn't finished yet. Finish it, then continue."
+msgstr ""
+
+#: crates/ferrune-core/src/auth/register.rs
+msgid "The registration was cancelled."
+msgstr ""
+
+#: crates/ferrune-core/src/auth/register.rs
+msgid "The server asks for a step this app doesn't support, without a way to do it in the browser."
+msgstr ""
+
+#: crates/ferrune-core/src/auth/register.rs
+msgid "This server needs an email address to create an account."
+msgstr ""
+
+#: crates/ferrune-core/src/auth/register.rs
+msgid "That email address already belongs to an account."
+msgstr ""
+
+#: crates/ferrune-core/src/auth.rs
+msgid "The server is getting too many requests. Wait a moment, then try again."
+msgstr ""
+
+#: crates/ferrune-core/src/auth.rs
+msgid "You're signed in. You can close this tab and return to Ferrune."
+msgstr ""
+
+#: crates/ferrune-core/src/auth.rs
+msgid "This server doesn't let apps create accounts. Create one on its website, then sign in here."
+msgstr ""
+
+#: crates/ferrune-core/src/auth.rs
+msgid "the browser login didn't finish"
+msgstr ""
+
+#: crates/ferrune-core/src/auth.rs
+msgid "logged in without a user ID"
+msgstr ""
+
+#: crates/ferrune-core/src/auth.rs
+msgid "no session"
+msgstr ""
+
+#: crates/ferrune-core/src/auth.rs
+msgid "Your session was signed out by the server."
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "Couldn't join the call"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+#: crates/ferrune-core/src/engine.rs
+#: crates/ferrune-core/src/history.rs
+#: crates/ferrune-core/src/stickers.rs
+#: crates/ferrune-core/src/url_previews.rs
+msgid "unknown room"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "Couldn't decline the call"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "couldn't look up the call server: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "your homeserver doesn't offer calls"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "the call server refused us: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "the call server has no token service"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "couldn't get an OpenID token: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "the call server's token service failed: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "the call server's token service answered oddly: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "The call was disconnected ({reason})."
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+#: crates/ferrune-core/src/crypto/verification.rs
+#: crates/ferrune-core/src/settings.rs
+msgid "not logged in"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "couldn't connect to the call server: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "couldn't announce you in the call: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "You joined muted: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "Couldn't turn on the microphone"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "Couldn't switch the microphone"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "Couldn't switch the speaker"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "No camera found."
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "Couldn't share your screen"
+msgstr ""
+
+#: crates/ferrune-core/src/call.rs
+msgid "Couldn't turn on the camera"
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Empty Room (was {names})"
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Empty Room"
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{names}, and {n} other"
+msgid_plural "{names}, and {n} others"
+msgstr[0] ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{who} invited you"
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Invited you"
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "The authenticity of this encrypted message can't be guaranteed on this device."
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Encrypted by an unknown or deleted device."
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Encrypted by a device not verified by its owner."
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Encrypted by an unverified user."
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Sender's verified identity has changed."
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "The sender of the event does not match the owner of the device that sent it."
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Not encrypted."
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Unsupported event: {kind}"
+msgstr ""
+
 #: crates/ferrune-core/src/convert.rs
 msgid "{who} joined the room"
 msgstr "{who}さんがルームに参加しました"
 
 #: crates/ferrune-core/src/convert.rs
 #: crates/ferrune-core/src/language.rs
+#: crates/ferrune-core/src/problem.rs
 msgid "{who} left the room"
 msgstr "{who}さんがルームから退出しました"
 
@@ -443,6 +6485,7 @@ msgid "{actor} unbanned {who}"
 msgstr "{actor}さんが{who}さんのブロックを解除しました"
 
 #: crates/ferrune-core/src/convert.rs
+#: crates/ferrune-core/src/problem.rs
 msgid "{actor} removed {who}"
 msgstr "{actor}さんが{who}さんを追放しました"
 
@@ -503,6 +6546,19 @@ msgid "{who} updated their profile"
 msgstr "{who}さんがプロフィールを更新しました"
 
 #: crates/ferrune-core/src/convert.rs
+#: crates/ferrune-core/src/history/export.rs
+msgid "Couldn't read this {kind} event"
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Couldn't read this {kind} change"
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{who} started a call"
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
 msgid "{actor} created the room"
 msgstr "{actor}さんがルームを作成しました"
 
@@ -517,10 +6573,6 @@ msgstr "{actor}さんがトピックを「{topic}」に変更しました"
 #: crates/ferrune-core/src/convert.rs
 msgid "{actor} changed the room avatar"
 msgstr "{actor}さんがルームのアバターを変更しました"
-
-#: crates/ferrune-core/src/convert.rs
-msgid "Messages in this room are end-to-end encrypted"
-msgstr "このルームのメッセージはエンドツーエンドで暗号化されています"
 
 #: crates/ferrune-core/src/convert.rs
 msgid "{actor} changed who can join this room"
@@ -565,6 +6617,1550 @@ msgstr "{actor}さんがスペースを変更しました"
 #: crates/ferrune-core/src/convert.rs
 msgid "{actor} changed the room settings"
 msgstr "{actor}さんがルームの設定を変更しました"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "You don't have access to this message"
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Sender's verified identity was reset"
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Sent from an insecure device"
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Historical messages are not available on this device"
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "You need to verify this device for access to historical messages"
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "The sender has blocked you from receiving this message"
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Waiting for this message"
+msgstr ""
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Requested verification"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/identities.rs
+msgid "Couldn't accept the new identity"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/identities.rs
+msgid "this user has no identity any more"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/reset.rs
+msgid "Your identity was reset, but recovery couldn't be set up: {reason}. Set it up in Settings > Security & Privacy."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/reset.rs
+msgid "Your identity couldn't be reset: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/reset.rs
+msgid "That password isn't right. Try again."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "The two sides don't match, so this verification isn't secure. Someone may be intercepting your connection, or one of the devices or homeservers may be compromised."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Dog"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Cat"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Lion"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Horse"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Unicorn"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Pig"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Elephant"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Rabbit"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Panda"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Rooster"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Penguin"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Turtle"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Fish"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Octopus"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Butterfly"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Flower"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Tree"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Cactus"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Mushroom"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Globe"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Moon"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Cloud"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Fire"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Banana"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Apple"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Strawberry"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Corn"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Pizza"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Cake"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Heart"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Smiley"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Robot"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Hat"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Glasses"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Spanner"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Santa"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Thumbs Up"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Umbrella"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Hourglass"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Clock"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Gift"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Light Bulb"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Book"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Pencil"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Paperclip"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Scissors"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Lock"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Key"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Hammer"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Telephone"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Flag"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Train"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Bicycle"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Aeroplane"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Rocket"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Trophy"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Ball"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Guitar"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Trumpet"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Bell"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Anchor"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Headphones"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Folder"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgctxt "emoji"
+msgid "Pin"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "Couldn't start the verification"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "finish the one in progress first"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "this session has no encryption keys yet"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "this user hasn't set up encryption yet"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "Something went wrong: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "The other side supports no way to verify that Ferrune knows."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "The other side can't compare emoji."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "That isn't a verification code. Scan the code the other side shows."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "That code is from another verification. Scan the code shown now."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "That code can't verify this device. Compare emoji instead."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "Couldn't scan the code"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "You cancelled the verification."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "The verification was cancelled on your other device."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "{who} cancelled the verification."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "The verification timed out. Start it again when both sides are ready."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "The picture couldn't be opened: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "That file isn't a picture Ferrune can read."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "There is no readable QR code in that picture."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "No camera was found."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "Ferrune isn't allowed to use the camera. You can allow it in your system's privacy settings."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto/verification.rs
+msgid "The camera couldn't be used ({reason}). Check that no other app is using it."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto.rs
+msgid "This device is now verified."
+msgstr ""
+
+#: crates/ferrune-core/src/crypto.rs
+msgid "Couldn't use the recovery key"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto.rs
+msgid "Couldn't set up recovery"
+msgstr ""
+
+#: crates/ferrune-core/src/crypto.rs
+msgid "Couldn't change the recovery key"
+msgstr ""
+
+#: crates/ferrune-core/src/directory.rs
+msgid "Couldn't create the room"
+msgstr ""
+
+#: crates/ferrune-core/src/directory.rs
+#: crates/ferrune-core/src/knocks.rs
+#: crates/ferrune-core/src/room_admin.rs
+msgid "{user} isn't a user ID: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/directory.rs
+msgid "Couldn't start a chat with {user}: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/directory.rs
+msgid "Couldn't search for users"
+msgstr ""
+
+#: crates/ferrune-core/src/directory.rs
+msgid "That isn't a server name"
+msgstr ""
+
+#: crates/ferrune-core/src/directory.rs
+msgid "Couldn't search the room directory"
+msgstr ""
+
+#: crates/ferrune-core/src/directory.rs
+msgid "Couldn't load the room directory networks"
+msgstr ""
+
+#: crates/ferrune-core/src/directory.rs
+#: crates/ferrune-core/src/problem.rs
+msgid "{problem}: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/directory.rs
+msgid "you aren't in the space {space}"
+msgstr ""
+
+#: crates/ferrune-core/src/directory.rs
+msgid "created, but couldn't add it to the space: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/directory.rs
+#: crates/ferrune-core/src/room_actions.rs
+msgid "{address} isn't a room address like #room:example.org"
+msgstr ""
+
+#: crates/ferrune-core/src/directory.rs
+#: crates/ferrune-core/src/settings.rs
+msgid "{address} doesn't point at a room"
+msgstr ""
+
+#: crates/ferrune-core/src/engine.rs
+msgid "Couldn't start syncing: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/engine.rs
+#: crates/ferrune-core/src/knocks.rs
+#: crates/ferrune-core/src/room_admin.rs
+#: crates/ferrune-core/src/room_settings.rs
+#: crates/ferrune-core/src/spaces.rs
+msgid "Unknown room"
+msgstr ""
+
+#: crates/ferrune-core/src/engine.rs
+msgid "Couldn't join the room"
+msgstr ""
+
+#: crates/ferrune-core/src/engine.rs
+msgid "Couldn't update favourites"
+msgstr ""
+
+#: crates/ferrune-core/src/engine.rs
+msgid "Couldn't mark the room"
+msgstr ""
+
+#: crates/ferrune-core/src/engine.rs
+msgid "Couldn't open room"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "{room} - Chat export {date}"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "{name}, {size}"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "{file}. {why}"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "[Image: {file}]"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "[Video: {file}]"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "[Audio: {file}]"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "[File: {file}]"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+#: crates/ferrune-core/src/vm.rs
+msgid "Poll: {question}"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "{answer} ({n} vote)"
+msgid_plural "{answer} ({n} votes)"
+msgstr[0] ""
+
+#: crates/ferrune-core/src/history/export.rs
+#: crates/ferrune-core/src/history/html_page.rs
+msgid "The poll has ended."
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "[Location: {latitude}, {longitude}] {about}"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "[Location] {about}"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "[Unable to decrypt: {reason}]"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "[Message deleted]"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "There is no folder to write to."
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "Not included in this export."
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "An earlier message"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "Left out to keep the export within its size limit."
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "Couldn't be downloaded."
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "This message couldn't be decrypted"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "{size} B"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "{size} KB"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "{size} MB"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "{size} GB"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "{size} TB"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "An event is too big to export."
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "Topic: {topic}"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "Exported by {name} ({user}) on {date}. Messages: {n}."
+msgid_plural "Exported by {name} ({user}) on {date}. Messages: {n}."
+msgstr[0] ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "[In reply to {message}]"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "[In the thread of {message}]"
+msgstr ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "[Replies in thread: {n}]"
+msgid_plural "[Replies in thread: {n}]"
+msgstr[0] ""
+
+#: crates/ferrune-core/src/history/export.rs
+msgid "[Reactions: {reactions}]"
+msgstr ""
+
+#: crates/ferrune-core/src/history/html_page.rs
+msgid "Exported by {name} on {date}. Messages: {n}."
+msgid_plural "Exported by {name} on {date}. Messages: {n}."
+msgstr[0] ""
+
+#: crates/ferrune-core/src/history/html_page.rs
+msgid "In the thread of {name}"
+msgstr ""
+
+#: crates/ferrune-core/src/history/html_page.rs
+msgid "{n} reply in thread"
+msgid_plural "{n} replies in thread"
+msgstr[0] ""
+
+#: crates/ferrune-core/src/history/html_page.rs
+msgid "The poll was still open."
+msgstr ""
+
+#: crates/ferrune-core/src/history/html_page.rs
+msgid "Location"
+msgstr ""
+
+#: crates/ferrune-core/src/history/html_page.rs
+msgid "Open {latitude}, {longitude} in OpenStreetMap"
+msgstr ""
+
+#: crates/ferrune-core/src/history/html_page.rs
+msgid "Unable to decrypt: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/history.rs
+msgid "Couldn't load the files"
+msgstr ""
+
+#: crates/ferrune-core/src/history.rs
+msgid "Couldn't export the chat"
+msgstr ""
+
+#: crates/ferrune-core/src/history.rs
+msgid "{name} ({user})"
+msgstr ""
+
+#: crates/ferrune-core/src/knocks.rs
+msgid "Couldn't open the room"
+msgstr ""
+
+#: crates/ferrune-core/src/knocks.rs
+msgid "Couldn't load the room"
+msgstr ""
+
+#: crates/ferrune-core/src/knocks.rs
+msgid "Couldn't ask to join"
+msgstr ""
+
+#: crates/ferrune-core/src/knocks.rs
+msgid "Couldn't approve the request"
+msgstr ""
+
+#: crates/ferrune-core/src/knocks.rs
+msgid "Couldn't deny the request"
+msgstr ""
+
+#: crates/ferrune-core/src/knocks.rs
+msgid "Couldn't mark the request as seen"
+msgstr ""
+
+#: crates/ferrune-core/src/knocks.rs
+msgid "Couldn't cancel the request"
+msgstr ""
+
+#: crates/ferrune-core/src/knocks.rs
+msgid "Couldn't join"
+msgstr ""
+
+#: crates/ferrune-core/src/knocks.rs
+msgid "Couldn't join {room}: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/knocks.rs
+#: crates/ferrune-core/src/room_admin.rs
+#: crates/ferrune-core/src/spaces.rs
+msgid "you aren't in this room"
+msgstr ""
+
+#: crates/ferrune-core/src/live_location.rs
+msgid "Couldn't stop sharing your live location"
+msgstr ""
+
+#: crates/ferrune-core/src/live_location.rs
+msgid "you don't have permission to share it in this room"
+msgstr ""
+
+#: crates/ferrune-core/src/live_location.rs
+msgid "Couldn't share your live location"
+msgstr ""
+
+#: crates/ferrune-core/src/location.rs
+msgid "Couldn't share the location"
+msgstr ""
+
+#: crates/ferrune-core/src/maps.rs
+msgid "© OpenStreetMap contributors"
+msgstr ""
+
+#: crates/ferrune-core/src/maps.rs
+msgid "Map from {server}"
+msgstr ""
+
+#: crates/ferrune-core/src/maps.rs
+msgid "Map from your homeserver"
+msgstr ""
+
+#: crates/ferrune-core/src/maps.rs
+msgid "the map server's answer is too large"
+msgstr ""
+
+#: crates/ferrune-core/src/media.rs
+msgid "Saved to {path}"
+msgstr ""
+
+#: crates/ferrune-core/src/media.rs
+msgid "Couldn't save the file"
+msgstr ""
+
+#: crates/ferrune-core/src/media.rs
+msgid "the file is larger than {size} MB"
+msgstr ""
+
+#: crates/ferrune-core/src/members.rs
+#: crates/ferrune-core/src/room_settings.rs
+msgid "Couldn't load room members"
+msgstr ""
+
+#: crates/ferrune-core/src/message_actions.rs
+msgid "{event} isn't an event ID: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/message_actions.rs
+msgid "{room} isn't a room ID: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/message_actions.rs
+msgid "You're not in that room"
+msgstr ""
+
+#: crates/ferrune-core/src/message_actions.rs
+msgid "Couldn't load the event"
+msgstr ""
+
+#: crates/ferrune-core/src/message_actions.rs
+msgid "This message can't be forwarded"
+msgstr ""
+
+#: crates/ferrune-core/src/message_actions.rs
+msgid "the send queue stopped"
+msgstr ""
+
+#: crates/ferrune-core/src/message_actions.rs
+msgid "Sending timed out"
+msgstr ""
+
+#: crates/ferrune-core/src/notifications.rs
+msgctxt "notification, after the sender's name"
+msgid "invited you"
+msgstr ""
+
+#: crates/ferrune-core/src/notifications.rs
+msgctxt "notification, after the sender's name"
+msgid "sent an image"
+msgstr ""
+
+#: crates/ferrune-core/src/notifications.rs
+msgctxt "notification, after the sender's name"
+msgid "sent a video"
+msgstr ""
+
+#: crates/ferrune-core/src/notifications.rs
+msgctxt "notification, after the sender's name"
+msgid "sent an audio file"
+msgstr ""
+
+#: crates/ferrune-core/src/notifications.rs
+msgctxt "notification, after the sender's name"
+msgid "sent a file"
+msgstr ""
+
+#: crates/ferrune-core/src/notifications.rs
+msgctxt "notification, after the sender's name"
+msgid "shared a location"
+msgstr ""
+
+#: crates/ferrune-core/src/notifications.rs
+msgctxt "notification, after the sender's name"
+msgid "wants to verify"
+msgstr ""
+
+#: crates/ferrune-core/src/notifications.rs
+msgid "Encrypted message"
+msgstr ""
+
+#: crates/ferrune-core/src/notifications.rs
+msgctxt "notification, after the sender's name"
+msgid "sent a sticker"
+msgstr ""
+
+#: crates/ferrune-core/src/notifications.rs
+msgctxt "notification, after the sender's name"
+msgid "is calling you"
+msgstr ""
+
+#: crates/ferrune-core/src/notifications.rs
+msgctxt "notification, after the sender's name"
+msgid "started a poll"
+msgstr ""
+
+#: crates/ferrune-core/src/polls.rs
+msgid "Couldn't vote"
+msgstr ""
+
+#: crates/ferrune-core/src/polls.rs
+msgid "unknown poll"
+msgstr ""
+
+#: crates/ferrune-core/src/polls.rs
+msgid "the poll is no longer in the timeline"
+msgstr ""
+
+#: crates/ferrune-core/src/polls.rs
+msgid "this event isn't a poll"
+msgstr ""
+
+#: crates/ferrune-core/src/polls.rs
+msgid "this poll has ended"
+msgstr ""
+
+#: crates/ferrune-core/src/polls.rs
+msgid "the selected answers aren't valid for this poll"
+msgstr ""
+
+#: crates/ferrune-core/src/polls.rs
+msgid "Couldn't create the poll"
+msgstr ""
+
+#: crates/ferrune-core/src/polls.rs
+msgid "Couldn't end the poll"
+msgstr ""
+
+#: crates/ferrune-core/src/polls.rs
+msgid "only the poll's creator can end it"
+msgstr ""
+
+#: crates/ferrune-core/src/polls.rs
+msgid "Couldn't edit the poll"
+msgstr ""
+
+#: crates/ferrune-core/src/polls.rs
+msgid "a poll can only be edited by its creator before anyone votes or it ends"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+msgid "Couldn't change your name in this room"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+msgid "Couldn't change your avatar in this room"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+msgid "Couldn't change your avatar"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+msgid "Couldn't invite the user"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+msgid "Couldn't convert the room"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+msgid "Couldn't discard the encryption session"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+#: crates/ferrune-core/src/spaces.rs
+msgid "Couldn't leave the room"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+#: crates/ferrune-core/src/timeline.rs
+msgid "Couldn't send the message"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+#: crates/ferrune-core/src/settings.rs
+msgid "Avatar updated"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+#: crates/ferrune-core/src/room_admin.rs
+msgid "Invited {user}"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+msgid "This room is now a direct chat"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+msgid "This direct chat is now a room"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+msgid "New messages in this room will use a new encryption session"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+msgid "you aren't in {room}"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+msgid "You left {room}"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+msgid "{address} isn't an mxc: address"
+msgstr ""
+
+#: crates/ferrune-core/src/room_actions.rs
+msgid "choose a PNG, JPEG, GIF or WebP image"
+msgstr ""
+
+#: crates/ferrune-core/src/room_admin.rs
+msgid "Couldn't remove the user"
+msgstr ""
+
+#: crates/ferrune-core/src/room_admin.rs
+msgid "Couldn't ban the user"
+msgstr ""
+
+#: crates/ferrune-core/src/room_admin.rs
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't unban the user"
+msgstr ""
+
+#: crates/ferrune-core/src/room_admin.rs
+msgid "Couldn't pin the message"
+msgstr ""
+
+#: crates/ferrune-core/src/room_admin.rs
+msgid "Couldn't unpin the message"
+msgstr ""
+
+#: crates/ferrune-core/src/room_admin.rs
+msgid "Couldn't change notifications"
+msgstr ""
+
+#: crates/ferrune-core/src/room_admin.rs
+msgid "Couldn't update low priority"
+msgstr ""
+
+#: crates/ferrune-core/src/room_admin.rs
+msgid "Couldn't invite {user}: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/room_admin.rs
+msgid "Couldn't ignore the user"
+msgstr ""
+
+#: crates/ferrune-core/src/room_admin.rs
+msgid "Couldn't unignore the user"
+msgstr ""
+
+#: crates/ferrune-core/src/room_admin.rs
+msgid "Couldn't load the members"
+msgstr ""
+
+#: crates/ferrune-core/src/room_admin.rs
+msgid "Couldn't load the user"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/config.rs
+msgid "Couldn't load the room's addresses"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/config.rs
+msgid "Couldn't load whether the room is in the directory"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/config.rs
+msgid "Couldn't load guest access"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/config.rs
+#: crates/ferrune-core/src/room_settings.rs
+msgid "Couldn't load the room's members"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't change the name"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't change the topic"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't change the picture"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't add the address"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't remove the address"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't change the main address"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't publish the address"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't unpublish the address"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't change the room directory"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't turn on encryption"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't change who can join"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't change who can read the history"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't change guest access"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't change the permission"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "Couldn't change the role"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "{alias} is already in use"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "{alias} leads to another room"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "the rule isn't known"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "{address} isn't an address like #name:{server}"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/edit.rs
+msgid "an address can't be empty or contain spaces"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/leave.rs
+msgid "{n} of {total} people couldn't be removed ({reason})"
+msgid_plural "{n} of {total} people couldn't be removed ({reason})"
+msgstr[0] ""
+
+#: crates/ferrune-core/src/room_settings/leave.rs
+msgid "the server couldn't erase the room"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/leave.rs
+msgid "the server has no web address"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/leave.rs
+msgid "the server answered {status}"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/upgrade.rs
+msgid "The new room is taking long to load, so nobody was invited to it"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/upgrade.rs
+msgid "Couldn't change who can join: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings/upgrade.rs
+msgid "{n} of {total} people couldn't be invited to the new room"
+msgid_plural "{n} of {total} people couldn't be invited to the new room"
+msgstr[0] ""
+
+#: crates/ferrune-core/src/room_settings/upgrade.rs
+msgid "Couldn't replace the room in {space}: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/room_settings.rs
+msgid "Couldn't forget the room"
+msgstr ""
+
+#: crates/ferrune-core/src/rooms.rs
+msgid "Couldn't load the room list"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Couldn't open the link"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Display name updated"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Choose a PNG, JPEG, GIF or WebP image"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Avatar removed"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Password changed. Your other sessions have been signed out."
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Your account has been deactivated."
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Session renamed"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Signed out of {n} session"
+msgid_plural "Signed out of {n} sessions"
+msgstr[0] ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Notification settings saved"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Keyword added"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Keyword removed"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "{user} is no longer ignored"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Recovery turned off"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Room keys exported to {path}"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Imported {n} of {total} room keys"
+msgid_plural "Imported {n} of {total} room keys"
+msgstr[0] ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Couldn't open your account page"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Couldn't load your sessions"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Your account provider has no account page"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Your homeserver needs a sign-in method Ferrune can't offer here; use its website"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "{link} isn't a Matrix link"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "You don't have a direct chat with {user} yet"
+msgstr ""
+
+#: crates/ferrune-core/src/settings.rs
+msgid "Couldn't find {alias}: {reason}"
+msgstr ""
+
+#: crates/ferrune-core/src/spaces.rs
+msgid "Couldn't remove the room from the space"
+msgstr ""
+
+#: crates/ferrune-core/src/spaces.rs
+msgid "Unknown space"
+msgstr ""
+
+#: crates/ferrune-core/src/spaces.rs
+msgid "you aren't in this space"
+msgstr ""
+
+#: crates/ferrune-core/src/spaces.rs
+msgid "the room isn't in this space"
+msgstr ""
+
+#: crates/ferrune-core/src/spaces.rs
+msgid "the room's entry couldn't be read"
+msgstr ""
+
+#: crates/ferrune-core/src/spaces.rs
+msgid "Couldn't update the suggested rooms"
+msgstr ""
+
+#: crates/ferrune-core/src/spaces.rs
+msgid "Couldn't reorder the space's rooms"
+msgstr ""
+
+#: crates/ferrune-core/src/spaces.rs
+msgid "Couldn't prepare to leave the space"
+msgstr ""
+
+#: crates/ferrune-core/src/spaces.rs
+msgid "Couldn't load the space's rooms"
+msgstr ""
+
+#: crates/ferrune-core/src/spaces.rs
+msgid "you aren't signed in"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "Couldn't send the sticker"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "the sticker has no valid image"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "Couldn't add the sticker"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "Added to your stickers"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "Couldn't update the sticker"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "Couldn't delete the sticker"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "Couldn't rename your sticker pack"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "Couldn't update the room pack"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "Room stickers"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "a sticker needs a shortcode"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "shortcodes can't contain spaces or colons, or be longer than 64 characters"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "that file isn't an image"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "that image format isn't supported"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "the shortcode {shortcode} is already in use"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "that sticker is no longer in your pack"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "that sticker is malformed"
+msgstr ""
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "a pack needs a name"
+msgstr ""
+
+#: crates/ferrune-core/src/threads.rs
+msgid "Couldn't open the thread"
+msgstr ""
+
+#: crates/ferrune-core/src/threads.rs
+msgid "Couldn't load the thread"
+msgstr ""
+
+#: crates/ferrune-core/src/threads.rs
+msgid "Couldn't load the threads"
+msgstr ""
+
+#: crates/ferrune-core/src/threads.rs
+msgid "Unsupported message"
+msgstr ""
+
+#: crates/ferrune-core/src/timeline.rs
+msgid "Couldn't open the timeline"
+msgstr ""
+
+#: crates/ferrune-core/src/timeline.rs
+msgid "The server took too long to answer."
+msgstr ""
+
+#: crates/ferrune-core/src/timeline.rs
+msgid "Couldn't load newer messages"
+msgstr ""
+
+#: crates/ferrune-core/src/timeline.rs
+msgid "Couldn't load older messages"
+msgstr ""
+
+#: crates/ferrune-core/src/timeline.rs
+msgid "You haven't read any messages in this room yet."
+msgstr ""
+
+#: crates/ferrune-core/src/timeline.rs
+msgid "This event isn't a message."
+msgstr ""
+
+#: crates/ferrune-core/src/timeline.rs
+msgid "The last message you read is in a thread."
+msgstr ""
+
+#: crates/ferrune-core/src/timeline.rs
+msgid "Couldn't load the pinned messages"
+msgstr ""
+
+#: crates/ferrune-core/src/timeline.rs
+msgid "Couldn't edit the message"
+msgstr ""
+
+#: crates/ferrune-core/src/timeline.rs
+msgid "Couldn't react"
+msgstr ""
+
+#: crates/ferrune-core/src/timeline.rs
+msgid "Couldn't delete the message"
+msgstr ""
+
+#: crates/ferrune-core/src/timeline.rs
+msgid "Couldn't retry sending"
+msgstr ""
+
+#: crates/ferrune-core/src/timeline.rs
+msgid "Couldn't cancel sending"
+msgstr ""
+
+#: crates/ferrune-core/src/url_previews.rs
+msgid "Couldn't update link previews"
+msgstr ""
+
+#: crates/ferrune-core/src/vm.rs
+msgctxt "room filter"
+msgid "All"
+msgstr ""
+
+#: crates/ferrune-core/src/vm.rs
+msgid "Unreads"
+msgstr ""
+
+#: crates/ferrune-core/src/vm.rs
+msgid "Mentions"
+msgstr ""
+
+#: crates/ferrune-core/src/vm.rs
+msgid "Invites"
+msgstr ""
+
+#: crates/ferrune-core/src/vm.rs
+msgid "Favourites"
+msgstr ""
+
+#: crates/ferrune-core/src/vm.rs
+msgid "Image"
+msgstr ""
+
+#: crates/ferrune-core/src/vm.rs
+msgid "Video"
+msgstr ""
+
+#: crates/ferrune-core/src/vm.rs
+msgid "Audio"
+msgstr ""
+
+#: crates/ferrune-core/src/vm.rs
+msgid "File"
+msgstr ""
+
+#: crates/ferrune-core/src/vm.rs
+msgid "Sticker"
+msgstr ""
+
+#: crates/ferrune-core/src/vm.rs
+msgid "Shared location"
+msgstr ""
+
+#: crates/ferrune-core/src/vm.rs
+msgid "Unable to decrypt message"
+msgstr ""
+
+#: crates/ferrune-core/src/voice.rs
+msgid "Couldn't send the voice message"
+msgstr ""
+
+#: crates/ferrune-core/src/voice.rs
+msgid "nothing was recorded"
+msgstr ""
+
+#: crates/ferrune-core/src/voice.rs
+msgid "the recording isn't a WAV file"
+msgstr ""
+
+#: crates/ferrune-core/src/voice.rs
+msgid "the microphone recorded in an unexpected format"
+msgstr ""
 
 #: crates/ferrune-l10n/src/date.rs
 msgid "{hour}:{minute} AM"

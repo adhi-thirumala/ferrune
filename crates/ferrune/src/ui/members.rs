@@ -40,17 +40,8 @@ fn member_at(s: &State, i: usize) -> Option<&RoomMember> {
     right.members.as_deref()?.get(*right.matches.get(i)? as usize)
 }
 
-fn role_label(role: Role) -> Option<&'static str> {
-    match role {
-        Role::Owner => Some(tr!("Owner")),
-        Role::Admin => Some(tr!("Admin")),
-        Role::Moderator => Some(tr!("Moderator")),
-        Role::User => None,
-    }
-}
-
 fn role_badge(t: &Theme, role: Role) -> Option<El> {
-    let label = role_label(role)?;
+    let label = role.label()?;
     Some(text(label).font(font::BODY_XS).color(t.text_secondary).px(6.0).py(1.0).radius(4.0).fill(t.bg_subtle_secondary))
 }
 

@@ -498,7 +498,7 @@ fn own_server(user_id: &str) -> Option<String> {
 fn own_label(own: Option<&str>) -> String {
     match own {
         Some(server) => tr!("{server} (this server)", server = server),
-        None => tr!("this server (this server)").to_owned(),
+        None => tr!("This server").to_owned(),
     }
 }
 
