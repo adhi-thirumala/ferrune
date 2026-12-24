@@ -268,11 +268,14 @@ fn turning_on_encryption() {
 fn upgrading_moves_people_and_spaces_to_the_new_room() {
     let alice = User::register("alice");
     let bob = User::register("bob");
+    let carol = User::register("carol");
     let mut a = Device::login("alice", &alice);
     let mut b = Device::login("bob", &bob);
+    let mut c = Device::login("carol", &carol);
 
-    let old = create_version(&alice, "6", "Harbour", &[&bob]);
+    let old = create_version(&alice, "6", "Harbour", &[&bob, &carol]);
     join(&mut b, &old);
+    join(&mut c, &old);
     let space = create(&mut a, NewRoom { space: true, ..new_room("Port") });
     alice.with_client(async |client: &Client| {
         let content = serde_json::json!({ "via": ["localhost"], "suggested": true, "order": "a" });
@@ -331,6 +334,20 @@ fn upgrading_moves_people_and_spaces_to_the_new_room() {
     assert_eq!(predecessor.id, old);
     request(&b, RoomSettingsRequest::Visit(predecessor));
     b.wait("Bob back in the old room", |m| m.navigations.iter().find(|id| **id == old).map(drop));
+
+    // Carol turns the new room down, which keeps her in the old one.
+    c.wait("Carol's invite", |m| m.summary(&new).filter(|r| r.is_invite).map(drop));
+    let seen = c.model.room_updates.len();
+    request(&c, RoomSettingsRequest::Leave { room: new.clone(), reason: None, forget: false });
+    update(&mut c, seen, "declined", |u| match u {
+        RoomSettingsUpdate::Left { room, result } if *room == new => Some(result.clone()),
+        _ => None,
+    })
+    .expect("declined");
+    c.wait("the invite gone", |m| m.summary(&new).is_none().then_some(()));
+    assert_eq!(membership(&alice, &new, &carol.id).map(|m| m.0), Some(MembershipState::Leave));
+    assert_eq!(membership(&alice, &old, &carol.id).map(|m| m.0), Some(MembershipState::Join));
+    assert!(left_rooms(&mut c).is_empty(), "a declined invite isn't a room she left");
 }
 
 fn left_rooms(device: &mut Device) -> Vec<Arc<str>> {

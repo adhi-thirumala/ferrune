@@ -483,6 +483,9 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
             if let Some(room) = request.watched() {
                 session.rooms.set_configured(&session.sync, room);
             }
+            if let crate::RoomSettingsRequest::Leave { room, .. } = &request {
+                session.features.knocks.forget(room);
+            }
             session.features.room_settings.handle(request)
         }
         Command::Knock(request) => session.features.knocks.handle(request),

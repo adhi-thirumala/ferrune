@@ -145,8 +145,20 @@ async fn last_admin(room: &Room, own: &UserId) -> bool {
     true
 }
 
-/// Leaves `room` and the older versions of it, or declines the invite to it.
+/// Leaves `room` and the older versions of it. An invite or a request to join is withdrawn from
+/// `room` alone: turning down a room's new version isn't leaving the old one.
 pub(crate) async fn leave(room: &Room, reason: Option<String>) -> matrix_sdk::Result<()> {
+    if matches!(room.state(), RoomState::Invited | RoomState::Knocked) && replaces_joined(room) {
+        // The SDK's leaving takes the older versions along, so this asks the server directly.
+        let updates = room.subscribe_to_updates();
+        let mut request = leave_room::v3::Request::new(room.room_id().to_owned());
+        request.reason = reason;
+        room.client().send(request).await?;
+        if let Err(err) = forget_once_left(room, updates).await {
+            warn!("couldn't forget {}: {err}", room.room_id());
+        }
+        return Ok(());
+    }
     if let Some(reason) = reason {
         let mut request = leave_room::v3::Request::new(room.room_id().to_owned());
         request.reason = Some(reason);
@@ -157,6 +169,12 @@ pub(crate) async fn leave(room: &Room, reason: Option<String>) -> matrix_sdk::Re
         }
     }
     room.leave().await
+}
+
+/// Whether the user is in the room `room` replaces.
+fn replaces_joined(room: &Room) -> bool {
+    let older = room.predecessor_room().and_then(|older| room.client().get_room(&older.room_id));
+    older.is_some_and(|older| older.state() == RoomState::Joined)
 }
 
 /// Forgets a room just left once `updates`, subscribed to before leaving, says the sync knows

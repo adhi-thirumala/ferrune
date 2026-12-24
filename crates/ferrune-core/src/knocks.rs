@@ -21,6 +21,7 @@ use crate::{
     Event,
     directory::{self, JoinRule},
     engine::{Ctx, Task},
+    room_settings,
     vm::MediaRef,
 };
 
@@ -177,7 +178,7 @@ impl Knocks {
                 self.forget(&room);
                 ctx.tasks().spawn(async move {
                     let Some(room) = get_room(&ctx, &client, &room) else { return };
-                    if let Err(err) = room.leave().await {
+                    if let Err(err) = room_settings::leave(&room, None).await {
                         ctx.error("Couldn't cancel the request", err);
                     }
                 });

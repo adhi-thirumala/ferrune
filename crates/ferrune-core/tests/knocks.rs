@@ -14,7 +14,7 @@ mod support;
 use std::{sync::Arc, time::Duration};
 
 use ferrune_core::{
-    Command, JoinRule, KnockRequest, NewRoom, RoomNetworkChoice, RoomTypeFilterChoice, vm::Content,
+    Command, JoinRule, KnockRequest, NewRoom, RoomNetworkChoice, RoomSettingsRequest, RoomTypeFilterChoice, vm::Content,
 };
 use support::{Device, User};
 
@@ -135,6 +135,12 @@ fn knock_approve_deny_and_cancel() {
     d.wait("Dave knocked", |m| m.summary(&room).filter(|summary| summary.knocked).map(drop));
     d.send(Command::Knock(KnockRequest::Cancel { room: room.clone() }));
     d.wait("request cancelled", |m| m.summary(&room).is_none().then_some(()));
+
+    // Nor does leaving the room asked for.
+    d.send(Command::Knock(KnockRequest::Knock { room: room.to_string(), reason: None, via: Box::new(["localhost".into()]) }));
+    d.wait("Dave knocked again", |m| m.summary(&room).filter(|summary| summary.knocked).map(drop));
+    d.send(Command::RoomSettings(RoomSettingsRequest::Leave { room: room.clone(), reason: None, forget: false }));
+    d.wait("request withdrawn", |m| m.summary(&room).is_none().then_some(()));
     d.settle(Duration::from_millis(600));
     assert!(
         !d.model.knock_answers.iter().any(|(answered, accepted)| *answered == room && !*accepted),

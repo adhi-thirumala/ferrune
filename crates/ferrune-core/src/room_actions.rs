@@ -3,7 +3,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use matrix_sdk::{
-    Client, Room,
+    Client, Room, RoomState,
     ruma::{
         MxcUri, OwnedMxcUri, OwnedRoomId, RoomOrAliasId, UserId,
         events::{
@@ -121,7 +121,8 @@ async fn run(room: &Room, action: RoomAction) -> Result<Done, String> {
                 Ok(id) => id,
                 Err(alias) => client.resolve_room_alias(&alias).await.map_err(|err| err.to_string())?.room_id,
             };
-            let room = client.get_room(&id).ok_or_else(|| format!("you aren't in {address}"))?;
+            let room = client.get_room(&id).filter(|room| matches!(room.state(), RoomState::Joined | RoomState::Invited));
+            let room = room.ok_or_else(|| format!("you aren't in {address}"))?;
             room_settings::leave(&room, None).await.map_err(|err| err.to_string())?;
             Ok(Done::Notice(format!("You left {address}")))
         }
