@@ -90,6 +90,8 @@ fn header(s: &State, t: &Theme, view: &RoomView, details: &RoomDetails) -> El {
             col()
                 .grow(1.0)
                 .shrink()
+                .min_w(0.0)
+                .clip_rounded(0.0)
                 .child(title)
                 .child(text(subtitle).font(font::BODY_SM).color(t.text_secondary).truncate()),
         )

@@ -432,7 +432,7 @@ fn request_row(
     perms: ferrune_core::vm::Permissions,
 ) -> El {
     let room_id = room.id.clone();
-    let mut actions = row().gap(8.0);
+    let mut actions = row().flex_wrap().gap(8.0);
     if perms.invite {
         let (id, user) = (room_id.clone(), request.user_id.clone());
         actions = actions.child(

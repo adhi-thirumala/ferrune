@@ -568,7 +568,7 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
                 .justify_end()
                 .child(attach.mb(6.0))
                 .child(input.w(200.0))
-                .child(row().gap(4.0).mb(6.0).children(buttons).child(send)),
+                .child(row().flex_wrap().justify_end().max_w_full().gap(4.0).mb(6.0).children(buttons).child(send)),
         )
     };
     column.child(frame)
