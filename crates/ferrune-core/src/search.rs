@@ -23,6 +23,7 @@ use std::{
 use futures_util::{Stream, StreamExt, TryStreamExt, stream};
 use matrix_sdk::{
     Client, EncryptionState, Room, RoomState,
+    config::RequestConfig,
     deserialized_responses::TimelineEvent,
     event_handler::EventHandlerDropGuard,
     ruma::{
@@ -60,6 +61,15 @@ const PAGE: usize = 40;
 const LOADS: usize = 8;
 /// How long typing must pause before a search starts, as in Element.
 const TYPING_PAUSE: Duration = Duration::from_millis(300);
+
+/// How long the server may take to answer.
+const SERVER_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Requests are tried once: results this device has shouldn't wait for a server that is failing
+/// or out of reach.
+fn once() -> RequestConfig {
+    RequestConfig::new().disable_retry().timeout(SERVER_TIMEOUT)
+}
 
 /// A search, which also names it in the answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -330,8 +340,8 @@ impl Results {
             Some(room) => match client.get_room(&room_id(room)) {
                 // Only a room known not to be encrypted: a search of any other must not leave
                 // this device.
-                Some(room) => match room.latest_encryption_state().await {
-                    Ok(EncryptionState::NotEncrypted) => HashSet::from([room.room_id().to_owned()]),
+                Some(room) => match tokio::time::timeout(SERVER_TIMEOUT, room.latest_encryption_state()).await {
+                    Ok(Ok(EncryptionState::NotEncrypted)) => HashSet::from([room.room_id().to_owned()]),
                     _ => HashSet::new(),
                 },
                 None => HashSet::new(),
@@ -471,7 +481,7 @@ impl ServerSearch {
         let mut request = Request::new(categories);
         request.next_batch = self.next.take();
         let asked = request.next_batch.clone();
-        let response = self.client.send(request).await?.search_categories.room_events;
+        let response = self.client.send(request).with_request_config(once()).await?.search_categories.room_events;
         // A server that repeats its token or sends nothing has no more.
         self.next = response.next_batch.filter(|next| !response.results.is_empty() && asked.as_ref() != Some(next));
         let found = response
@@ -540,7 +550,7 @@ async fn load(candidate: Candidate, words: &Words) -> Option<(SearchHit, Option<
 }
 
 async fn fetch(room: &Room, event: &OwnedEventId) -> Option<TimelineEvent> {
-    room.load_or_fetch_event(event, None).await.inspect_err(|err| debug!("couldn't load the result {event}: {err}")).ok()
+    room.load_or_fetch_event(event, Some(once())).await.inspect_err(|err| debug!("couldn't load the result {event}: {err}")).ok()
 }
 
 fn message(event: &TimelineEvent) -> Option<OriginalSyncRoomMessageEvent> {
