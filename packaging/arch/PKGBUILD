@@ -22,7 +22,7 @@ depends=(
   vulkan-icd-loader
   libglvnd
   libdrm
-  libgbm
+  mesa
   libva
   fontconfig
   icu

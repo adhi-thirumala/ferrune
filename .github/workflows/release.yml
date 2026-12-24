@@ -357,7 +357,7 @@ jobs:
                 base-devel git rust clang cmake nasm pkgconf linux-headers \
                 glib2 libxkbcommon wayland libxcb libx11 libxcomposite libxdamage \
                 libxext libxfixes libxrandr vulkan-icd-loader libglvnd libdrm \
-                libgbm libva fontconfig icu alsa-lib libpulse opus pipewire \
+                mesa libva fontconfig icu alsa-lib libpulse opus pipewire \
                 gstreamer gst-plugins-base
               useradd -m builder
               chown -R builder:builder /work/arch-build /work/srcdest /work/dist
