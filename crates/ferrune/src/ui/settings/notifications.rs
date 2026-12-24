@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use ferrune_core::{PushChange, SettingsOp, SettingsRequest};
 use rune::{Cursor, El, Tx, col, icon, row, text};
+use rune_kit::Slider;
 
 use super::{SettingsData, SettingsView, description, request, section, toggle, view_mut};
 use crate::{
@@ -18,14 +19,28 @@ pub(super) fn view(s: &State, data: &SettingsData, view: &SettingsView, t: &Them
     let prefs = &s.desktop.prefs;
     let device = section(t, "This device")
         .child(toggle(t, "settings-desktop-notifications", "Desktop notifications", Some("Show a system notification for new messages while Ferrune isn't in front."), prefs.notifications, true, |s, on, tx| {
-            s.desktop.update(|p| p.notifications = on, tx)
+            s.desktop.update(|p| p.notifications = on, tx);
+            crate::sounds::refresh(s);
         }))
         .child(toggle(t, "settings-notification-previews", "Show message previews", Some("Include what the message says in the notification."), prefs.previews, prefs.notifications, |s, on, tx| {
             s.desktop.update(|p| p.previews = on, tx)
         }))
         .child(toggle(t, "settings-notification-sound", "Play a sound", None, prefs.sound, prefs.notifications, |s, on, tx| {
             s.desktop.update(|p| p.sound = on, tx)
-        }));
+        }))
+        .child(toggle(
+            t,
+            "settings-call-ringtone",
+            "Play a ringtone for incoming calls",
+            Some("Incoming calls ring unless notifications are turned off or the room is muted."),
+            prefs.ringtone,
+            true,
+            |s, on, tx| {
+                s.desktop.update(|p| p.ringtone = on, tx);
+                crate::sounds::refresh(s);
+            },
+        ))
+        .child(ringtone_volume(t, prefs.ringtone_volume, prefs.ringtone));
 
     let Some(push) = &data.push else {
         return col().child(device).child(section(t, "Account").child(description(t, "Loading notification settings…")));
@@ -56,6 +71,54 @@ pub(super) fn view(s: &State, data: &SettingsData, view: &SettingsView, t: &Them
         .child(toggle(t, "settings-push-invites", "Invitations", Some("When you're invited to a room."), push.invites, on, |s, v, _| set(s, PushChange::Invites(v))))
         .child(toggle(t, "settings-push-calls", "Calls", Some("When someone starts a call in a room you're in."), push.calls, on, |s, v, _| set(s, PushChange::Calls(v))));
     col().child(device).child(account).child(defaults).child(mentions).child(other)
+}
+
+fn ringtone_volume(t: &Theme, volume: u8, enabled: bool) -> El {
+    let test = if enabled {
+        button(t, "settings-ringtone-test", "Test", Kind::Secondary, false).on_press(|s: &mut State| crate::sounds::preview(s))
+    } else {
+        button(t, "settings-ringtone-test", "Test", Kind::Secondary, false).disabled(true)
+    };
+    row()
+        .w_full()
+        .py(8.0)
+        .gap(16.0)
+        .center_y()
+        .child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .gap(2.0)
+                .child(text("Ringtone volume").font(font::BODY_MD_MEDIUM).color(if enabled { t.text_primary } else { t.text_disabled }))
+                .child(text("Used for incoming calls and call sounds.").font(font::BODY_SM).color(t.text_secondary).wrap()),
+        )
+        .child(
+            Slider::new("settings-ringtone-volume", f32::from(volume))
+                .range(0.0..=100.0)
+                .step(5.0)
+                .width(200.0)
+                .label("Ringtone volume")
+                .hide_label()
+                .disabled(!enabled)
+                .value_text(format!("{volume}%"))
+                .on_change_tx(|s: &mut State, value, done, _| {
+                    let volume = value.round().clamp(0.0, 100.0) as u8;
+                    s.desktop.prefs.ringtone_volume = volume;
+                    crate::sounds::refresh(s);
+                    if done {
+                        s.desktop.save_ringtone_volume();
+                    }
+                })
+                .build(&t.kit()),
+        )
+        .child(
+            text(format!("{volume}%"))
+                .font(font::BODY_MD_MEDIUM)
+                .color(if enabled { t.text_secondary } else { t.text_disabled })
+                .min_w(40.0)
+                .align(rune::Align::End),
+        )
+        .child(test)
 }
 
 fn set(s: &mut State, change: PushChange) {

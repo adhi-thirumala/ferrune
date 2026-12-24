@@ -84,6 +84,8 @@ pub struct ExportOptions {
     /// The file to write, replacing it if it exists. With attachments, the folder to create; if
     /// it exists the export goes beside it, numbered.
     pub destination: PathBuf,
+    /// Write times for people in 24-hour time. Plain text stamps always are, to sort well.
+    pub hour_24: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,6 +168,23 @@ pub(super) struct About {
     pub by_id: String,
     pub at: ZonedDateTime,
     pub messages: u64,
+    pub clock: Clock,
+}
+
+/// How hours and minutes are written, as the timeline does.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Clock {
+    pub hour_24: bool,
+}
+
+impl Clock {
+    pub fn time(self, at: &ZonedDateTime) -> String {
+        at.strftime(if self.hour_24 { "%H:%M" } else { "%-I:%M %p" }).to_string()
+    }
+
+    pub fn date_time(self, at: &ZonedDateTime) -> String {
+        format!("{}, {}", at.strftime("%-d %B %Y"), self.time(at))
+    }
 }
 
 /// A message or change to the room, ready to write.
@@ -309,7 +328,7 @@ impl Exporter {
 
         let mut sheet: Box<dyn Sheet> = match self.options.format {
             ExportFormat::Html => Box::new(Html::default()),
-            ExportFormat::Text => Box::new(Text::default()),
+            ExportFormat::Text => Box::new(Text),
             ExportFormat::Json => Box::new(Json::default()),
         };
         // Both temporary names vanish when dropped before they are renamed.
@@ -405,6 +424,7 @@ impl Exporter {
             by_id: own.to_string(),
             at: ZonedDateTime::now(),
             messages,
+            clock: Clock { hour_24: self.options.hour_24 },
         };
         sheet.start(&mut out, &about)?;
         let total = spool.count;
@@ -479,7 +499,7 @@ impl Exporter {
             Some(Content::Audio(media)) => file(FileKind::Audio, media),
             Some(Content::File(media)) => file(FileKind::File, media),
             Some(Content::Location { body, .. }) => Body::Location { body, place: place(item) },
-            Some(Content::State(line)) => Body::State(line),
+            Some(Content::State { text, .. }) => Body::State(text),
             Some(Content::Redacted) => Body::Redacted,
             Some(other) => Body::Note(other.summary()),
             None => Body::Note(format!("Couldn't read this {} event", item.kind).into()),
@@ -777,7 +797,6 @@ fn free_path(path: &Path) -> PathBuf {
 
 /// A line per message, with the rest of longer ones indented so that no message can pass for
 /// several.
-#[derive(Default)]
 struct Text;
 
 impl Sheet for Text {
@@ -786,7 +805,7 @@ impl Sheet for Text {
         if let Some(topic) = &about.topic {
             writeln!(out, "Topic: {}", topic.trim().replace('\n', "\n    "))?;
         }
-        let at = about.at.strftime("%-d %B %Y, %H:%M");
+        let at = about.clock.date_time(&about.at);
         writeln!(out, "Exported by {} ({}) on {at}. Messages: {}.\n", about.by, about.by_id, about.messages)
     }
 

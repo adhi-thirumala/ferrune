@@ -17,8 +17,8 @@ use std::{
 };
 
 use ferrune_core::{
-    Command, ExportFormat, ExportOptions, ExportRange, ExportState, FileKind, FileTab, FilesState, HistoryRequest, NewRoom,
-    RoomFiles, vm::ItemKey,
+    Command, ExportFormat, ExportOptions, ExportRange, ExportState, FileKind, FileTab, FilesState, HistoryRequest, JoinRule,
+    NewRoom, RoomFiles, vm::ItemKey,
 };
 use matrix_sdk::{
     Client, Room,
@@ -38,7 +38,7 @@ fn open_room(device: &mut Device, name: &str, encrypted: bool) -> Arc<str> {
     device.send(Command::CreateRoom(NewRoom {
         name: name.into(),
         topic: "Plans & <b>plots</b>".into(),
-        public: false,
+        join_rule: JoinRule::Invite,
         encrypted,
         space: false,
         parent: None,
@@ -200,7 +200,7 @@ fn eventful_room(a: &mut Device, alice: &User, encrypted: bool) -> Arc<str> {
                              <a href=\"https://example.org/?q='&quot;\">fine</a><script>alert(6)</script>";
             room.send(RoomMessageEventContent::text_html("formatted fallback", formatted)).await.expect("formatted");
             room.send(RoomMessageEventContent::text_plain("<img src=x onerror=alert(7)> as plain text")).await.expect("plain");
-            send_raw(&room, "org.matrix.msc3381.poll.start", json!({
+            let poll = send_raw(&room, "org.matrix.msc3381.poll.start", json!({
                 "org.matrix.msc1767.text": "Which cake?",
                 "org.matrix.msc3381.poll.start": {
                     "kind": "org.matrix.msc3381.poll.disclosed", "max_selections": 1,
@@ -210,6 +210,10 @@ fn eventful_room(a: &mut Device, alice: &User, encrypted: bool) -> Arc<str> {
                         { "id": "2", "org.matrix.msc1767.text": "Lemon" },
                     ],
                 },
+            })).await;
+            send_raw(&room, "org.matrix.msc3381.poll.response", json!({
+                "org.matrix.msc3381.poll.response": { "answers": ["2"] },
+                "m.relates_to": { "rel_type": "m.reference", "event_id": poll },
             })).await;
             send_raw(&room, "m.room.encrypted", json!({
                 "algorithm": "m.megolm.v1.aes-sha2", "ciphertext": "AwgAEnAC", "device_id": "GONE",
@@ -236,6 +240,7 @@ fn exports_every_format_and_defuses_hostile_content() {
         range: ExportRange::Beginning,
         attachments: Some(8 << 20),
         destination: out.path().join(name),
+        hour_24: true,
     };
 
     let state = export(&mut a, options(ExportFormat::Html, "web"));
@@ -279,7 +284,7 @@ fn exports_every_format_and_defuses_hostile_content() {
     let state = export(&mut a, options(ExportFormat::Text, "text"));
     let ExportState::Done { path, .. } = state else { panic!("{state:?}") };
     let text = std::fs::read_to_string(path.join("messages.txt")).expect("text");
-    for expected in [": Who brings the cake?\n", "I will bring it (edited)", "[In reply to ", "[Reactions: 🎂 ", "[Replies in thread: 1]", "[Message deleted]", "[Image: cake.png", "- Lemon (0 votes)"] {
+    for expected in [": Who brings the cake?\n", "I will bring it (edited)", "[In reply to ", "[Reactions: 🎂 ", "[Replies in thread: 1]", "[Message deleted]", "[Image: cake.png", "- Lemon (1 vote)"] {
         assert!(text.contains(expected), "missing {expected:?} in:\n{text}");
     }
 
@@ -315,6 +320,7 @@ fn export_ranges_limits_and_encrypted_rooms() {
         range: ExportRange::Beginning,
         attachments: None,
         destination: out.path().join("all.json"),
+        hour_24: true,
     };
     let read = |path: &Path| -> Vec<Value> {
         let json: Value = serde_json::from_slice(&std::fs::read(path).expect("export")).expect("valid JSON");
@@ -372,6 +378,7 @@ fn cancelled_exports_leave_nothing() {
         range: ExportRange::Beginning,
         attachments: Some(1 << 30),
         destination: out.path().join("export"),
+        hour_24: true,
     };
     a.send(Command::History(HistoryRequest::Export(options.clone())));
     a.wait("writing to start", |m| m.exports.iter().any(|s| matches!(s, ExportState::Writing { .. })).then_some(()));

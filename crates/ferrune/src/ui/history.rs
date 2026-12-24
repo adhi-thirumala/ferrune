@@ -469,7 +469,7 @@ pub fn layer(_s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) {
     let Some(export) = &session.features.history.export else { return };
     let (title, body) = match &export.state {
         None => ("Export chat", form(t, export)),
-        Some(state @ (ExportState::Reading { .. } | ExportState::Writing { .. })) => ("Exporting your data", progress(t, export, state)),
+        Some(state @ (ExportState::Reading { .. } | ExportState::Writing { .. })) => ("Exporting chat", progress(t, export, state)),
         Some(ExportState::Done { path, messages, attachments, skipped }) => {
             ("Export successful", done(t, export, path, *messages, *attachments, *skipped))
         }
@@ -629,6 +629,7 @@ fn start(s: &mut State, destination: PathBuf) {
         },
         attachments: export.attachments.then(|| (value(&export.limit, SIZE_RANGE) as u64) << 20),
         destination,
+        hour_24: time::is_24_hour(),
     };
     export.state = Some(ExportState::Reading { messages: 0 });
     s.send(Command::History(HistoryRequest::Export(options)));
@@ -644,7 +645,7 @@ fn progress(t: &Theme, export: &Export, state: &ExportState) -> El {
     };
     col()
         .gap(16.0)
-        .child(paragraph(t, format!("Exporting {}. This can take a while for a long history.", export.room_name)))
+        .child(paragraph(t, format!("Saving messages from {}. This can take a while for a long history.", export.room_name)))
         .child(Progress::new(value).label("Export progress").color(t.bg_accent).essential(true).build(&t.kit()).key("export-progress"))
         .child(text(line).key("export-count").role("status").font(font::BODY_SM).color(t.text_secondary))
         .child(
@@ -702,6 +703,12 @@ fn failed(t: &Theme, err: &str) -> El {
                 }
             }),
         ]))
+}
+
+/// Chooses recent messages with attachments in the open export dialog, for scenes.
+pub fn preview_choices(session: &mut Session) {
+    let export = session.features.history.export.as_mut().expect("the dialog is open");
+    (export.range, export.attachments) = (Range::Last, true);
 }
 
 /// The files panel showing `files`, for scenes.

@@ -11,7 +11,7 @@ use url::Url;
 
 use super::{
     FileKind,
-    export::{About, Body, Entry, Quote, Saved, Sheet, file_size},
+    export::{About, Body, Clock, Entry, Quote, Saved, Sheet, file_size},
 };
 use crate::vm::{Block, Inline, InlineStyle, Media, RichText, StyleSpan, TextKind};
 
@@ -23,10 +23,12 @@ pub(super) struct Html {
     day: Option<Date>,
     /// The previous message's sender and time, unless something came between.
     last: Option<(String, i64)>,
+    clock: Clock,
 }
 
 impl Sheet for Html {
     fn start(&mut self, out: &mut dyn Write, about: &About) -> io::Result<()> {
+        self.clock = about.clock;
         let room = escape(&about.room);
         write!(
             out,
@@ -45,7 +47,7 @@ impl Sheet for Html {
             "<p class=\"about\">Exported by <bdi title=\"{}\">{}</bdi> on {}. Messages: {}.</p>\n</header>\n<main>",
             escape(&about.by_id),
             escape(&about.by),
-            about.at.strftime("%-d %B %Y, %H:%M"),
+            about.clock.date_time(&about.at),
             about.messages,
         )
     }
@@ -60,7 +62,7 @@ impl Sheet for Html {
         let number = entry.number;
         if let Body::State(line) = &entry.body {
             self.last = None;
-            return writeln!(out, "<p class=\"state\" id=\"m{number}\">{}{}</p>", escape(line), time(entry));
+            return writeln!(out, "<p class=\"state\" id=\"m{number}\">{}{}</p>", escape(line), time(entry, self.clock));
         }
         if let Some((number, uri)) = entry.avatar.as_ref().and_then(|a| Some((a.number, a.data_uri.as_ref()?))) {
             writeln!(out, "<style>.a{number}{{background-image:url({uri});color:transparent}}</style>")?;
@@ -77,7 +79,7 @@ impl Sheet for Html {
         let name = escape(&entry.name);
         write!(out, "<article id=\"m{number}\" class=\"m{}\"><div class=\"gutter\">", if grouped { " grouped" } else { "" })?;
         if grouped {
-            write!(out, "{}</div><div class=\"body\">", time(entry))?;
+            write!(out, "{}</div><div class=\"body\">", time(entry, self.clock))?;
         } else {
             let initial: String =
                 entry.name.chars().find(|c| c.is_alphanumeric()).map_or_else(|| "?".into(), |c| c.to_uppercase().collect());
@@ -88,7 +90,7 @@ impl Sheet for Html {
                  <div class=\"from\"><bdi class=\"name c{color}\" title=\"{}\">{name}</bdi>{}</div>",
                 escape(&initial),
                 escape(sender),
-                time(entry),
+                time(entry, self.clock),
             )?;
         }
         if let Some(thread) = &entry.thread {
@@ -100,7 +102,7 @@ impl Sheet for Html {
         body(out, &entry.body, &name)?;
         if let Some(edited) = entry.item.edited {
             let at = jiff::Timestamp::from_millisecond(edited).map(|ts| ts.to_zoned_datetime(entry.at.time_zone().clone()));
-            let title = at.map(|at| at.strftime("%-d %B %Y, %H:%M").to_string()).unwrap_or_default();
+            let title = at.map(|at| self.clock.date_time(&at)).unwrap_or_default();
             write!(out, "<span class=\"edited\" title=\"{title}\">(edited)</span>")?;
         }
         match entry.item.thread_replies {
@@ -123,13 +125,13 @@ impl Sheet for Html {
     }
 }
 
-fn time(entry: &Entry) -> String {
+fn time(entry: &Entry, clock: Clock) -> String {
     format!(
         "<a class=\"time\" href=\"#m{}\"><time datetime=\"{}\" title=\"{}\">{}</time></a>",
         entry.number,
         entry.at.strftime("%Y-%m-%dT%H:%M:%S%:z"),
-        entry.at.strftime("%A, %-d %B %Y, %H:%M:%S"),
-        entry.at.strftime("%H:%M"),
+        clock.date_time(&entry.at),
+        clock.time(&entry.at),
     )
 }
 
