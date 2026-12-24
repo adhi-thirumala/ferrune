@@ -198,6 +198,10 @@ pub struct Permissions {
     /// Change the name, topic and avatar.
     pub edit_details: bool,
     pub pin: bool,
+    /// Change other users' power levels.
+    pub roles: bool,
+    /// Replace the room with a newer version.
+    pub upgrade: bool,
 }
 
 /// Opaque handle naming a timeline event in commands (local echo or remote event).
@@ -389,6 +393,8 @@ pub struct ReadReceipt {
 pub enum SendState {
     Remote,
     Sending,
+    /// A file on its way to the server; the units only mean something as a fraction.
+    Uploading { sent: u64, total: u64 },
     /// `reason` is the send queue's error, shown when hovering the failure.
     Failed { recoverable: bool, reason: Arc<str> },
     Sent,

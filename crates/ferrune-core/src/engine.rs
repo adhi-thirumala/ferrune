@@ -47,6 +47,7 @@ pub(crate) struct Ctx {
     pub paths: Arc<Paths>,
     internal: mpsc::UnboundedSender<Internal>,
     tasks: Tasks,
+    pub drafts: crate::drafts::Drafts,
     /// Shared by every session of this engine, so a re-login keeps the person's choice.
     privacy: Arc<PrivacyState>,
 }
@@ -60,6 +61,7 @@ impl Ctx {
             paths: self.paths.clone(),
             internal: self.internal.clone(),
             tasks: Tasks::default(),
+            drafts: Default::default(),
             privacy: self.privacy.clone(),
         })
     }
@@ -153,6 +155,11 @@ impl Tasks {
     /// that must finish, such as hanging up a call.
     pub fn spawn_to_end(&self, future: impl Future<Output = ()> + Send + 'static) {
         self.tracker.spawn(future);
+    }
+
+    /// Resolves once the session is ending: work run with [`Self::spawn_to_end`] should finish.
+    pub async fn ended(&self) {
+        self.cancel.cancelled().await;
     }
 
     /// Cancels the work and waits for it to wind down.
@@ -263,6 +270,7 @@ pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedRe
         paths,
         internal,
         tasks: Tasks::default(),
+        drafts: Default::default(),
         privacy: Arc::new(PrivacyState::new()),
     });
     let mut phase = Phase::LoggedOut;
@@ -561,6 +569,8 @@ async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_s
     let crypto = Crypto::start(ctx.clone(), client.clone());
     let spaces = Spaces::start(ctx.clone(), client.clone()).await;
     let features = Features::start(ctx, &client);
+    client.send_queue().enable_upload_progress(true);
+    ctx.tasks().spawn(crate::drafts::announce(ctx.clone(), client.clone()));
     Ok(Session { ctx: ctx.clone(), client, sync, rooms, open: None, crypto, settings, spaces, calls, features, _watchers: watchers })
 }
 
@@ -633,6 +643,7 @@ pub(crate) fn test_ctx(sink: Sink) -> Arc<Ctx> {
         paths,
         internal,
         tasks: Tasks::default(),
+        drafts: Default::default(),
         privacy: Arc::new(PrivacyState::new()),
     })
 }

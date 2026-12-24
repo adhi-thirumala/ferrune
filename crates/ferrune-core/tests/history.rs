@@ -17,8 +17,9 @@ use std::{
 };
 
 use ferrune_core::{
-    Command, ExportFormat, ExportOptions, ExportRange, ExportState, FileKind, FileTab, FilesState, HistoryRequest, JoinRule,
-    NewRoom, RoomFiles, vm::ItemKey,
+    AttachmentRequest, Command, ExportFormat, ExportOptions, ExportRange, ExportState, FileKind, FileTab, FilesState,
+    HistoryRequest, JoinRule, Landing, MessageBody, NewRoom, RoomFiles, Upload, UploadSource,
+    vm::{Content, ItemKey},
 };
 use matrix_sdk::{
     Client, Room,
@@ -53,7 +54,8 @@ fn open_room(device: &mut Device, name: &str, encrypted: bool) -> Arc<str> {
 fn attach(device: &mut Device, room: &str, name: &str, bytes: &[u8]) {
     let sent = |m: &support::Model| m.events(room).filter(|e| e.event_id.is_some()).count();
     let before = sent(&device.model);
-    device.send(Command::SendData { bytes: bytes.to_vec(), name: name.into() });
+    let upload = Upload::new(UploadSource::Data { bytes: bytes.into(), name: name.into() });
+    device.send(Command::Attachment(AttachmentRequest::Send(vec![upload])));
     device.wait("the attachment to be sent", |m| (sent(m) > before).then_some(()));
 }
 
@@ -123,14 +125,27 @@ fn browse(encrypted: bool) {
     let left = a.model.files.as_ref().expect("files");
     assert_eq!((left.media.len(), left.files.len()), (44, 5));
 
-    // A session that has nothing cached finds the same.
+    // A session that has nothing cached finds the same. In the encrypted room it has no keys.
+    if encrypted {
+        return;
+    }
     let mut fresh = Device::login("alice again", &alice);
     fresh.wait("the room", |m| m.summary(&room).map(drop));
-    if !encrypted {
-        fresh.send(Command::History(HistoryRequest::OpenFiles(room.clone())));
-        let files = all_files(&mut fresh, FileTab::Files);
-        assert_eq!((files.media.len(), files.files.len()), (44, 5), "redacted files stay gone");
-    }
+    fresh.send(Command::OpenRoom(room.clone()));
+    fresh.wait("the newest messages", |m| m.message(&room, "message 36").map(drop));
+    fresh.send(Command::History(HistoryRequest::OpenFiles(room.clone())));
+    let files = all_files(&mut fresh, FileTab::Files);
+    assert_eq!((files.media.len(), files.files.len()), (44, 5), "redacted files stay gone");
+
+    // Showing the oldest in the chat loads the history around it.
+    let oldest = files.media.last().expect("photos").event.clone();
+    assert!(fresh.model.by_event_id(&room, &oldest).is_none(), "the timeline doesn't reach back to it");
+    fresh.send(Command::JumpTo { room: room.clone(), event: oldest.clone() });
+    let shown = fresh.wait("the history around it", |m| {
+        let landed = matches!(&m.shown.landing, Some(Landing::Event { event, .. }) if *event == oldest);
+        m.by_event_id(&room, &oldest).filter(|_| landed).map(|e| e.content.clone())
+    });
+    assert!(matches!(shown, Content::Image(media) if &*media.name == "photo-00.png"));
 }
 
 #[test]
@@ -173,7 +188,7 @@ fn eventful_room(a: &mut Device, alice: &User, encrypted: bool) -> Arc<str> {
     let room = open_room(a, "Plans <script>alert(0)</script>", encrypted);
     let (root, _) = say(a, &room, "Who brings the cake?");
     let (typo, item) = say(a, &room, "I wil");
-    a.send(Command::Edit { item, body: "I will bring it".into() });
+    a.send(Command::Edit { item, body: "I will bring it".into(), mentions: Box::new([]) });
     a.wait("the edit", |m| m.by_event_id(&room, &typo).filter(|e| e.edited).map(drop));
     a.send(Command::Send { body: "Thanks!".into(), reply_to: Some(typo.clone()), mentions: Box::new([]) });
     a.wait("the reply", |m| m.message(&room, "Thanks!").map(drop));
@@ -186,8 +201,7 @@ fn eventful_room(a: &mut Device, alice: &User, encrypted: bool) -> Arc<str> {
     a.send(Command::OpenThread(root.clone()));
     a.send(Command::Thread(Box::new(Command::Send { body: "Chocolate, please".into(), reply_to: None, mentions: Box::new([]) })));
     a.wait("the thread reply", |m| m.by_event_id(&room, &root).filter(|e| e.thread.is_some()).map(drop));
-    // As code, since raw HTML in Markdown is markup to the sender too.
-    a.send(Command::Send { body: format!("`{HOSTILE}`"), reply_to: None, mentions: Box::new([]) });
+    a.send(Command::Send { body: MessageBody::plain(HOSTILE), reply_to: None, mentions: Box::new([]) });
     a.wait("the hostile message", |m| m.message(&room, HOSTILE).filter(|e| e.event_id.is_some()).map(drop));
     attach(a, &room, "cake.png", PNG);
     attach(a, &room, "../../..\\\"><script>alert(2)</script>.png", PNG);
@@ -224,7 +238,7 @@ fn eventful_room(a: &mut Device, alice: &User, encrypted: bool) -> Arc<str> {
             })).await;
         });
         a.wait("everything to arrive", |m| {
-            m.events(&room).any(|e| matches!(e.content, ferrune_core::vm::Content::Undecryptable { .. })).then_some(())
+            m.events(&room).any(|e| matches!(e.content, Content::Undecryptable { .. })).then_some(())
         });
     }
     room
@@ -303,7 +317,7 @@ fn exports_every_format_and_defuses_hostile_content() {
     assert_eq!(find("Thanks!")["reply_to"], find("I will bring it")["event_id"]);
     assert!(find("I will bring it")["edited"].is_string());
     assert_eq!(find("Chocolate, please")["thread"], root["event_id"]);
-    assert_eq!(find(HOSTILE)["content"]["body"], format!("`{HOSTILE}`"));
+    assert_eq!(find(HOSTILE)["content"]["body"], HOSTILE);
     let recipe = list.iter().find(|m| m["content"]["body"] == "recipe.txt").expect("the attachment");
     let recipe = path.join(recipe["attachment"].as_str().expect("a path"));
     assert_eq!(std::fs::read(recipe).expect("the file"), b"flour, eggs");

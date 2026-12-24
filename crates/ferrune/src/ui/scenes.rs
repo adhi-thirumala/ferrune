@@ -6,8 +6,8 @@ use ferrune_core::{
     AccountInfo, Brand, BrowserTask, CrossSigning, Device, DirectoryNetwork, EmailNeed, IdentityProvider, JoinRequest,
     JoinRule, LinkPreview, Moderation, Policy, PublicRoom, PushSettings, RegisterFailure, RegisterField, ResetTicket,
     Role, RoomMember, RoomNetworkChoice, RoomPreview, RoomTypeFilterChoice, ServerInfo, SpaceCandidate, SpaceChild,
-    SpaceHome, SpaceLeaveRoom, SpaceSummary, Stage, Sticker, StickerPack, StickerUsage, SyncStatus, ThreadReply,
-    ThreadSummary, UserInfo, UsernameCheck,
+    SpaceHome, SpaceLeaveRoom, SpaceSummary, Stage, StagedFile, Sticker, StickerPack, StickerUsage, SyncStatus, ThreadReply,
+    ThreadSummary, UploadSource, UserInfo, UsernameCheck,
     vm::{
         Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, MediaSize, Member, NotifyMode, Pagination,
         Poll, PollAnswer, Reaction, ReplyPreview, RichText,
@@ -30,6 +30,7 @@ use crate::{
     ui::{
         autocomplete::{Autocomplete, Suggestions},
         call::Picker,
+        composer::{self, ComposerDialog},
         emoji_picker::{EmojiState, Target},
         lightbox::Lightbox,
         create_room::{CreateForm, Explore, ExploreMenu, RoomDialog, UserSearch},
@@ -146,7 +147,7 @@ pub const SCENES: &[Scene] = &[
         home(s);
         let session = session(s);
         session.emoji.recent = ["🎉", "👍", "❤️", "😂"].into_iter().filter_map(emojis::get).collect();
-        session.emoji.show(Target::Composer);
+        session.emoji.show(Target::Composer { view: "!design:example.org".into(), thread: false });
     }),
     ("stickers-picker", |s| stickers_picker(s, true)),
     ("stickers-empty", |s| stickers_picker(s, false)),
@@ -238,6 +239,83 @@ pub const SCENES: &[Scene] = &[
                 Member { user_id: "@oscar:example.org".into(), name: "Oscar".into(), avatar: None },
             ])),
         ));
+    }),
+    // Composer
+    ("composer-toolbar", |s| {
+        home(s);
+        s.desktop.prefs.format_bar = true;
+        let mut edit = TextEdit::new("Shipping **today**, see [the notes](https://example.org)");
+        edit.set_selection(11, 16);
+        session(s).room.as_mut().expect("home opens a room").composer = edit;
+    }),
+    ("composer-rich", |s| {
+        home(s);
+        s.desktop.prefs.format_bar = true;
+        s.desktop.prefs.rich_text = true;
+        session(s).room.as_mut().expect("home opens a room").composer = rich_message();
+    }),
+    ("composer-commands", |s| {
+        home(s);
+        command(s, "/ro");
+    }),
+    ("composer-command-usage", |s| {
+        home(s);
+        command(s, "/ban @spammer:example.org ");
+    }),
+    ("command-help", |s| {
+        home(s);
+        composer::open_dialog(s, ComposerDialog::Help);
+    }),
+    ("command-unknown", |s| {
+        home(s);
+        composer::open_dialog(s, ComposerDialog::UnknownCommand { view: "!design:example.org".into(), name: "dance".into() });
+    }),
+    ("command-upgrade", |s| {
+        home(s);
+        composer::open_dialog(s, ComposerDialog::Upgrade { version: "12".into() });
+    }),
+    ("composer-link", |s| {
+        home(s);
+        let target = crate::ui::format::LinkTarget { range: 0..0, text: "the notes".into(), url: Some("https://example.org".into()) };
+        let dialog = ComposerDialog::Link { view: "!design:example.org".into(), target, text: TextEdit::new("the notes"), url: TextEdit::new("https://example.org") };
+        composer::open_dialog(s, dialog);
+    }),
+    ("upload", |s| {
+        home(s);
+        // The scene is set up before the window, which would otherwise bring the decoder.
+        s.images.setup(Arc::new(|| {}));
+        let logo: &[u8] = include_bytes!("../../../../assets/app-icon/ferrune-1024.png");
+        let files = vec![staged("ferrune.png", logo.len() as u64, Some(logo.into())), staged("notes.pdf", 1_482_133, None), staged("demo.webm", 90_000_000, None)];
+        crate::ui::uploads::staged(s, "!design:example.org".into(), files, Some(50 * 1024 * 1024));
+    }),
+    ("upload-too-large", |s| {
+        home(s);
+        crate::ui::uploads::staged(s, "!design:example.org".into(), vec![staged("demo.webm", 90_000_000, None)], Some(50 * 1024 * 1024));
+    }),
+    ("uploading", uploading),
+    ("uploading-bubbles", |s| {
+        uploading(s);
+        s.desktop.prefs.message_layout = MessageLayout::Bubbles;
+    }),
+    ("uploading-irc", |s| {
+        uploading(s);
+        s.desktop.prefs.message_layout = MessageLayout::Irc;
+    }),
+    ("composer-thread", |s| {
+        thread(s);
+        s.desktop.prefs.format_bar = true;
+        s.desktop.prefs.rich_text = true;
+        let thread = session(s).room.as_mut().and_then(|room| room.right.thread.as_mut()).expect("a thread");
+        thread.composer = rich_message();
+        thread.mode = ComposerMode::Reply(thread.items[1].clone());
+    }),
+    ("room-list-draft", |s| {
+        home(s);
+        session(s).features.composer.drafts.insert("!bob:example.org".into(), "Sure, where shall we".into());
+    }),
+    ("settings-spellcheck", |s| {
+        settings(s, Tab::Preferences);
+        s.desktop.dictionaries = ["en-US", "en-GB", "de-DE", "fr-FR"].map(str::to_owned).into();
     }),
     // Polls
     ("poll-open", |s| {
@@ -566,6 +644,52 @@ pub const SCENES: &[Scene] = &[
         s.toast("Couldn't open the file chooser: no portal available", true);
     }),
 ];
+
+/// A message with a mention, a list and inline formatting in the rich text editor.
+fn rich_message() -> TextEdit {
+    crate::ui::format::restore(
+        "",
+        Some(
+            "<p><strong>Release plan</strong> for <a href=\"https://matrix.to/#/@bob:example.org\">Bob</a>, see <code>CHANGELOG</code></p>\
+             <ul><li>Tag <em>1.0</em></li><li>Publish <a href=\"https://example.org\">the notes</a></li></ul><blockquote><p>Ship it</p></blockquote>",
+        ),
+        true,
+    )
+}
+
+fn command(s: &mut State, typed: &str) {
+    session(s).room.as_mut().expect("home opens a room").composer = TextEdit::new(typed);
+    crate::ui::autocomplete::refresh(s, "!design:example.org");
+}
+
+fn staged(name: &str, size: u64, image: Option<Arc<[u8]>>) -> StagedFile {
+    let mime = if image.is_some() { "image/png" } else { "application/octet-stream" };
+    StagedFile { source: UploadSource::Data { bytes: Arc::from([]), name: name.into() }, name: name.into(), mime: mime.into(), size, image }
+}
+
+/// Files being sent: queued, on their way, and failed.
+fn uploading(s: &mut State) {
+    home(s);
+    let room = session(s).room.as_mut().expect("home opens a room");
+    let media = |name: &str, size: u64| Media {
+        name: name.into(),
+        source: MediaRef::preview(&format!("mxc://send-queue.localhost/{name}")),
+        thumbnail: None,
+        mime: None,
+        size: Some(size),
+        width: Some(640),
+        height: Some(360),
+        duration_ms: None,
+        caption: None,
+    };
+    let row = |id: &str, content: Content, send: SendState| {
+        Arc::new(TimelineRow::Event(Box::new(EventRow { event_id: None, content, send, ..message(id, "@alice:example.org", "Alice", 0, "") })))
+    };
+    let caption = Some(RichText::plain_text("The new room list"));
+    room.items.push_back(row("u1", Content::Image(Media { caption, ..media("room-list.png", 482_133) }), SendState::Uploading { sent: 62, total: 100 }));
+    room.items.push_back(row("u2", Content::File(media("notes.pdf", 1_482_133)), SendState::Sending));
+    room.items.push_back(row("u3", Content::File(media("demo.webm", 9_000_000)), SendState::Failed { recoverable: true, reason: "network error".into() }));
+}
 
 /// Link previews under messages: one with a thumbnail, then one without.
 fn url_previews(s: &mut State) {
@@ -1342,7 +1466,7 @@ pub fn home(s: &mut State) {
                 unread_messages: 0,
                 unread_mentions: 0,
                 pinned: Box::new([]),
-                perms: Permissions { invite: true, kick: true, ban: true, edit_details: true, pin: true },
+                perms: Permissions { invite: true, kick: true, ban: true, edit_details: true, pin: true, roles: true, upgrade: true },
             }),
             items,
             version: 1,
@@ -1350,6 +1474,7 @@ pub fn home(s: &mut State) {
             typing: Typing { names: Box::new(["Carol".into()]) },
             composer: TextEdit::default(),
             mode: ComposerMode::Normal,
+            compose: Default::default(),
             at_bottom: true,
             hover: None,
             menu: None,

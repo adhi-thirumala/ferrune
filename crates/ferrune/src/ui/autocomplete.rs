@@ -1,20 +1,18 @@
-//! Composer keyboard behaviour from Element: `@` suggests room members and inserts them as
-//! mention pills, `:` suggests emoji by shortcode, and Up in an empty composer edits your last
-//! message.
-
-use std::{fmt::Write, sync::Arc};
+//! Composer suggestions, as in Element: `@` suggests room members and inserts them as mention
+//! pills, `:` suggests emoji by shortcode, and `/` at the start suggests commands.
 
 use emojis::Emoji;
-use ferrune_core::{
-    Command,
-    vm::{Member, TimelineRow},
-};
-use rune::{Align, Color, Cursor, El, Key, KeyEvent, Side, TextEdit, Tx, col, el, row, text};
+use ferrune_core::{Command, vm::Member};
+use rune::{Align, Color, Cursor, El, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, row, text};
 
 use crate::{
-    app::{ComposerMode, RoomView, State},
+    app::{RoomView, State},
     theme::{Theme, font},
-    ui::widgets::avatar,
+    ui::{
+        commands::{self, SlashCommand},
+        composer,
+        widgets::avatar,
+    },
 };
 
 /// Emoji suggestions shown at once.
@@ -25,6 +23,9 @@ const EMOJI_MIN_QUERY: usize = 2;
 pub enum Suggestions {
     Members(Box<[Member]>),
     Emoji(Vec<&'static Emoji>),
+    Commands(Vec<&'static SlashCommand>),
+    /// The command whose arguments are being typed: a reminder of them, nothing to pick.
+    Usage(&'static SlashCommand),
 }
 
 pub struct Autocomplete {
@@ -45,14 +46,17 @@ impl Autocomplete {
         match &self.suggestions {
             Suggestions::Members(members) => members.len(),
             Suggestions::Emoji(emoji) => emoji.len(),
+            Suggestions::Commands(commands) => commands.len(),
+            Suggestions::Usage(_) => 0,
         }
     }
 }
 
 /// Re-reads the word before the caret and opens, updates or closes the suggestions. Runs
-/// after every edit and caret move in the composer.
-pub fn refresh(s: &mut State, _: &mut Tx) {
-    let Some(view) = s.room_mut() else { return };
+/// after every edit and caret move in view `id`'s composer.
+pub fn refresh(s: &mut State, id: &str) {
+    let perms = s.session().and_then(|s| s.room.as_ref()?.details.as_ref()).map(|details| details.perms).unwrap_or_default();
+    let Some(view) = s.view_mut(id) else { return };
     let edit = &view.composer;
     let token = (edit.anchor == edit.focus)
         .then(|| {
@@ -89,7 +93,18 @@ pub fn refresh(s: &mut State, _: &mut Tx) {
             None
         }
         _ => {
-            view.autocomplete = None;
+            let commands::Input::Command { name, args } = commands::parse(&edit.text) else {
+                view.autocomplete = None;
+                return;
+            };
+            let (query, in_name) = (name.to_lowercase(), edit.focus <= 1 + name.len());
+            let suggestions = if in_name {
+                Some(commands::suggest(&query, &perms)).filter(|found| !found.is_empty()).map(Suggestions::Commands)
+            } else {
+                commands::find(&query).filter(|command| edit.focus >= args && !command.args.is_empty()).map(Suggestions::Usage)
+            };
+            let selected = view.autocomplete.as_ref().filter(|ac| ac.query == query).map_or(0, |ac| ac.selected);
+            view.autocomplete = suggestions.map(|suggestions| Autocomplete { start: 0, query, suggestions, selected });
             None
         }
     };
@@ -129,9 +144,9 @@ pub fn members(view: &mut RoomView, query: &str, found: Box<[Member]>) {
 }
 
 /// Replaces the typed query with suggestion `index`: a mention pill followed by a space, or
-/// the emoji itself.
-pub fn accept(s: &mut State, index: usize, tx: &mut Tx) {
-    let Some(view) = s.room_mut() else { return };
+/// the emoji or command itself.
+pub fn accept(s: &mut State, id: &str, index: usize, tx: &mut Tx) {
+    let Some(view) = s.view_mut(id) else { return };
     let Some(ac) = view.autocomplete.take() else { return };
     let range = ac.start..view.composer.focus;
     match &ac.suggestions {
@@ -145,90 +160,62 @@ pub fn accept(s: &mut State, index: usize, tx: &mut Tx) {
             view.composer.set_selection(range.start, range.end);
             view.composer.insert(emoji.as_str());
         }
+        Suggestions::Commands(commands) => {
+            let Some(command) = commands.get(index) else { return };
+            view.composer.set_selection(range.start, range.end);
+            view.composer.insert(&format!("/{} ", command.name));
+        }
+        Suggestions::Usage(_) => return,
     }
-    tx.focus("composer", false);
+    tx.focus(composer::key(view.is_thread, "composer"), false);
+    composer::changed(s, id);
 }
 
-/// Composer keys that come before the text field's own: moving through and accepting
-/// suggestions, and Up to edit the last message.
-pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    let Some(view) = s.room_mut() else { return false };
-    if !view.composer.focused {
-        return false;
-    }
+/// Keys that move through and accept the open suggestions of view `id`.
+pub fn on_key(s: &mut State, id: &str, key: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(view) = s.view_mut(id) else { return false };
+    let Some(ac) = &mut view.autocomplete else { return false };
     let plain = !(key.mods.shift || key.mods.cmd || key.mods.alt || key.mods.ctrl);
-    if let Some(ac) = &mut view.autocomplete {
-        let count = ac.len();
-        match key.key {
-            Key::Escape => {
-                view.autocomplete = None;
-                return true;
-            }
-            Key::Up | Key::Down if count > 0 && plain => {
-                ac.selected = if key.key == Key::Up { (ac.selected + count - 1) % count } else { (ac.selected + 1) % count };
-                return true;
-            }
-            Key::Tab | Key::Enter if count > 0 && plain => {
-                let selected = ac.selected;
-                accept(s, selected, tx);
-                return true;
-            }
-            _ => return false,
+    let count = ac.len();
+    match key.key {
+        Key::Escape => {
+            view.autocomplete = None;
+            true
         }
-    }
-    if key.key == Key::Up && plain && view.composer.text.is_empty() && matches!(view.mode, ComposerMode::Normal) {
-        let last = view.items.iter().rev().find(|row| matches!(&***row, TimelineRow::Event(e) if e.own && e.editable && e.is_message()));
-        if let Some(row) = last.cloned()
-            && let TimelineRow::Event(event) = &*row
-        {
-            view.composer.replace_text(event.content.summary().to_string());
-            view.mode = ComposerMode::Edit { item: event.item.clone(), row: row.clone() };
-            return true;
+        Key::Up | Key::Down if count > 0 && plain => {
+            ac.selected = if key.key == Key::Up { (ac.selected + count - 1) % count } else { (ac.selected + 1) % count };
+            tx.scroll_into_view(item_key(view.is_thread, ac.selected));
+            true
         }
+        // A command typed out in full runs rather than being completed to itself.
+        Key::Enter if matches!(&ac.suggestions, Suggestions::Commands(found) if found.get(ac.selected).is_some_and(|command| command.matches(&ac.query))) => {
+            view.autocomplete = None;
+            false
+        }
+        Key::Tab | Key::Enter if count > 0 && plain => {
+            let selected = ac.selected;
+            accept(s, id, selected, tx);
+            true
+        }
+        _ => false,
     }
-    false
 }
 
-/// The composer's Markdown body, with each mention pill as a matrix.to link to the user, and
-/// the user IDs it mentions.
-pub fn compose(edit: &TextEdit) -> (String, Box<[Arc<str>]>) {
-    let mut body = String::with_capacity(edit.text.len());
-    let mut mentions: Vec<Arc<str>> = Vec::new();
-    let mut at = 0;
-    for (range, user) in edit.pills() {
-        body.push_str(&edit.text[at..range.start]);
-        let Ok(id) = <&ruma::UserId>::try_from(user) else {
-            body.push_str(&edit.text[range.clone()]);
-            at = range.end;
-            continue;
-        };
-        body.push('[');
-        for c in edit.text[range.clone()].chars() {
-            if matches!(c, '[' | ']' | '\\' | '*' | '_' | '`') {
-                body.push('\\');
-            }
-            body.push(c);
-        }
-        write!(body, "]({})", id.matrix_to_uri()).expect("writing to a String");
-        if !mentions.iter().any(|m| **m == *user) {
-            mentions.push(Arc::from(user));
-        }
-        at = range.end;
-    }
-    body.push_str(&edit.text[at..]);
-    (body, mentions.into())
+fn item_key(is_thread: bool, index: usize) -> String {
+    composer::key(is_thread, &format!("autocomplete-{index}"))
 }
 
-/// The suggestion list above the composer.
-pub fn popup(s: &State, t: &Theme, ac: &Autocomplete) -> El {
+/// The suggestion list above `view`'s composer.
+pub fn popup(s: &State, t: &Theme, view: &RoomView, ac: &Autocomplete) -> El {
     let title = match &ac.suggestions {
         Suggestions::Members(_) => "Members",
         Suggestions::Emoji(_) => "Emoji",
+        Suggestions::Commands(_) | Suggestions::Usage(_) => "Commands",
     };
-    let item = |i: usize, lead: El, label: &str, detail: &str| {
+    let item = |i: usize, lead: Option<El>, label: &str, detail: &str| {
         let selected = i == ac.selected;
         row()
-            .key(format!("autocomplete-{i}"))
+            .key(item_key(view.is_thread, i))
             .role("option")
             .a11y_selected(selected)
             .cursor(Cursor::Pointer)
@@ -239,32 +226,50 @@ pub fn popup(s: &State, t: &Theme, ac: &Autocomplete) -> El {
             .radius(8.0)
             .fill(if selected { t.bg_tertiary_selected } else { Color::TRANSPARENT })
             .hover_fill(t.bg_tertiary_hovered)
-            .child(lead)
+            .children(lead)
             .child(text(label).font(font::BODY_MD_MEDIUM).color(t.text_primary).shrink().truncate())
             .child(text(detail).font(font::BODY_SM).color(t.text_secondary).shrink().truncate())
-            .on_press(move |s: &mut State, tx: &mut Tx| accept(s, i, tx))
+            .on_press({
+                let id = view.id.clone();
+                move |s: &mut State, tx: &mut Tx| accept(s, &id, i, tx)
+            })
     };
     let rows: Vec<El> = match &ac.suggestions {
         Suggestions::Members(members) => members
             .iter()
             .enumerate()
-            .map(|(i, m)| item(i, avatar(s, t, &m.user_id, &m.name, m.avatar.as_ref(), 24.0), &m.name, &m.user_id))
+            .map(|(i, m)| item(i, Some(avatar(s, t, &m.user_id, &m.name, m.avatar.as_ref(), 24.0)), &m.name, &m.user_id))
             .collect(),
         Suggestions::Emoji(emoji) => emoji
             .iter()
             .enumerate()
             .map(|(i, e)| {
                 let code = e.shortcode().map(|c| format!(":{c}:")).unwrap_or_default();
-                item(i, text(e.as_str()).font(font::BODY_LG).w(24.0), &code, e.name())
+                item(i, Some(text(e.as_str()).font(font::BODY_LG).w(24.0)), &code, e.name())
             })
             .collect(),
+        Suggestions::Commands(commands) => {
+            commands.iter().enumerate().map(|(i, command)| item(i, None, &command.usage(), command.description)).collect()
+        }
+        Suggestions::Usage(command) => vec![
+            col()
+                .role("status")
+                .px(12.0)
+                .py(6.0)
+                .gap(2.0)
+                .child(text(command.usage()).font(font::BODY_MD_MEDIUM).color(t.text_primary))
+                .child(text(command.description).font(font::BODY_SM).color(t.text_secondary).wrap()),
+        ],
     };
     let mut list = col()
-        .key("autocomplete")
+        .key(composer::key(view.is_thread, "autocomplete"))
         .role("listbox")
         .label(title)
-        .anchored("composer-box", Side::Top, Align::Start, 8.0)
-        .min_w(360.0)
+        .anchored(composer::key(view.is_thread, "composer-box"), Side::Top, Align::Start, 8.0)
+        .min_w(if view.is_thread { 300.0 } else { 360.0 })
+        .max_w(if view.is_thread { 336.0 } else { 640.0 })
+        .max_h(336.0)
+        .scroll(ScrollSpec::default())
         .padding(8.0)
         .gap(2.0)
         .radius(12.0)
@@ -285,7 +290,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::ui::{self, scenes::SCENES};
+    use crate::ui::{self, format, scenes::SCENES};
 
     fn room() -> Runtime<State> {
         let mut state = State::new(None, crate::desktop::Desktop::new(rune::prefs::Prefs::memory(), "logs".into()));
@@ -340,9 +345,8 @@ mod tests {
         press(&mut rt, Key::Enter);
         let composer = &view(&rt).composer;
         assert_eq!(composer.pills().count(), 1);
-        let (body, mentions) = compose(composer);
-        assert_eq!(body, "hi [Cassie](https://matrix.to/#/@cassie:example.org) ");
-        assert_eq!(&*mentions, [Arc::<str>::from("@cassie:example.org")]);
+        assert_eq!(format::markdown(composer), "hi [Cassie](https://matrix.to/#/@cassie:example.org) ");
+        assert_eq!(format::compose(composer).1.first().map(|user| &**user), Some("@cassie:example.org"));
     }
 
     #[test]

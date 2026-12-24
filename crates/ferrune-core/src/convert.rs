@@ -148,7 +148,7 @@ pub(crate) fn timeline_row(item: &TimelineItem, own: &UserId, can_redact_others:
     }
 }
 
-fn event_row(id: &str, event: &EventTimelineItem, own: &UserId, can_redact_others: bool) -> EventRow {
+pub(crate) fn event_row(id: &str, event: &EventTimelineItem, own: &UserId, can_redact_others: bool) -> EventRow {
     let sender = event.sender();
     let profile = event.sender_profile();
     let content = event.content();
@@ -198,6 +198,9 @@ fn event_row(id: &str, event: &EventTimelineItem, own: &UserId, can_redact_other
         receipts: receipts(event),
         send: match event.send_state() {
             None => SendState::Remote,
+            Some(EventSendState::NotSentYet { progress: Some(upload) }) if upload.progress.total > 0 => {
+                SendState::Uploading { sent: upload.progress.current as u64, total: upload.progress.total as u64 }
+            }
             Some(EventSendState::NotSentYet { .. }) => SendState::Sending,
             Some(EventSendState::SendingFailed { error, is_recoverable }) => {
                 SendState::Failed { recoverable: *is_recoverable, reason: error.to_string().into() }
@@ -560,6 +563,8 @@ impl vm::RoomDetails {
                     .into_iter()
                     .all(|kind| p.user_can_send_state(&own, kind)),
                 pin: p.user_can_send_state(&own, StateEventType::RoomPinnedEvents),
+                roles: p.user_can_send_state(&own, StateEventType::RoomPowerLevels),
+                upgrade: p.user_can_send_state(&own, StateEventType::RoomTombstone),
             }),
         }
     }

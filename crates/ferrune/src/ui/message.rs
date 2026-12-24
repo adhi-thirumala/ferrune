@@ -14,13 +14,14 @@ use rune::{Align, Color, Cursor, El, Link, ScrollSpec, Side, Span, SurfaceFit, T
 use rune_kit::Dialog;
 
 use crate::{
-    app::{ComposerMode, RoomView, State},
+    app::{RoomView, State},
     desktop::{MessageLayout, Preferences},
     icons,
     theme::{Theme, font},
     ui::{
+        composer,
         emoji_picker::{self, Target},
-        lightbox, location, message_menu, navigate, player, polls, stickers, threads, time, url_preview,
+        lightbox, location, message_menu, navigate, player, polls, stickers, threads, time, uploads, url_preview,
         widgets::avatar,
     },
 };
@@ -328,7 +329,10 @@ fn modern_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Event
     if let Some(reply) = &event.reply {
         body = body.child(reply_quote(s, t, view, event, reply, style, ink));
     }
-    body = body.child(content(s, t, view, event, style, ink)).children(url_preview::below(s, t, view, event));
+    body = body
+        .child(content(s, t, view, event, style, ink))
+        .children(uploads::progress(t, view, event))
+        .children(url_preview::below(s, t, view, event));
     if event.edited {
         body = body.child(edited(ink));
     }
@@ -369,7 +373,10 @@ fn irc_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow
     if let Some(reply) = &event.reply {
         body = body.child(reply_quote(s, t, view, event, reply, style, ink));
     }
-    body = body.child(content(s, t, view, event, style, ink)).children(url_preview::below(s, t, view, event));
+    body = body
+        .child(content(s, t, view, event, style, ink))
+        .children(uploads::progress(t, view, event))
+        .children(url_preview::below(s, t, view, event));
     if event.edited {
         body = body.child(edited(ink));
     }
@@ -407,7 +414,7 @@ fn bubble_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Event
     if let Some(reply) = &event.reply {
         bubble = bubble.child(reply_quote(s, t, view, event, reply, style, ink));
     }
-    bubble = bubble.child(content(s, t, view, event, style, ink));
+    bubble = bubble.child(content(s, t, view, event, style, ink)).children(uploads::progress(t, view, event));
     if event.edited {
         bubble = bubble.child(edited(ink));
     }
@@ -454,7 +461,9 @@ fn trailing(s: &State, t: &Theme, view: &RoomView, event: &EventRow, style: &Row
     let mut bar = row().gap(4.0).justify_end().items_start().pt(2.0);
     let mut any = false;
     match &event.send {
-        SendState::Sending => {
+        // The upload's own line says it.
+        SendState::Sending | SendState::Uploading { .. } | SendState::Failed { .. } if uploads::is_upload(event) => {}
+        SendState::Sending | SendState::Uploading { .. } => {
             bar = bar.child(text("Sending…").font(font::BODY_XS).color(ink.secondary));
             any = true;
         }
@@ -726,7 +735,6 @@ fn reactions(t: &Theme, view: &RoomView, event: &EventRow) -> El {
 fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow) -> El {
     // A thread view has no details of its own; the room's govern what may be done.
     let details = s.session().and_then(|s| s.room.as_ref()).and_then(|room| room.details.as_ref());
-    let composer = if view.is_thread { "thread-composer" } else { "composer" };
     let mut bar = row()
         .key(format!("{}-actions", event.id))
         .role("toolbar")
@@ -764,10 +772,7 @@ fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, ev
     if event.can_reply {
         let (reply, view_id) = (item.clone(), view.id.clone());
         bar = bar.child(action(t, &format!("{}-reply", event.id), &icons::REPLY, "Reply", move |s: &mut State, tx: &mut Tx| {
-            if let Some(view) = s.view_mut(&view_id) {
-                view.mode = ComposerMode::Reply(reply.clone());
-            }
-            tx.focus(composer, false);
+            composer::reply(s, &view_id, reply.clone(), tx);
         }));
     }
     if let (false, true, Some(root)) = (view.is_thread, event.can_reply, event.event_id.clone()) {
@@ -776,25 +781,18 @@ fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, ev
         }));
     }
     if event.editable {
-        let edit = item.clone();
-        let key = event.item.clone();
-        let (body, view_id) = (event.content.summary(), view.id.clone());
+        let (edit, view_id) = (item.clone(), view.id.clone());
         if let Content::Poll(poll) = &event.content {
             if poll.can_edit {
-                let vid = view_id.clone();
                 bar = bar.child(action(t, &format!("{}-edit", event.id), &icons::EDIT, "Edit poll", move |s: &mut State, _: &mut Tx| {
                     if let Some(event) = crate::app::event(&edit) {
-                        polls::edit(s, &vid, event);
+                        polls::edit(s, &view_id, event);
                     }
                 }));
             }
         } else {
             bar = bar.child(action(t, &format!("{}-edit", event.id), &icons::EDIT, "Edit", move |s: &mut State, tx: &mut Tx| {
-                if let Some(view) = s.view_mut(&view_id) {
-                    view.mode = ComposerMode::Edit { item: key.clone(), row: edit.clone() };
-                    view.composer.replace_text(body.to_string());
-                }
-                tx.focus(composer, false);
+                composer::edit(s, &view_id, edit.clone(), tx);
             }));
         }
     }
@@ -921,7 +919,7 @@ fn image(s: &State, t: &Theme, event: &EventRow, media: &Media, video: bool, sty
     column
 }
 
-fn fit(w: u32, h: u32, max_w: f32, max_h: f32) -> (f32, f32) {
+pub(super) fn fit(w: u32, h: u32, max_w: f32, max_h: f32) -> (f32, f32) {
     let (w, h) = (w.max(1) as f32, h.max(1) as f32);
     let scale = (max_w / w).min(max_h / h).min(1.0);
     ((w * scale).max(48.0), (h * scale).max(48.0))

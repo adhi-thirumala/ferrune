@@ -720,7 +720,11 @@ pub fn preview(session: &mut Session, files: RoomFiles, tab: FileTab) {
 
 #[cfg(test)]
 mod tests {
+    use ferrune_core::Landing;
+    use rune::{Env, Runtime, a11y::Action};
+
     use super::*;
+    use crate::ui::navigate::scenes::{opened, rows, unread};
 
     /// The app in the scene `name`, with no engine: tests play its part.
     fn scene(name: &str) -> State {
@@ -762,5 +766,48 @@ mod tests {
         assert_eq!(export_mut(&mut s).expect("still open").state, None);
         close_export(&mut s);
         assert!(export_mut(&mut s).is_none());
+    }
+
+    fn settle(rt: &mut Runtime<State>) {
+        for _ in 0..600 {
+            if !rt.frame(1.0 / 60.0) {
+                return;
+            }
+        }
+        panic!("the view never came to rest");
+    }
+
+    /// Whether the message `key` is within the message list's bounds.
+    fn on_screen(rt: &Runtime<State>, key: &str) -> bool {
+        let rect = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect);
+        let (Some(list), Some(found)) = (rect("timeline"), rect(key)) else { return false };
+        found[1] >= list[1] && found[1] + found[3] <= list[1] + list[3]
+    }
+
+    #[test]
+    fn show_in_chat_brings_the_message_into_view() {
+        // Files in message 20, scrolled away, and in message 250 of a timeline not loaded.
+        let mut s = scene("room-files");
+        let found = history(&s).and_then(|h| h.files.clone()).expect("files");
+        unread(&mut s, 0);
+        let file = |event: &str| Arc::new(SharedFile { event: event.into(), ..(*found.files[0]).clone() });
+        let files = RoomFiles { files: [file("$m250"), file("$m20")].into_iter().collect(), ..found.clone() };
+        preview(s.session_mut().expect("a session"), files, FileTab::Files);
+        s.room_mut().expect("a room").right.open = Panel::Files;
+        let mut rt = Runtime::new(s, crate::ui::view, (1280.0, 820.0), Env { system_dark: false, scale: 1.0 });
+        settle(&mut rt);
+        assert!(!on_screen(&rt, "m20"));
+
+        assert!(rt.accessibility_action("file-jump-$m20", Action::Click, None), "the button can be pressed");
+        settle(&mut rt);
+        assert!(on_screen(&rt, "m20"), "a loaded message is scrolled to");
+
+        assert!(rt.accessibility_action("file-jump-$m250", Action::Click, None));
+        settle(&mut rt);
+        let landing = Landing::Event { event: "$m250".into(), highlight: true };
+        rt.update(|s, tx| s.apply(opened(2, false, landing, None, rows(230..270)), tx));
+        settle(&mut rt);
+        assert!(on_screen(&rt, "m250"), "the engine's answer shows the history around it");
+        assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("file-jump-$m20")), "the panel stays open");
     }
 }
