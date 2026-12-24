@@ -11,6 +11,7 @@ use ferrune_core::{
     SpaceRequest, SpaceSummary, SpaceUpdate,
     vm::MediaRef,
 };
+use ferrune_l10n::{tr, trn};
 use rune::{Color, Cursor, El, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{Checkbox, Dialog, Menu, MenuItem, Placement};
 
@@ -209,7 +210,7 @@ pub fn bar(s: &State, session: &Session, t: &Theme) -> El {
             .hover_fill(if selected { t.bg_tertiary_selected } else { t.bg_tertiary_hovered })
             .child(content)
     };
-    let home = button("space-home".into(), "Home", session.space.is_none(), icon(&icons::HOME_SOLID, 24.0).color(t.icon_primary))
+    let home = button("space-home".into(), tr!("Home"), session.space.is_none(), icon(&icons::HOME_SOLID, 24.0).color(t.icon_primary))
         .on_press(|s: &mut State| select(s, None));
     let spaces = session.spaces.iter().filter(|space| space.level == 0).map(|space| {
         let mut content = el().child(space_avatar(s, t, &space.id, &space.name, space.avatar.as_ref(), 36.0));
@@ -231,7 +232,7 @@ pub fn bar(s: &State, session: &Session, t: &Theme) -> El {
     col()
         .key("space-list")
         .role("tablist")
-        .label("Spaces")
+        .label(tr!("Spaces"))
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -356,21 +357,21 @@ pub fn home(s: &State, session: &Session, home: &SpaceHome, t: &Theme) -> El {
         actions = actions
             .child({
                 let (id, name) = (parent.clone(), parent_name.clone());
-                button(t, "space-add-existing", "Add existing rooms", Kind::Secondary, false)
+                button(t, "space-add-existing", tr!("Add existing rooms"), Kind::Secondary, false)
                     .on_press(move |s: &mut State| open_add(s, id.clone(), name.clone()))
             })
             .child({
                 let id = parent.clone();
-                button(t, "space-create-room", "Create room", Kind::Secondary, false)
+                button(t, "space-create-room", tr!("Create room"), Kind::Secondary, false)
                     .on_press(move |s: &mut State| create_room::open_create(s, Some(id.clone())))
             })
             .child({
                 let id = parent.clone();
-                button(t, "space-create-subspace", "Create subspace", Kind::Secondary, false)
+                button(t, "space-create-subspace", tr!("Create subspace"), Kind::Secondary, false)
                     .on_press(move |s: &mut State| create_room::open_create_space(s, Some(id.clone())))
             })
             .child(
-                button(t, "space-manage", if manage { "Done" } else { "Manage rooms" }, Kind::Secondary, false)
+                button(t, "space-manage", if manage { tr!("Done") } else { tr!("Manage rooms") }, Kind::Secondary, false)
                     .on_press(|s: &mut State| {
                         if let Some(state) = s.session_mut().map(|session| &mut session.features.spaces) {
                             state.manage = !state.manage;
@@ -382,24 +383,24 @@ pub fn home(s: &State, session: &Session, home: &SpaceHome, t: &Theme) -> El {
     if home.can_invite {
         actions = actions.child({
             let id = parent.clone();
-            button(t, "space-invite", "Invite", Kind::Secondary, false)
+            button(t, "space-invite", tr!("Invite"), Kind::Secondary, false)
                 .on_press(move |s: &mut State| create_room::open_invite_room(s, id.clone()))
         });
     }
     actions = actions
         .child({
             let id = parent.clone();
-            button(t, "space-members", "Members", Kind::Secondary, false)
+            button(t, "space-members", tr!("Members"), Kind::Secondary, false)
                 .on_press(move |s: &mut State| open_members(s, id.clone()))
         })
         .child({
             let id = parent.clone();
-            button(t, "space-settings", "Settings", Kind::Secondary, false)
+            button(t, "space-settings", tr!("Settings"), Kind::Secondary, false)
                 .on_press(move |s: &mut State| room_settings::open(s, id.clone()))
         })
         .child({
             let (id, name) = (parent.clone(), parent_name.clone());
-            button(t, "space-leave", "Leave space", Kind::Secondary, false)
+            button(t, "space-leave", tr!("Leave space"), Kind::Secondary, false)
                 .on_press(move |s: &mut State| open_leave(s, id.clone(), name.clone()))
         });
     header = header.child(actions);
@@ -408,10 +409,10 @@ pub fn home(s: &State, session: &Session, home: &SpaceHome, t: &Theme) -> El {
         let count = session.features.spaces.selected.len();
         let remove = if count > 0 {
             let id = parent.clone();
-            button(t, "space-manage-remove", &format!("Remove {count} from space"), Kind::Destructive, false)
+            button(t, "space-manage-remove", &trn!("Remove {n} from space", "Remove {n} from space", count), Kind::Destructive, false)
                 .on_press(move |s: &mut State| remove_selected(s, id.clone()))
         } else {
-            button_disabled(t, "space-manage-remove", "Remove from space", false)
+            button_disabled(t, "space-manage-remove", tr!("Remove from space"), false)
         };
         header = header.child(
             row()
@@ -422,7 +423,7 @@ pub fn home(s: &State, session: &Session, home: &SpaceHome, t: &Theme) -> El {
                 .fill(t.bg_subtle_secondary)
                 .child(icon(&icons::EDIT, 18.0).color(t.icon_secondary))
                 .child(
-                    text("Select rooms to remove them, mark them suggested, or reorder them.")
+                    text(tr!("Select rooms to remove them, mark them suggested, or reorder them."))
                         .font(font::BODY_SM)
                         .color(t.text_secondary)
                         .grow(1.0)
@@ -433,18 +434,20 @@ pub fn home(s: &State, session: &Session, home: &SpaceHome, t: &Theme) -> El {
         );
     }
 
-    let mut list = col().key("space-children").role("list").label("Rooms in this space").gap(4.0);
+    let mut list = col().key("space-children").role("list").label(tr!("Rooms in this space")).gap(4.0);
     if home.children.is_empty() && !home.loading {
-        list = list.child(text("This space has no rooms yet.").font(font::BODY_MD).color(t.text_secondary).py(16.0));
+        list = list.child(text(tr!("This space has no rooms yet.")).font(font::BODY_MD).color(t.text_secondary).py(16.0));
     }
     list = list.children(
         home.children.iter().enumerate().map(|(index, child)| child_row(s, session, t, home, index, child)),
     );
     if home.loading {
-        list = list.child(text("Loading rooms…").role("status").font(font::BODY_SM).color(t.text_secondary).py(12.0));
+        list = list.child(text(tr!("Loading rooms…")).role("status").font(font::BODY_SM).color(t.text_secondary).py(12.0));
     } else if !home.end_reached {
         list = list.child(
-            button(t, "space-more", "Show more rooms", Kind::Tertiary, false).self_start().on_press(|s: &mut State| s.send(Command::PaginateSpace)),
+            button(t, "space-more", tr!("Show more rooms"), Kind::Tertiary, false)
+                .self_start()
+                .on_press(|s: &mut State| s.send(Command::PaginateSpace)),
         );
     }
     col()
@@ -464,13 +467,13 @@ pub fn home(s: &State, session: &Session, home: &SpaceHome, t: &Theme) -> El {
                 .py(32.0)
                 .gap(24.0)
                 .child(header)
-                .child(text("Rooms").font(font::HEADING_SM).color(t.text_primary))
+                .child(text(tr!("Rooms")).font(font::HEADING_SM).color(t.text_primary))
                 .child(list),
         )
 }
 
 fn members(count: u64) -> String {
-    format!("{count} {}", if count == 1 { "member" } else { "members" })
+    trn!("{n} member", "{n} members", count)
 }
 
 fn remove_selected(s: &mut State, space: Arc<str>) {
@@ -483,17 +486,16 @@ fn remove_selected(s: &mut State, space: Arc<str>) {
 
 fn child_row(s: &State, session: &Session, t: &Theme, home: &SpaceHome, index: usize, child: &SpaceChild) -> El {
     let manage = session.features.spaces.manage && home.can_add_children;
-    let mut subtitle = members(child.members);
-    if let Some(topic) = child.topic.as_deref().and_then(|topic| topic.lines().next()) {
-        subtitle.push_str(" · ");
-        subtitle.push_str(topic);
-    }
+    let subtitle = match child.topic.as_deref().and_then(|topic| topic.lines().next()) {
+        Some(topic) => trn!("{n} member · {topic}", "{n} members · {topic}", child.members, topic),
+        None => members(child.members),
+    };
     let mut name = row().gap(6.0).center_y().child(text(child.name.as_ref()).font(font::BODY_MD_SEMI).color(t.text_primary).shrink().truncate());
     if child.is_space {
-        name = name.child(icon(&icons::SPACE, 14.0).color(t.icon_tertiary).help("Space"));
+        name = name.child(icon(&icons::SPACE, 14.0).color(t.icon_tertiary).help(tr!("Space")));
     }
     if child.suggested {
-        name = name.child(text("Suggested").font(font::BODY_XS).color(t.text_secondary).px(6.0).radius(4.0).fill(t.bg_subtle_secondary));
+        name = name.child(text(tr!("Suggested")).font(font::BODY_XS).color(t.text_secondary).px(6.0).radius(4.0).fill(t.bg_subtle_secondary));
     }
     let picture = if child.is_space {
         space_avatar(s, t, &child.id, &child.name, child.avatar.as_ref(), 40.0)
@@ -531,7 +533,7 @@ fn child_row(s: &State, session: &Session, t: &Theme, home: &SpaceHome, index: u
         let suggest = button(
             t,
             &format!("space-suggest-{}", child.id),
-            if suggested { "Unmark suggested" } else { "Mark suggested" },
+            if suggested { tr!("Unmark suggested") } else { tr!("Mark suggested") },
             Kind::Tertiary,
             false,
         )
@@ -549,7 +551,7 @@ fn child_row(s: &State, session: &Session, t: &Theme, home: &SpaceHome, index: u
             reordered.swap(index - 1, index);
             let space = home.id.clone();
             controls = controls.child(
-                icon_button(t, &format!("space-up-{}", child.id), &icons::ARROW_UP, "Move up", 32.0)
+                icon_button(t, &format!("space-up-{}", child.id), &icons::ARROW_UP, tr!("Move up"), 32.0)
                     .on_press(move |s: &mut State| {
                         s.send(Command::Space(SpaceRequest::Reorder { space: space.clone(), children: reordered.clone().into() }));
                     }),
@@ -562,7 +564,7 @@ fn child_row(s: &State, session: &Session, t: &Theme, home: &SpaceHome, index: u
             reordered.swap(index, index + 1);
             let space = home.id.clone();
             controls = controls.child(
-                icon_button(t, &format!("space-down-{}", child.id), &icons::ARROW_DOWN, "Move down", 32.0)
+                icon_button(t, &format!("space-down-{}", child.id), &icons::ARROW_DOWN, tr!("Move down"), 32.0)
                     .on_press(move |s: &mut State| {
                         s.send(Command::Space(SpaceRequest::Reorder { space: space.clone(), children: reordered.clone().into() }));
                     }),
@@ -593,13 +595,13 @@ fn child_row(s: &State, session: &Session, t: &Theme, home: &SpaceHome, index: u
         let via = child.via.clone();
         if child.join_rule.is_knock() {
             let name = child.name.clone();
-            line.child(button(t, &format!("space-ask-{}", child.id), "Ask to join", Kind::Primary, false).on_press(move |s: &mut State| {
+            line.child(button(t, &format!("space-ask-{}", child.id), tr!("Ask to join"), Kind::Primary, false).on_press(move |s: &mut State| {
                 knocks::ask(s, id.clone(), name.clone(), via.clone())
             }))
         } else if child.join_rule == JoinRule::Invite {
-            line.child(text("Invite only").font(font::BODY_XS).color(t.text_secondary))
+            line.child(text(tr!("Invite only")).font(font::BODY_XS).color(t.text_secondary))
         } else {
-            line.child(button(t, &format!("space-join-{}", child.id), "Join", Kind::Primary, false).on_press(move |s: &mut State| {
+            line.child(button(t, &format!("space-join-{}", child.id), tr!("Join"), Kind::Primary, false).on_press(move |s: &mut State| {
                 s.send(Command::JoinByAddress { address: id.to_string(), via: via.clone() })
             }))
         }
@@ -640,33 +642,33 @@ fn space_menu(t: &Theme, space: &SpaceSummary, layer: &mut Vec<El>) {
         .min_width(200.0)
         .open(true)
         .on_close(close_space_menu)
-        .label(format!("{} actions", space.name))
+        .label(tr!("{name} actions", name = space.name.as_ref()))
         .item({
             let id = id.clone();
-            item("Space settings", &icons::SETTINGS).on_select(move |s: &mut State| room_settings::open(s, id.clone()))
+            item(tr!("Space settings"), &icons::SETTINGS).on_select(move |s: &mut State| room_settings::open(s, id.clone()))
         });
     if space.can_invite {
         let id = id.clone();
         menu = menu.item(
-            item("Invite", &icons::USER_ADD).on_select(move |s: &mut State| create_room::open_invite_room(s, id.clone())),
+            item(tr!("Invite"), &icons::USER_ADD).on_select(move |s: &mut State| create_room::open_invite_room(s, id.clone())),
         );
     }
     if space.can_add_children {
         let (id, name) = (id.clone(), name.clone());
         menu = menu.item(
-            item("Add rooms", &icons::PLUS).on_select(move |s: &mut State| open_add(s, id.clone(), name.clone())),
+            item(tr!("Add rooms"), &icons::PLUS).on_select(move |s: &mut State| open_add(s, id.clone(), name.clone())),
         );
     }
     menu.item({
         let id = id.clone();
-        item("Mark all as read", &icons::MARK_AS_UNREAD).on_select(move |s: &mut State| {
+        item(tr!("Mark all as read"), &icons::MARK_AS_UNREAD).on_select(move |s: &mut State| {
             s.send(Command::Space(SpaceRequest::MarkAllRead { space: id.clone() }))
         })
     })
     .separator()
     .item({
         let (id, name) = (id.clone(), name.clone());
-        item("Leave space", &icons::LEAVE)
+        item(tr!("Leave space"), &icons::LEAVE)
             .danger(true)
             .on_select(move |s: &mut State| open_leave(s, id.clone(), name.clone()))
     })
@@ -702,17 +704,24 @@ fn add_dialog(s: &State, session: &Session, t: &Theme, add: &AddDialog, layer: &
                 .collect()
         })
         .unwrap_or_default();
-    let search = field(t, "space-add-search", &add.query, "Search rooms", font::BODY_MD)
+    let search = field(t, "space-add-search", &add.query, tr!("Search rooms"), font::BODY_MD)
         .autofocus()
         .on_edit_opt(|s: &mut State| s.session_mut()?.features.spaces.add.as_mut().map(|add| &mut add.query));
-    let mut list = col().key("space-add-list").role("list").label("Rooms you can add").gap(2.0).grow(1.0).min_h(0.0).scroll(ScrollSpec::default());
+    let mut list = col()
+        .key("space-add-list")
+        .role("list")
+        .label(tr!("Rooms you can add"))
+        .gap(2.0)
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default());
     if add.candidates.is_none() {
-        list = list.child(text("Loading your rooms…").role("status").font(font::BODY_MD).color(t.text_secondary).py(12.0));
+        list = list.child(text(tr!("Loading your rooms…")).role("status").font(font::BODY_MD).color(t.text_secondary).py(12.0));
     } else if visible.is_empty() {
         let message = if needle.is_empty() {
-            "All your rooms and spaces are already in this space."
+            tr!("All your rooms and spaces are already in this space.")
         } else {
-            "No rooms match your search"
+            tr!("No rooms match your search")
         };
         list = list.child(text(message).font(font::BODY_MD).color(t.text_secondary).py(12.0));
     }
@@ -740,17 +749,16 @@ fn add_dialog(s: &State, session: &Session, t: &Theme, add: &AddDialog, layer: &
         } else {
             avatar(s, t, &candidate.id, &candidate.name, candidate.avatar.as_ref(), 40.0)
         };
-        let mut detail = members(candidate.members);
-        if let Some(topic) = candidate.topic.as_deref().and_then(|topic| topic.lines().next()) {
-            detail.push_str(" · ");
-            detail.push_str(topic);
-        }
+        let detail = match candidate.topic.as_deref().and_then(|topic| topic.lines().next()) {
+            Some(topic) => trn!("{n} member · {topic}", "{n} members · {topic}", candidate.members, topic),
+            None => members(candidate.members),
+        };
         let mut name = row()
             .gap(6.0)
             .center_y()
             .child(text(candidate.name.as_ref()).font(font::BODY_MD_SEMI).color(t.text_primary).shrink().truncate());
         if candidate.is_space {
-            name = name.child(icon(&icons::SPACE, 14.0).color(t.icon_tertiary).help("Space"));
+            name = name.child(icon(&icons::SPACE, 14.0).color(t.icon_tertiary).help(tr!("Space")));
         }
         let mut line = row()
             .key(format!("space-add-{}", candidate.id))
@@ -767,10 +775,10 @@ fn add_dialog(s: &State, session: &Session, t: &Theme, add: &AddDialog, layer: &
             .child(col().grow(1.0).shrink().gap(2.0).child(name).child(text(detail).font(font::BODY_SM).color(t.text_secondary).truncate()));
         match progress {
             Some(SpaceAddState::Adding) => {
-                line = line.child(text("Adding…").role("status").font(font::BODY_SM).color(t.text_secondary));
+                line = line.child(text(tr!("Adding…")).role("status").font(font::BODY_SM).color(t.text_secondary));
             }
             Some(SpaceAddState::Added) => {
-                line = line.child(text("Added").role("status").font(font::BODY_SM_SEMI).color(t.text_success));
+                line = line.child(text(tr!("Added")).role("status").font(font::BODY_SM_SEMI).color(t.text_success));
             }
             Some(SpaceAddState::Failed(err)) => {
                 line = line.child(text(err.as_str()).role("alert").font(font::BODY_SM).color(t.text_critical).max_w(180.0).wrap());
@@ -781,11 +789,11 @@ fn add_dialog(s: &State, session: &Session, t: &Theme, add: &AddDialog, layer: &
     }));
     let count = add.selected.len();
     let submit = if count > 0 && !add.busy {
-        button(t, "space-add-submit", &format!("Add {count}"), Kind::Primary, true).on_press(submit_add)
+        button(t, "space-add-submit", &trn!("Add {n}", "Add {n}", count), Kind::Primary, true).on_press(submit_add)
     } else {
-        button_disabled(t, "space-add-submit", if add.busy { "Adding…" } else { "Add" }, true)
+        button_disabled(t, "space-add-submit", if add.busy { tr!("Adding…") } else { tr!("Add") }, true)
     };
-    Dialog::new("space-add", format!("Add rooms to {}", add.space_name))
+    Dialog::new("space-add", tr!("Add rooms to {space}", space = add.space_name.as_ref()))
         .open(true)
         .body_padded(true)
         .width(560.0)
@@ -802,7 +810,7 @@ fn add_dialog(s: &State, session: &Session, t: &Theme, add: &AddDialog, layer: &
                         .gap(12.0)
                         .justify_end()
                         .pt(8.0)
-                        .child(button(t, "space-add-cancel", "Cancel", Kind::Secondary, true).on_press(close_add))
+                        .child(button(t, "space-add-cancel", tr!("Cancel"), Kind::Secondary, true).on_press(close_add))
                         .child(submit),
                 ),
         )
@@ -834,21 +842,21 @@ fn leave_dialog(s: &State, t: &Theme, leave: &LeaveDialog, layer: &mut Vec<El>) 
     let space_room = leave.rooms.iter().find(|room| room.id == leave.space);
     let mut body = col().gap(12.0).h(460.0);
     body = body.child(
-        text(format!("Choose which rooms to leave along with {}.", leave.space_name))
+        text(tr!("Choose which rooms to leave along with {space}.", space = leave.space_name.as_ref()))
             .font(font::BODY_MD)
             .color(t.text_secondary)
             .wrap(),
     );
     if space_room.is_some_and(|room| room.is_last_owner) {
-        body = body.child(warning(t, "You're the last admin of this space. Leaving it will leave it without an admin."));
+        body = body.child(warning(t, tr!("You're the last admin of this space. Leaving it will leave it without an admin.")));
     }
     if leave.loading {
-        body = body.child(text("Loading the space's rooms…").role("status").font(font::BODY_MD).color(t.text_secondary).py(12.0));
+        body = body.child(text(tr!("Loading the space's rooms…")).role("status").font(font::BODY_MD).color(t.text_secondary).py(12.0));
     } else {
         let choices = [
-            (LeaveChoice::All, "Leave all rooms", "Leave the space and every room in it."),
-            (LeaveChoice::SpaceOnly, "Leave only this space", "Leave the space but stay in its rooms."),
-            (LeaveChoice::Some, "Choose rooms", "Leave only the rooms you select."),
+            (LeaveChoice::All, tr!("Leave all rooms"), tr!("Leave the space and every room in it.")),
+            (LeaveChoice::SpaceOnly, tr!("Leave only this space"), tr!("Leave the space but stay in its rooms.")),
+            (LeaveChoice::Some, tr!("Choose rooms"), tr!("Leave only the rooms you select.")),
         ];
         let selected = leave.choice;
         body = body.child(col().gap(2.0).children(choices.into_iter().map(|(choice, label, help)| {
@@ -884,13 +892,13 @@ fn leave_dialog(s: &State, t: &Theme, leave: &LeaveDialog, layer: &mut Vec<El>) 
         })));
         let children: Vec<&SpaceLeaveRoom> = leave.rooms.iter().filter(|room| room.id != leave.space).collect();
         if children.is_empty() {
-            body = body.child(text("This space has no rooms to leave.").font(font::BODY_SM).color(t.text_secondary).py(8.0));
+            body = body.child(text(tr!("This space has no rooms to leave.")).font(font::BODY_SM).color(t.text_secondary).py(8.0));
         } else {
             body = body.child(
                 col()
                     .key("space-leave-rooms")
                     .role("list")
-                    .label("Rooms to leave")
+                    .label(tr!("Rooms to leave"))
                     .gap(2.0)
                     .grow(1.0)
                     .min_h(0.0)
@@ -934,7 +942,7 @@ fn leave_dialog(s: &State, t: &Theme, leave: &LeaveDialog, layer: &mut Vec<El>) 
                                     .grow(1.0)
                                     .shrink()
                                     .child(text(room.name.as_ref()).font(font::BODY_MD_MEDIUM).color(t.text_primary).truncate())
-                                    .children(room.is_space.then(|| text("Space").font(font::BODY_XS).color(t.text_secondary))),
+                                    .children(room.is_space.then(|| text(tr!("Space")).font(font::BODY_XS).color(t.text_secondary))),
                             );
                         if room.is_last_owner {
                             line = line.child(
@@ -942,7 +950,7 @@ fn leave_dialog(s: &State, t: &Theme, leave: &LeaveDialog, layer: &mut Vec<El>) 
                                     .gap(4.0)
                                     .center_y()
                                     .child(icon(&icons::WARNING, 16.0).color(t.icon_critical))
-                                    .child(text("You're the last admin").font(font::BODY_XS).color(t.text_critical)),
+                                    .child(text(tr!("You're the last admin")).font(font::BODY_XS).color(t.text_critical)),
                             );
                         }
                         line
@@ -952,11 +960,11 @@ fn leave_dialog(s: &State, t: &Theme, leave: &LeaveDialog, layer: &mut Vec<El>) 
     }
     let ready = !leave.loading && !leave.busy;
     let submit = if ready {
-        button(t, "space-leave-submit", "Leave space", Kind::Destructive, true).on_press(submit_leave)
+        button(t, "space-leave-submit", tr!("Leave space"), Kind::Destructive, true).on_press(submit_leave)
     } else {
-        button_disabled(t, "space-leave-submit", if leave.busy { "Leaving…" } else { "Leave space" }, true)
+        button_disabled(t, "space-leave-submit", if leave.busy { tr!("Leaving…") } else { tr!("Leave space") }, true)
     };
-    Dialog::new("space-leave", format!("Leave {}?", leave.space_name))
+    Dialog::new("space-leave", tr!("Leave {name}?", name = leave.space_name.as_ref()))
         .open(true)
         .body_padded(true)
         .width(520.0)
@@ -968,7 +976,7 @@ fn leave_dialog(s: &State, t: &Theme, leave: &LeaveDialog, layer: &mut Vec<El>) 
                     .gap(12.0)
                     .justify_end()
                     .pt(8.0)
-                    .child(button(t, "space-leave-cancel", "Cancel", Kind::Secondary, true).on_press(close_leave))
+                    .child(button(t, "space-leave-cancel", tr!("Cancel"), Kind::Secondary, true).on_press(close_leave))
                     .child(submit),
             ),
         )
@@ -1010,9 +1018,10 @@ fn close_add_to_space(s: &mut State) {
 }
 
 fn add_to_space_dialog(s: &State, session: &Session, t: &Theme, dialog: &AddToSpaceDialog, layer: &mut Vec<El>) {
-    let mut list = col().key("add-to-space-list").role("list").label("Spaces").gap(2.0).grow(1.0).min_h(0.0).scroll(ScrollSpec::default());
+    let mut list =
+        col().key("add-to-space-list").role("list").label(tr!("Spaces")).gap(2.0).grow(1.0).min_h(0.0).scroll(ScrollSpec::default());
     if session.spaces.is_empty() {
-        list = list.child(text("You're not in any spaces yet.").font(font::BODY_MD).color(t.text_secondary).py(12.0));
+        list = list.child(text(tr!("You're not in any spaces yet.")).font(font::BODY_MD).color(t.text_secondary).py(12.0));
     }
     list = list.children(session.spaces.iter().map(|space| {
         let id = space.id.clone();
@@ -1047,7 +1056,7 @@ fn add_to_space_dialog(s: &State, session: &Session, t: &Theme, dialog: &AddToSp
     let count = dialog.selected.len();
     let submit = if count > 0 {
         let room = dialog.room.clone();
-        button(t, "add-to-space-submit", &format!("Add to {count} {}", if count == 1 { "space" } else { "spaces" }), Kind::Primary, true)
+        button(t, "add-to-space-submit", &trn!("Add to {n} space", "Add to {n} spaces", count), Kind::Primary, true)
             .on_press(move |s: &mut State| {
                 let Some(dialog) = s.session_mut().and_then(|session| session.features.spaces.add_to_space.take()) else { return };
                 for space in dialog.selected {
@@ -1055,9 +1064,9 @@ fn add_to_space_dialog(s: &State, session: &Session, t: &Theme, dialog: &AddToSp
                 }
             })
     } else {
-        button_disabled(t, "add-to-space-submit", "Add to space", true)
+        button_disabled(t, "add-to-space-submit", tr!("Add to space"), true)
     };
-    Dialog::new("add-to-space", format!("Add {} to a space", dialog.room_name))
+    Dialog::new("add-to-space", tr!("Add {room} to a space", room = dialog.room_name.as_ref()))
         .open(true)
         .body_padded(true)
         .width(480.0)
@@ -1073,7 +1082,7 @@ fn add_to_space_dialog(s: &State, session: &Session, t: &Theme, dialog: &AddToSp
                         .gap(12.0)
                         .justify_end()
                         .pt(8.0)
-                        .child(button(t, "add-to-space-cancel", "Cancel", Kind::Secondary, true).on_press(close_add_to_space))
+                        .child(button(t, "add-to-space-cancel", tr!("Cancel"), Kind::Secondary, true).on_press(close_add_to_space))
                         .child(submit),
                 ),
         )
@@ -1087,13 +1096,14 @@ fn close_remove_from_space(s: &mut State) {
 }
 
 fn remove_from_space_dialog(s: &State, t: &Theme, dialog: &RemoveFromSpaceDialog, layer: &mut Vec<El>) {
-    let mut list = col().key("remove-from-space-list").role("list").label("Spaces").gap(2.0).grow(1.0).min_h(0.0).scroll(ScrollSpec::default());
+    let mut list =
+        col().key("remove-from-space-list").role("list").label(tr!("Spaces")).gap(2.0).grow(1.0).min_h(0.0).scroll(ScrollSpec::default());
     match &dialog.spaces {
         None => {
-            list = list.child(text("Loading spaces…").role("status").font(font::BODY_MD).color(t.text_secondary).py(12.0));
+            list = list.child(text(tr!("Loading spaces…")).role("status").font(font::BODY_MD).color(t.text_secondary).py(12.0));
         }
         Some(spaces) if spaces.is_empty() => {
-            list = list.child(text("This room isn't in any space.").font(font::BODY_MD).color(t.text_secondary).py(12.0));
+            list = list.child(text(tr!("This room isn't in any space.")).font(font::BODY_MD).color(t.text_secondary).py(12.0));
         }
         Some(spaces) => {
             list = list.children(spaces.iter().map(|space| {
@@ -1132,7 +1142,7 @@ fn remove_from_space_dialog(s: &State, t: &Theme, dialog: &RemoveFromSpaceDialog
     }
     let ready = dialog.spaces.is_some() && !dialog.selected.is_empty() && !dialog.busy;
     let submit = if ready {
-        button(t, "remove-from-space-submit", "Remove", Kind::Destructive, true).on_press(|s: &mut State| {
+        button(t, "remove-from-space-submit", tr!("Remove"), Kind::Destructive, true).on_press(|s: &mut State| {
             let Some(dialog) = s.session_mut().and_then(|session| session.features.spaces.remove_from_space.take()) else {
                 return;
             };
@@ -1141,9 +1151,9 @@ fn remove_from_space_dialog(s: &State, t: &Theme, dialog: &RemoveFromSpaceDialog
             }
         })
     } else {
-        button_disabled(t, "remove-from-space-submit", "Remove", true)
+        button_disabled(t, "remove-from-space-submit", tr!("Remove"), true)
     };
-    Dialog::new("remove-from-space", format!("Remove {} from a space", dialog.room_name))
+    Dialog::new("remove-from-space", tr!("Remove {room} from a space", room = dialog.room_name.as_ref()))
         .open(true)
         .body_padded(true)
         .width(480.0)
@@ -1159,7 +1169,7 @@ fn remove_from_space_dialog(s: &State, t: &Theme, dialog: &RemoveFromSpaceDialog
                         .gap(12.0)
                         .justify_end()
                         .pt(8.0)
-                        .child(button(t, "remove-from-space-cancel", "Cancel", Kind::Secondary, true).on_press(close_remove_from_space))
+                        .child(button(t, "remove-from-space-cancel", tr!("Cancel"), Kind::Secondary, true).on_press(close_remove_from_space))
                         .child(submit),
                 ),
         )

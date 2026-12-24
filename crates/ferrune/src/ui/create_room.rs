@@ -7,6 +7,7 @@ use ferrune_core::{
     Command, DirectoryNetwork, Event, JoinRule, Moderation, NewRoom, PublicRoom, RoomNetworkChoice, RoomTypeFilterChoice,
     vm::Member,
 };
+use ferrune_l10n::{Msg, msg, tr, trn};
 use rune::{Cursor, El, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::Dialog;
 
@@ -71,7 +72,7 @@ pub struct Explore {
     pub menu: Option<ExploreMenu>,
     /// The add-server input, when the user chose to add one.
     pub add_server: Option<TextEdit>,
-    pub add_error: Option<String>,
+    pub add_error: Option<Msg>,
     pub rooms: Vec<PublicRoom>,
     pub next: Option<String>,
     pub loading: bool,
@@ -263,12 +264,12 @@ pub fn compose_menu(t: &Theme, session: &Session, layer: &mut Vec<El>) {
         .min_width(200.0)
         .open(true)
         .on_close(close_compose_menu)
-        .item(item("Start chat", &icons::CHAT_NEW).on_select(open_start_chat))
-        .item(item("New room", &icons::ROOM).on_select(|s: &mut State| open_create(s, s.session().and_then(|s| s.space.clone()))));
+        .item(item(tr!("Start chat"), &icons::CHAT_NEW).on_select(open_start_chat))
+        .item(item(tr!("New room"), &icons::ROOM).on_select(|s: &mut State| open_create(s, s.session().and_then(|s| s.space.clone()))));
     if session.space.is_none() {
-        menu = menu.item(item("New space", &icons::SPACE).on_select(|s: &mut State| open_create_kind(s, None, true)));
+        menu = menu.item(item(tr!("New space"), &icons::SPACE).on_select(|s: &mut State| open_create_kind(s, None, true)));
     }
-    menu.item(item("Explore public rooms", &icons::EXPLORE).on_select(open_explore))
+    menu.item(item(tr!("Explore public rooms"), &icons::EXPLORE).on_select(open_explore))
         .build_overlay(&t.kit(), layer);
 }
 
@@ -276,21 +277,22 @@ pub fn compose_menu(t: &Theme, session: &Session, layer: &mut Vec<El>) {
 pub fn dialog(s: &State, t: &Theme, dialog: &RoomDialog, layer: &mut Vec<El>) {
     let dialog = match dialog {
         RoomDialog::Create(form) => create(t, form),
-        RoomDialog::StartChat(search) => people(s, t, "start-chat", "Start chat", search, None),
+        RoomDialog::StartChat(search) => people(s, t, "start-chat", tr!("Start chat"), search, None),
         RoomDialog::Invite { room, search } => {
-            let name = s
-                .session()
-                .and_then(|session| {
-                    session
-                        .room
-                        .as_ref()
-                        .and_then(|view| view.details.as_ref())
-                        .filter(|details| details.id == *room)
-                        .map(|details| details.name.clone())
-                        .or_else(|| session.space_home.as_ref().filter(|home| home.id == *room).map(|home| home.name.clone()))
-                })
-                .unwrap_or_else(|| Arc::from("this room"));
-            people(s, t, "invite", &format!("Invite to {name}"), search, Some(room))
+            let name = s.session().and_then(|session| {
+                session
+                    .room
+                    .as_ref()
+                    .and_then(|view| view.details.as_ref())
+                    .filter(|details| details.id == *room)
+                    .map(|details| details.name.clone())
+                    .or_else(|| session.space_home.as_ref().filter(|home| home.id == *room).map(|home| home.name.clone()))
+            });
+            let title = match name {
+                Some(name) => tr!("Invite to {name}", name = name.as_ref()),
+                None => tr!("Invite to this room").to_owned(),
+            };
+            people(s, t, "invite", &title, search, Some(room))
         }
         RoomDialog::Explore(explore) => explore_view(s, t, explore),
         RoomDialog::Moderate { user, name, action, reason } => moderate(t, user, name, *action, reason),
@@ -301,7 +303,7 @@ pub fn dialog(s: &State, t: &Theme, dialog: &RoomDialog, layer: &mut Vec<El>) {
 fn create(t: &Theme, form: &CreateForm) -> Dialog {
     let ready = !form.busy && !form.name.text.trim().is_empty();
     let submit = if ready {
-        button(t, "create-room-submit", if form.space { "Create space" } else { "Create room" }, Kind::Primary, true).on_press(|s: &mut State| {
+        button(t, "create-room-submit", if form.space { tr!("Create space") } else { tr!("Create room") }, Kind::Primary, true).on_press(|s: &mut State| {
             let Some(form) = create_mut(s) else { return };
             form.busy = true;
             let room = NewRoom {
@@ -316,40 +318,57 @@ fn create(t: &Theme, form: &CreateForm) -> Dialog {
             s.send(Command::CreateRoom(room));
         })
     } else {
-        button_disabled(t, "create-room-submit", if form.busy { "Creating…" } else if form.space { "Create space" } else { "Create room" }, true)
+        button_disabled(
+            t,
+            "create-room-submit",
+            if form.busy { tr!("Creating…") } else if form.space { tr!("Create space") } else { tr!("Create room") },
+            true,
+        )
     };
-    let invite_help = if form.space { "People can only join this space if you invite them." } else { "People can only join this room if you invite them." };
-    let knock_help = if form.space { "People can ask to join this space and an admin approves them." } else { "People can ask to join this room and an admin approves them." };
-    let public_help = if form.space { "Anyone can find and join this space." } else { "Anyone can find and join this room. Public rooms aren't encrypted." };
+    let invite_help = if form.space {
+        tr!("People can only join this space if you invite them.")
+    } else {
+        tr!("People can only join this room if you invite them.")
+    };
+    let knock_help = if form.space {
+        tr!("People can ask to join this space and an admin approves them.")
+    } else {
+        tr!("People can ask to join this room and an admin approves them.")
+    };
+    let public_help = if form.space {
+        tr!("Anyone can find and join this space.")
+    } else {
+        tr!("Anyone can find and join this room. Public rooms aren't encrypted.")
+    };
     let mut body = col()
         .gap(12.0)
         .child(
-            col().gap(6.0).child(text("Name").font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(
-                field(t, "create-room-name", &form.name, "Name", font::BODY_MD)
+            col().gap(6.0).child(text(tr!("Name")).font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(
+                field(t, "create-room-name", &form.name, tr!("Name"), font::BODY_MD)
                     .autofocus()
                     .on_edit_opt(|s: &mut State| create_mut(s).map(|f| &mut f.name)),
             ),
         )
         .child(
-            col().gap(6.0).child(text("Topic (optional)").font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(
-                field(t, "create-room-topic", &form.topic, "Topic (optional)", font::BODY_MD)
+            col().gap(6.0).child(text(tr!("Topic (optional)")).font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(
+                field(t, "create-room-topic", &form.topic, tr!("Topic (optional)"), font::BODY_MD)
                     .on_edit_opt(|s: &mut State| create_mut(s).map(|f| &mut f.topic)),
             ),
         )
-        .child(text("Who can join").font(font::BODY_SM_MEDIUM).color(t.text_primary))
+        .child(text(tr!("Who can join")).font(font::BODY_SM_MEDIUM).color(t.text_primary))
         .child(
             col().gap(2.0).children([
-                join_rule_option(t, "create-room-invite", "Invite only", Some(invite_help), JoinRule::Invite, form.join_rule, form.busy),
-                join_rule_option(t, "create-room-knock", "Ask to join", Some(knock_help), JoinRule::Knock, form.join_rule, form.busy),
-                join_rule_option(t, "create-room-public", "Public", Some(public_help), JoinRule::Public, form.join_rule, form.busy),
+                join_rule_option(t, "create-room-invite", tr!("Invite only"), Some(invite_help), JoinRule::Invite, form.join_rule, form.busy),
+                join_rule_option(t, "create-room-knock", tr!("Ask to join"), Some(knock_help), JoinRule::Knock, form.join_rule, form.busy),
+                join_rule_option(t, "create-room-public", tr!("Public"), Some(public_help), JoinRule::Public, form.join_rule, form.busy),
             ]),
         );
     if !form.space {
         body = body.child(toggle(
             t,
             "create-room-encrypted",
-            "Enable end-to-end encryption",
-            Some("Messages can only be read by the people in the room. This can't be turned off later."),
+            tr!("Enable end-to-end encryption"),
+            Some(tr!("Messages can only be read by the people in the room. This can't be turned off later.")),
             form.encrypted && form.join_rule != JoinRule::Public,
             !form.busy && form.join_rule != JoinRule::Public,
             |s, on, _| {
@@ -360,9 +379,15 @@ fn create(t: &Theme, form: &CreateForm) -> Dialog {
         ));
     }
     if form.parent.is_some() {
-        body = body.child(row().gap(8.0).center_y().child(icon(&icons::SPACE, 16.0).color(t.icon_secondary)).child(text("It will be added to the current space.").font(font::BODY_SM).color(t.text_secondary)));
+        body = body.child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(icon(&icons::SPACE, 16.0).color(t.icon_secondary))
+                .child(text(tr!("It will be added to the current space.")).font(font::BODY_SM).color(t.text_secondary)),
+        );
     }
-    let title = if form.space { "Create a space" } else { "Create a room" };
+    let title = if form.space { tr!("Create a space") } else { tr!("Create a room") };
     Dialog::new("create-room", title).child(body.child(row().justify_end().pt(8.0).child(submit)))
 }
 
@@ -403,7 +428,7 @@ fn join_rule_option(t: &Theme, key: &str, label: &str, help: Option<&str>, rule:
 }
 
 fn people(s: &State, t: &Theme, key: &str, title: &str, search: &UserSearch, room: Option<&Arc<str>>) -> Dialog {
-    let input = field(t, "user-search", &search.query, "Name or user ID (@user:server)", font::BODY_MD)
+    let input = field(t, "user-search", &search.query, tr!("Name or user ID (@user:server)"), font::BODY_MD)
         .autofocus()
         .on_edit_opt(|s: &mut State| search_mut(s).map(|search| &mut search.query))
         .on_input_change(|s: &mut State, _: &mut Tx| {
@@ -417,9 +442,14 @@ fn people(s: &State, t: &Theme, key: &str, title: &str, search: &UserSearch, roo
         });
     let mut list = col().key(format!("{key}-results")).role("list").gap(2.0).grow(1.0).min_h(0.0).scroll(ScrollSpec::default());
     if search.busy {
-        list = list.child(text("Opening the chat…").role("status").font(font::BODY_MD).color(t.text_secondary).py(12.0));
+        list = list.child(text(tr!("Opening the chat…")).role("status").font(font::BODY_MD).color(t.text_secondary).py(12.0));
     } else if search.results.is_empty() && !search.query.text.trim().is_empty() {
-        list = list.child(text("No one found. Try a full user ID like @user:example.org.").font(font::BODY_MD).color(t.text_secondary).py(12.0));
+        list = list.child(
+            text(tr!("No one found. Try a full user ID like @user:example.org."))
+                .font(font::BODY_MD)
+                .color(t.text_secondary)
+                .py(12.0),
+        );
     }
     list = list.children(search.results.iter().filter(|_| !search.busy).map(|user| {
         let id = user.user_id.clone();
@@ -460,8 +490,16 @@ fn people(s: &State, t: &Theme, key: &str, title: &str, search: &UserSearch, roo
     Dialog::new(key, title).child(col().gap(12.0).h(420.0).child(input).child(list))
 }
 
-fn own_server(user_id: &str) -> String {
-    user_id.split_once(':').map(|(_, server)| server.to_owned()).unwrap_or_else(|| "this server".into())
+fn own_server(user_id: &str) -> Option<String> {
+    user_id.split_once(':').map(|(_, server)| server.to_owned())
+}
+
+/// The user's homeserver as the explore menu labels it.
+fn own_label(own: Option<&str>) -> String {
+    match own {
+        Some(server) => tr!("{server} (this server)", server = server),
+        None => tr!("this server (this server)").to_owned(),
+    }
 }
 
 fn builtin_server(server: &str, own: Option<&str>) -> bool {
@@ -506,13 +544,13 @@ fn select_room_type(s: &mut State, room_type: RoomTypeFilterChoice) {
 }
 
 fn add_server(s: &mut State, tx: &mut Tx) {
-    let own = s.session().map(|session| own_server(&session.account.user_id));
+    let own = s.session().and_then(|session| own_server(&session.account.user_id));
     let added = {
         let Some(explore) = explore_mut(s) else { return };
         let Some(input) = &explore.add_server else { return };
         let name = input.text.trim().to_owned();
         let Ok(server) = ruma::ServerName::parse(&name) else {
-            explore.add_error = Some("That isn't a server name, like matrix.org".into());
+            explore.add_error = Some(msg!("That isn't a server name, like matrix.org"));
             return;
         };
         let name = server.to_string();
@@ -573,11 +611,11 @@ fn menu_row(t: &Theme, key: String, label: &str, selected: bool, press: impl Fn(
         .on_press(move |s: &mut State, tx: &mut Tx| press(s, tx))
 }
 
-fn server_menu(t: &Theme, explore: &Explore, own: &str) -> El {
+fn server_menu(t: &Theme, explore: &Explore, own: Option<&str>) -> El {
     let mut panel = col()
         .key("explore-server-panel")
         .role("menu")
-        .label("Room directory")
+        .label(tr!("Room directory"))
         .gap(2.0)
         .padding(6.0)
         .radius(12.0)
@@ -588,7 +626,7 @@ fn server_menu(t: &Theme, explore: &Explore, own: &str) -> El {
         .child(menu_row(
             t,
             "explore-server-own".into(),
-            &format!("{own} (this server)"),
+            &own_label(own),
             matrix && explore.server.is_none(),
             |s: &mut State, _: &mut Tx| select_server(s, None),
         ))
@@ -620,7 +658,7 @@ fn server_menu(t: &Theme, explore: &Explore, own: &str) -> El {
                 .child(text(server.as_str()).font(font::BODY_MD).color(t.text_primary).grow(1.0).shrink().truncate())
                 .children(selected.then(|| icon(&icons::CHECK, 16.0).color(t.icon_accent)))
                 .child(
-                    icon_button(t, &format!("explore-remove-server-{server}"), &icons::CLOSE, "Remove server", 24.0)
+                    icon_button(t, &format!("explore-remove-server-{server}"), &icons::CLOSE, tr!("Remove server"), 24.0)
                         .on_press(move |s: &mut State, tx: &mut Tx| remove_server(s, tx, &name)),
                 )
                 .on_press(move |s: &mut State| select_server(s, Some(select.clone()))),
@@ -631,7 +669,7 @@ fn server_menu(t: &Theme, explore: &Explore, own: &str) -> El {
         .child(menu_row(
             t,
             "explore-network-all".into(),
-            "All networks",
+            tr!("All networks"),
             explore.network == RoomNetworkChoice::All,
             |s: &mut State, _: &mut Tx| select_network(s, RoomNetworkChoice::All),
         ));
@@ -649,7 +687,7 @@ fn server_menu(t: &Theme, explore: &Explore, own: &str) -> El {
     panel.child(menu_row(
         t,
         "explore-add-server-toggle".into(),
-        "Add server…",
+        tr!("Add server…"),
         false,
         |s: &mut State, _: &mut Tx| {
             if let Some(explore) = explore_mut(s) {
@@ -663,14 +701,14 @@ fn server_menu(t: &Theme, explore: &Explore, own: &str) -> El {
 
 fn type_menu(t: &Theme, explore: &Explore) -> El {
     let options = [
-        ("explore-type-all", "All rooms and spaces", RoomTypeFilterChoice::All),
-        ("explore-type-rooms", "Rooms", RoomTypeFilterChoice::Rooms),
-        ("explore-type-spaces", "Spaces", RoomTypeFilterChoice::Spaces),
+        ("explore-type-all", tr!("All rooms and spaces"), RoomTypeFilterChoice::All),
+        ("explore-type-rooms", tr!("Rooms"), RoomTypeFilterChoice::Rooms),
+        ("explore-type-spaces", tr!("Spaces"), RoomTypeFilterChoice::Spaces),
     ];
     col()
         .key("explore-type-panel")
         .role("menu")
-        .label("Room type")
+        .label(tr!("Room type"))
         .gap(2.0)
         .padding(6.0)
         .radius(12.0)
@@ -682,28 +720,28 @@ fn type_menu(t: &Theme, explore: &Explore) -> El {
 }
 
 fn explore_view(s: &State, t: &Theme, explore: &Explore) -> Dialog {
-    let own = s.session().map(|session| own_server(&session.account.user_id)).unwrap_or_else(|| "this server".into());
+    let own = s.session().and_then(|session| own_server(&session.account.user_id));
     let server_label = match &explore.network {
-        RoomNetworkChoice::All => "All networks".to_owned(),
+        RoomNetworkChoice::All => tr!("All networks").to_owned(),
         RoomNetworkChoice::ThirdParty(id) => explore
             .networks
             .iter()
             .find(|network| network.instance_id == *id)
             .map(|network| network.description.to_string())
             .unwrap_or_else(|| id.to_string()),
-        RoomNetworkChoice::Matrix => explore.server.clone().unwrap_or_else(|| format!("{own} (this server)")),
+        RoomNetworkChoice::Matrix => explore.server.clone().unwrap_or_else(|| own_label(own.as_deref())),
     };
     let type_label = match explore.room_type {
-        RoomTypeFilterChoice::All => "All rooms and spaces",
-        RoomTypeFilterChoice::Rooms => "Rooms",
-        RoomTypeFilterChoice::Spaces => "Spaces",
+        RoomTypeFilterChoice::All => tr!("All rooms and spaces"),
+        RoomTypeFilterChoice::Rooms => tr!("Rooms"),
+        RoomTypeFilterChoice::Spaces => tr!("Spaces"),
     };
     let dropdown = |key: &str, label: String, menu: ExploreMenu| {
         let open = explore.menu == Some(menu);
         row()
             .key(key)
             .role("button")
-            .label(format!("Room directory: {label}"))
+            .label(tr!("Room directory: {label}", label))
             .a11y_selected(open)
             .focusable(true)
             .cursor(Cursor::Pointer)
@@ -725,7 +763,7 @@ fn explore_view(s: &State, t: &Theme, explore: &Explore) -> Dialog {
             })
     };
     let mut inputs = col().gap(8.0).child(
-        field(t, "explore-search", &explore.query, "Search rooms", font::BODY_MD)
+        field(t, "explore-search", &explore.query, tr!("Search rooms"), font::BODY_MD)
             .autofocus()
             .on_edit_opt(|s: &mut State| explore_mut(s).map(|e| &mut e.query))
             .on_input_change(|s: &mut State, _: &mut Tx| explore_search(s, None))
@@ -738,7 +776,7 @@ fn explore_view(s: &State, t: &Theme, explore: &Explore) -> Dialog {
             .child(dropdown("explore-type-menu", type_label.to_owned(), ExploreMenu::Type)),
     );
     if explore.menu == Some(ExploreMenu::Server) {
-        inputs = inputs.child(server_menu(t, explore, &own));
+        inputs = inputs.child(server_menu(t, explore, own.as_deref()));
     }
     if explore.menu == Some(ExploreMenu::Type) {
         inputs = inputs.child(type_menu(t, explore));
@@ -749,17 +787,20 @@ fn explore_view(s: &State, t: &Theme, explore: &Explore) -> Dialog {
                 .gap(8.0)
                 .center_y()
                 .child(
-                    field(t, "explore-add-server", add, "Server name, like matrix.org", font::BODY_MD)
+                    field(t, "explore-add-server", add, tr!("Server name, like matrix.org"), font::BODY_MD)
                         .autofocus()
                         .on_edit_opt(|s: &mut State| explore_mut(s).and_then(|e| e.add_server.as_mut()))
                         .on_submit(|s: &mut State, tx: &mut Tx| add_server(s, tx))
                         .grow(1.0)
                         .shrink(),
                 )
-                .child(button(t, "explore-add-server-submit", "Add", Kind::Primary, false).on_press(|s: &mut State, tx: &mut Tx| add_server(s, tx))),
+                .child(
+                    button(t, "explore-add-server-submit", tr!("Add"), Kind::Primary, false)
+                        .on_press(|s: &mut State, tx: &mut Tx| add_server(s, tx)),
+                ),
         );
         if let Some(err) = &explore.add_error {
-            inputs = inputs.child(text(err.as_str()).font(font::BODY_SM).color(t.text_critical));
+            inputs = inputs.child(text(err.tr()).font(font::BODY_SM).color(t.text_critical));
         }
     }
     let typed = explore.query.text.trim();
@@ -781,19 +822,20 @@ fn explore_view(s: &State, t: &Theme, explore: &Explore) -> Dialog {
         );
     }
     if !explore.loading && explore.rooms.is_empty() {
-        list = list.child(text("No public rooms found.").font(font::BODY_MD).color(t.text_secondary).py(12.0));
+        list = list.child(text(tr!("No public rooms found.")).font(font::BODY_MD).color(t.text_secondary).py(12.0));
     }
     list = list.children(explore.rooms.iter().map(|room| {
-        let mut detail = format!(
-            "{} {} · {}",
-            room.members,
-            if room.members == 1 { "member" } else { "members" },
-            knocks::join_rule_label(room.join_rule)
-        );
-        if let Some(topic) = room.topic.as_deref().and_then(|topic| topic.lines().next()) {
-            detail.push_str(" · ");
-            detail.push_str(topic);
-        }
+        let rule = knocks::join_rule_label(room.join_rule).tr();
+        let detail = match room.topic.as_deref().and_then(|topic| topic.lines().next()) {
+            Some(topic) => trn!(
+                "{n} member · {rule} · {topic}",
+                "{n} members · {rule} · {topic}",
+                room.members,
+                rule,
+                topic
+            ),
+            None => trn!("{n} member · {rule}", "{n} members · {rule}", room.members, rule),
+        };
         let mut info = col()
             .grow(1.0)
             .shrink()
@@ -822,14 +864,14 @@ fn explore_view(s: &State, t: &Theme, explore: &Explore) -> Dialog {
             .child(info);
         let id = room.id.clone();
         line = if room.joined {
-            line.child(button(t, &format!("explore-view-{}", room.id), "View", Kind::Secondary, false).on_press(move |s: &mut State, tx: &mut Tx| {
+            line.child(button(t, &format!("explore-view-{}", room.id), tr!("View"), Kind::Secondary, false).on_press(move |s: &mut State, tx: &mut Tx| {
                 set(s, None);
                 s.open_room(id.clone(), tx);
             }))
         } else if room.join_rule.is_knock() {
             let address = room.alias.clone().unwrap_or_else(|| room.id.clone());
             let name = room.name.clone();
-            line.child(button(t, &format!("explore-ask-{}", room.id), "Ask to join", Kind::Primary, false).on_press(move |s: &mut State| {
+            line.child(button(t, &format!("explore-ask-{}", room.id), tr!("Ask to join"), Kind::Primary, false).on_press(move |s: &mut State| {
                 knocks::ask(s, address.clone(), name.clone(), Box::new([]));
             }))
         } else if room.join_rule.can_join() {
@@ -841,20 +883,22 @@ fn explore_view(s: &State, t: &Theme, explore: &Explore) -> Dialog {
         line
     }));
     if explore.loading {
-        list = list.child(text("Searching…").role("status").font(font::BODY_SM).color(t.text_secondary).py(12.0));
+        list = list.child(text(tr!("Searching…")).role("status").font(font::BODY_SM).color(t.text_secondary).py(12.0));
     } else if let Some(next) = explore.next.clone() {
         list = list.child(
-            button(t, "explore-more", "Show more", Kind::Tertiary, false).self_start().on_press(move |s: &mut State| explore_search(s, Some(next.clone()))),
+            button(t, "explore-more", tr!("Show more"), Kind::Tertiary, false)
+                .self_start()
+                .on_press(move |s: &mut State| explore_search(s, Some(next.clone()))),
         );
     }
-    Dialog::new("explore", "Explore public rooms").child(col().gap(12.0).h(520.0).child(inputs).child(list))
+    Dialog::new("explore", tr!("Explore public rooms")).child(col().gap(12.0).h(520.0).child(inputs).child(list))
 }
 
 fn join_button(t: &Theme, key: &str, busy: bool, address: String) -> El {
     if busy {
-        return button_disabled(t, key, "Joining…", false);
+        return button_disabled(t, key, tr!("Joining…"), false);
     }
-    button(t, key, "Join", Kind::Primary, false).on_press(move |s: &mut State| {
+    button(t, key, tr!("Join"), Kind::Primary, false).on_press(move |s: &mut State| {
         if let Some(explore) = explore_mut(s) {
             explore.busy = true;
         }
@@ -864,8 +908,16 @@ fn join_button(t: &Theme, key: &str, busy: bool, address: String) -> El {
 
 fn moderate(t: &Theme, user: &Arc<str>, name: &str, action: Moderation, reason: &TextEdit) -> Dialog {
     let (title, body, label) = match action {
-        Moderation::Kick => (format!("Remove {name}?"), "They can rejoin if the room is public or they're invited again.", "Remove"),
-        _ => (format!("Ban {name}?"), "They won't be able to rejoin until they are unbanned.", "Ban"),
+        Moderation::Kick => (
+            tr!("Remove {name}?", name),
+            tr!("They can rejoin if the room is public or they're invited again."),
+            tr!("Remove"),
+        ),
+        _ => (
+            tr!("Ban {name}?", name),
+            tr!("They won't be able to rejoin until they are unbanned."),
+            tr!("Ban"),
+        ),
     };
     let user = user.clone();
     let submit = button(t, "moderate-submit", label, Kind::Destructive, true).on_press(move |s: &mut State| {
@@ -877,7 +929,7 @@ fn moderate(t: &Theme, user: &Arc<str>, name: &str, action: Moderation, reason: 
     let content = col()
         .gap(12.0)
         .child(text(body).font(font::BODY_MD).color(t.text_secondary).wrap())
-        .child(field(t, "moderate-reason", reason, "Reason (optional)", font::BODY_MD).autofocus().on_edit_opt(|s: &mut State| match dialog_mut(s) {
+        .child(field(t, "moderate-reason", reason, tr!("Reason (optional)"), font::BODY_MD).autofocus().on_edit_opt(|s: &mut State| match dialog_mut(s) {
             Some(RoomDialog::Moderate { reason, .. }) => Some(reason),
             _ => None,
         }))
@@ -886,7 +938,7 @@ fn moderate(t: &Theme, user: &Arc<str>, name: &str, action: Moderation, reason: 
                 .gap(12.0)
                 .justify_end()
                 .pt(8.0)
-                .child(button(t, "moderate-cancel", "Cancel", Kind::Secondary, true).on_press(|s: &mut State| set(s, None)))
+                .child(button(t, "moderate-cancel", tr!("Cancel"), Kind::Secondary, true).on_press(|s: &mut State| set(s, None)))
                 .child(submit),
         );
     Dialog::new("moderate", title).child(content)

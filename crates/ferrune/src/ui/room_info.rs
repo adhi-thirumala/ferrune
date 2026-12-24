@@ -7,6 +7,7 @@ use ferrune_core::{
     Command, Event, RoomMember, ThreadSummary, UserInfo,
     vm::{Pagination, RoomDetails, TimelineRow},
 };
+use ferrune_l10n::{tr, trn};
 use imbl::Vector;
 use rune::{Cursor, El, Icon, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 
@@ -125,12 +126,12 @@ pub fn show(s: &mut State, panel: Panel) {
 pub fn panel_header(t: &Theme, title: &str, back: Option<Panel>) -> El {
     let mut bar = row().key("right-panel-header").h(64.0).px(12.0).gap(8.0).center_y().border_sides([0.0, 0.0, 1.0, 0.0], t.separator);
     if let Some(back) = back {
-        bar = bar.child(icon_button(t, "right-panel-back", &icons::ARROW_LEFT, "Back", 32.0).on_press(move |s: &mut State| show(s, back.clone())));
+        bar = bar.child(icon_button(t, "right-panel-back", &icons::ARROW_LEFT, tr!("Back"), 32.0).on_press(move |s: &mut State| show(s, back.clone())));
     } else {
         bar = bar.pl(20.0);
     }
     bar.child(text(title).role("heading").font(font::HEADING_SM).color(t.text_primary).grow(1.0).shrink().truncate())
-        .child(icon_button(t, "right-panel-close", &icons::CLOSE, "Close", 32.0).on_press(|s: &mut State| show(s, Panel::Closed)))
+        .child(icon_button(t, "right-panel-close", &icons::CLOSE, tr!("Close"), 32.0).on_press(|s: &mut State| show(s, Panel::Closed)))
 }
 
 /// The panel beside the open room, if one is open.
@@ -167,7 +168,7 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> Option<El> {
 /// The room header's "Room info" button.
 pub fn header_button(t: &Theme, room: &RoomView) -> El {
     let open = !matches!(room.right.open, Panel::Closed | Panel::Threads | Panel::Thread | Panel::Search);
-    let mut b = icon_button(t, "room-info", &icons::INFO, "Room info", 32.0).a11y_selected(open).on_press(move |s: &mut State| {
+    let mut b = icon_button(t, "room-info", &icons::INFO, tr!("Room info"), 32.0).a11y_selected(open).on_press(move |s: &mut State| {
         show(s, if open { Panel::Closed } else { Panel::Info });
     });
     if open {
@@ -218,9 +219,9 @@ fn info(s: &State, t: &Theme, details: &RoomDetails) -> El {
     let address = details.alias.as_deref().unwrap_or(&details.id);
     let mut badges = row().gap(8.0).center();
     if details.encrypted {
-        badges = badges.child(badge_line(t, &icons::LOCK_SOLID, "Encrypted"));
+        badges = badges.child(badge_line(t, &icons::LOCK_SOLID, tr!("Encrypted")));
     }
-    badges = badges.child(if details.public { badge_line(t, &icons::PUBLIC, "Public room") } else { badge_line(t, &icons::LOCK, "Invite only") });
+    badges = badges.child(if details.public { badge_line(t, &icons::PUBLIC, tr!("Public room")) } else { badge_line(t, &icons::LOCK, tr!("Invite only")) });
     let mut summary = col()
         .px(24.0)
         .py(24.0)
@@ -236,25 +237,31 @@ fn info(s: &State, t: &Theme, details: &RoomDetails) -> El {
 
     let favourite = details.favourite;
     let (settings_id, room_id) = (details.id.clone(), details.id.clone());
-    let mut entries = col().px(8.0).gap(2.0).child(toggle(t, "room-info-favourite", "Favourite", None, favourite, true, |s, on, _| {
+    let mut entries = col().px(8.0).gap(2.0).child(toggle(t, "room-info-favourite", tr!("Favourite"), None, favourite, true, |s, on, _| {
         if let Some(room) = s.session().and_then(|s| s.room.as_ref()) {
             s.send(Command::SetFavourite { room: room.id.clone(), favourite: on });
         }
     }).px(16.0));
     if details.perms.invite {
-        entries = entries.child(entry(t, "room-info-invite", &icons::USER_ADD, "Invite", None, false).on_press(create_room::open_invite));
+        entries = entries.child(entry(t, "room-info-invite", &icons::USER_ADD, tr!("Invite"), None, false).on_press(create_room::open_invite));
     }
     entries = entries
-        .child(entry(t, "room-info-people", &icons::USER_PROFILE, "People", Some(details.joined_members.to_string()), false).on_press(|s: &mut State| show(s, Panel::Members)))
-        .child(entry(t, "room-info-threads", &icons::THREADS, "Threads", None, false).on_press(threads::open_list))
         .child(
-            entry(t, "room-info-pinned", &icons::PIN, "Pinned messages", Some(details.pinned.len().to_string()), false)
+            entry(t, "room-info-people", &icons::USER_PROFILE, tr!("People"), Some(details.joined_members.to_string()), false)
+                .on_press(|s: &mut State| show(s, Panel::Members)),
+        )
+        .child(entry(t, "room-info-threads", &icons::THREADS, tr!("Threads"), None, false).on_press(threads::open_list))
+        .child(
+            entry(t, "room-info-pinned", &icons::PIN, tr!("Pinned messages"), Some(details.pinned.len().to_string()), false)
                 .on_press(|s: &mut State| show(s, Panel::Pinned)),
         )
-        .child(entry(t, "room-info-files", &icons::FILES, "Files", None, false).on_press(|s: &mut State| show(s, Panel::Files)))
-        .child(entry(t, "room-info-export", &icons::EXPORT_ARCHIVE, "Export chat", None, false).on_press(super::history::open_export))
-        .child(entry(t, "room-info-settings", &icons::SETTINGS, "Settings", None, false).on_press(move |s: &mut State| room_settings::open(s, settings_id.clone())))
-        .child(entry(t, "room-info-copy-link", &icons::LINK, "Copy link", None, false).on_press({
+        .child(entry(t, "room-info-files", &icons::FILES, tr!("Files"), None, false).on_press(|s: &mut State| show(s, Panel::Files)))
+        .child(entry(t, "room-info-export", &icons::EXPORT_ARCHIVE, tr!("Export chat"), None, false).on_press(super::history::open_export))
+        .child(
+            entry(t, "room-info-settings", &icons::SETTINGS, tr!("Settings"), None, false)
+                .on_press(move |s: &mut State| room_settings::open(s, settings_id.clone())),
+        )
+        .child(entry(t, "room-info-copy-link", &icons::LINK, tr!("Copy link"), None, false).on_press({
             let link = match &details.alias {
                 Some(alias) => <&ruma::RoomAliasId>::try_from(&**alias).map(|a| a.matrix_to_uri().to_string()),
                 None => <&ruma::RoomId>::try_from(&*details.id).map(|id| id.matrix_to_uri().to_string()),
@@ -262,16 +269,16 @@ fn info(s: &State, t: &Theme, details: &RoomDetails) -> El {
             .unwrap_or_default();
             move |s: &mut State, tx: &mut Tx| {
                 tx.copy(link.clone());
-                s.toast("Link copied", false);
+                s.toast(tr!("Link copied"), false);
             }
         }))
         .child(el().h(1.0).mx(16.0).my(8.0).fill(t.separator))
         .child(
-            entry(t, "room-info-report", &icons::WARNING, "Report room", None, true)
+            entry(t, "room-info-report", &icons::WARNING, tr!("Report room"), None, true)
                 .on_press(|s: &mut State| super::message_menu::open_report_room(s)),
         )
         .child(
-            entry(t, "room-info-leave", &icons::LEAVE, if details.is_space { "Leave space" } else { "Leave room" }, None, true)
+            entry(t, "room-info-leave", &icons::LEAVE, if details.is_space { tr!("Leave space") } else { tr!("Leave room") }, None, true)
                 .on_press({
                     let (name, is_space) = (details.name.clone(), details.is_space);
                     move |s: &mut State| room_settings::leave_room_or_space(s, room_id.clone(), name.clone(), is_space)
@@ -280,7 +287,7 @@ fn info(s: &State, t: &Theme, details: &RoomDetails) -> El {
     col()
         .w_full()
         .h_full()
-        .child(panel_header(t, "Room info", None))
+        .child(panel_header(t, tr!("Room info"), None))
         .child(col().w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).pb(16.0).child(summary).child(entries))
 }
 
@@ -294,7 +301,7 @@ fn pinned(s: &State, t: &Theme, room: &RoomView, details: &RoomDetails) -> El {
             let mut card = row()
                 .key(format!("pinned-{}", pin.id))
                 .role("listitem")
-                .label(format!("{}: {}", pin.sender_name, pin.content.summary()))
+                .label(tr!("{sender}: {message}", sender = pin.sender_name.as_ref(), message = pin.content.summary()))
                 .mx(8.0)
                 .px(12.0)
                 .py(10.0)
@@ -326,7 +333,7 @@ fn pinned(s: &State, t: &Theme, room: &RoomView, details: &RoomDetails) -> El {
                 && let Some(event_id) = pin.event_id.clone()
             {
                 card = card.child(
-                    icon_button(t, &format!("unpin-{}", pin.id), &icons::UNPIN, "Unpin", 28.0)
+                    icon_button(t, &format!("unpin-{}", pin.id), &icons::UNPIN, tr!("Unpin"), 28.0)
                         .on_press(move |s: &mut State| s.send(Command::Pin { event: event_id.clone(), pinned: false })),
                 );
             }
@@ -334,12 +341,25 @@ fn pinned(s: &State, t: &Theme, room: &RoomView, details: &RoomDetails) -> El {
         })
         .collect();
     let body = if rows.is_empty() {
-        let message = if details.pinned.is_empty() { "No pinned messages. Pin important messages from their action bar." } else { "Loading pinned messages…" };
+        let message = if details.pinned.is_empty() {
+            tr!("No pinned messages. Pin important messages from their action bar.")
+        } else {
+            tr!("Loading pinned messages…")
+        };
         col().grow(1.0).center().padding(24.0).child(text(message).font(font::BODY_MD).color(t.text_secondary).wrap().align(rune::Align::Center))
     } else {
-        col().key("pinned-list").role("list").label("Pinned messages").w_full().grow(1.0).min_h(0.0).py(8.0).gap(4.0).scroll(ScrollSpec::default()).children(rows)
+        col().key("pinned-list")
+            .role("list")
+            .label(tr!("Pinned messages"))
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .py(8.0)
+            .gap(4.0)
+            .scroll(ScrollSpec::default())
+            .children(rows)
     };
-    col().w_full().h_full().child(panel_header(t, "Pinned messages", Some(Panel::Info))).child(body)
+    col().w_full().h_full().child(panel_header(t, tr!("Pinned messages"), Some(Panel::Info))).child(body)
 }
 
 /// Element's banner under the room header: pressing it goes to the pinned message it names, then
@@ -353,20 +373,21 @@ pub fn pinned_banner(t: &Theme, room: &RoomView) -> Option<El> {
     let shown = if room.right.banner_pin < loaded { room.right.banner_pin } else { 0 };
     let pin = room.right.pinned.iter().rev().filter_map(|row| event(row)).nth(shown);
     let title = match (count, pin) {
-        (1, _) => "Pinned message".to_owned(),
-        (_, Some(_)) => format!("Pinned message {} of {loaded}", loaded - shown),
-        (_, None) => format!("{count} pinned messages"),
+        (1, _) => tr!("Pinned message").to_owned(),
+        (_, Some(_)) => tr!("Pinned message {n} of {total}", n = loaded - shown, total = loaded),
+        (_, None) => trn!("{n} pinned message", "{n} pinned messages", count),
     };
     let target = pin.and_then(|pin| Some((room.id.clone(), pin.event_id.clone()?)));
     let line = match pin {
-        Some(pin) => format!("{}: {}", pin.sender_name, pin.content.summary()),
-        None => format!("{count} pinned {}", if count == 1 { "message" } else { "messages" }),
+        Some(pin) => tr!("{sender}: {message}", sender = pin.sender_name.as_ref(), message = pin.content.summary()),
+        None => trn!("{n} pinned message", "{n} pinned messages", count),
     };
+    let label = if pin.is_some() { tr!("Go to pinned message by {line}", line) } else { tr!("Pinned messages").to_owned() };
     Some(
         row()
             .key("pinned-banner")
             .role("button")
-            .label(if pin.is_some() { format!("Go to pinned message by {line}") } else { "Pinned messages".to_owned() })
+            .label(label)
             .focusable(true)
             .cursor(Cursor::Pointer)
             .h(48.0)
@@ -384,7 +405,7 @@ pub fn pinned_banner(t: &Theme, room: &RoomView) -> Option<El> {
                     .child(text(title).font(font::BODY_SM_SEMI).color(t.text_accent))
                     .child(text(line).font(font::BODY_SM).color(t.text_secondary).truncate()),
             )
-            .child(button(t, "pinned-view-all", "View all", Kind::Tertiary, false).on_press(|s: &mut State| show(s, Panel::Pinned)))
+            .child(button(t, "pinned-view-all", tr!("View all"), Kind::Tertiary, false).on_press(|s: &mut State| show(s, Panel::Pinned)))
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 let Some((id, event)) = target.clone() else { return show(s, Panel::Pinned) };
                 if let Some(room) = s.room_mut() {

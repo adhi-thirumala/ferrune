@@ -16,6 +16,7 @@ use ferrune_core::{
     geo::{Camera, PlacedTile, Place, TileId},
     vm::{Content, EventRow, LiveLocation, Location},
 };
+use ferrune_l10n::{Msg, msg, tr, trn};
 use rune::{
     Color, Cursor, Cx, Drag, El, Key, KeyEvent, MagnifyEvent, Phase, Pixels, TextEdit, Tx, WheelEvent, col, el, icon,
     image::Image, row, text,
@@ -40,10 +41,11 @@ const DIALOG_W: f32 = 600.0;
 const MAP: [f32; 2] = [DIALOG_W - 40.0, 320.0];
 /// Close enough to read street names.
 const PLACE_ZOOM: f64 = 15.0;
-const DURATIONS: [(Duration, &str); 3] = [
-    (Duration::from_secs(15 * 60), "15 minutes"),
-    (Duration::from_secs(3600), "1 hour"),
-    (Duration::from_secs(8 * 3600), "8 hours"),
+/// Live share lengths: the duration, the English label its element key keeps, and its message.
+const DURATIONS: [(Duration, &str, Msg); 3] = [
+    (Duration::from_secs(15 * 60), "15 minutes", msg!("15 minutes")),
+    (Duration::from_secs(3600), "1 hour", msg!("1 hour")),
+    (Duration::from_secs(8 * 3600), "8 hours", msg!("8 hours")),
 ];
 
 #[derive(Default)]
@@ -342,7 +344,7 @@ pub fn wake_at_expiry(s: &State, cx: &Cx<State>) {
 pub fn button(t: &Theme, view: &RoomView) -> Option<El> {
     let id = view.id.clone();
     let key = if view.is_thread { "thread-location" } else { "location" };
-    Some(icon_button(t, key, &icons::LOCATION_PIN, "Share location", 32.0).on_press(move |s: &mut State| open_share(s, id.clone())))
+    Some(icon_button(t, key, &icons::LOCATION_PIN, tr!("Share location"), 32.0).on_press(move |s: &mut State| open_share(s, id.clone())))
 }
 
 fn open_share(s: &mut State, view: Arc<str>) {
@@ -410,7 +412,11 @@ fn place_of(event: &EventRow) -> Option<Place> {
 /// A shared place in the timeline.
 pub fn content(s: &State, t: &Theme, view: &RoomView, event: &EventRow, shared: &Location) -> El {
     let Some(place) = shared.place else {
-        let line = if shared.own { format!("Shared their location: {}", shared.body) } else { format!("Shared a location: {}", shared.body) };
+        let line = if shared.own {
+            tr!("Shared their location: {body}", body = shared.body.as_ref())
+        } else {
+            tr!("Shared a location: {body}", body = shared.body.as_ref())
+        };
         return super::message::muted_line(t, &icons::LOCATION_PIN, &line);
     };
     let details = col()
@@ -424,8 +430,12 @@ pub fn content(s: &State, t: &Theme, view: &RoomView, event: &EventRow, shared: 
 /// Someone's live location in the timeline, moving with every update until it ends.
 pub fn live(s: &State, t: &Theme, view: &RoomView, event: &EventRow, share: &LiveLocation) -> El {
     let is_live = share.is_live(now());
-    let updated = share.updated.map(|ts| format!("Last updated at {}", time::clock(ts)));
-    let status = if is_live { format!("Live until {}", time::clock(share.until)) } else { "Live location ended".into() };
+    let updated = share.updated.map(|ts| tr!("Last updated at {time}", time = time::clock(ts)));
+    let status = if is_live {
+        tr!("Live until {time}", time = time::clock(share.until))
+    } else {
+        tr!("Live location ended").into()
+    };
     let details = col()
         .grow(1.0)
         .shrink()
@@ -447,7 +457,7 @@ pub fn live(s: &State, t: &Theme, view: &RoomView, event: &EventRow, share: &Liv
             .h(CARD_MAP_H)
             .center()
             .fill(t.bg_subtle_secondary)
-            .child(text("Waiting for the first position…").font(font::BODY_SM).color(t.text_secondary)),
+            .child(text(tr!("Waiting for the first position…")).font(font::BODY_SM).color(t.text_secondary)),
     };
     let mut footer = if share.place.is_some() { details_row(t, view, event, details) } else { row().w_full().padding(12.0).child(details) };
     if event.own {
@@ -460,9 +470,9 @@ fn title(event: &EventRow) -> String {
     match &event.content {
         Content::Location(Location { description: Some(description), .. })
         | Content::LiveLocation(LiveLocation { description: Some(description), .. }) => description.to_string(),
-        Content::Location(Location { own: false, .. }) => "Pinned location".into(),
-        Content::LiveLocation(_) => format!("{}'s live location", event.sender_name),
-        _ => format!("{}'s location", event.sender_name),
+        Content::Location(Location { own: false, .. }) => tr!("Pinned location").into(),
+        Content::LiveLocation(_) => tr!("{name}'s live location", name = event.sender_name.as_ref()),
+        _ => tr!("{name}'s location", name = event.sender_name.as_ref()),
     }
 }
 
@@ -486,7 +496,7 @@ fn details_row(t: &Theme, view: &RoomView, event: &EventRow, details: El) -> El 
     row()
         .key(format!("{}-place-details", event.id))
         .role("button")
-        .label(format!("Open {}", title(event)))
+        .label(tr!("Open {title}", title = title(event)))
         .focusable(true)
         .cursor(Cursor::Pointer)
         .w_full()
@@ -531,7 +541,7 @@ fn pin(t: &Theme) -> El {
 /// A map looking through `camera`, `size` points at most, with a marker at a place. Until the
 /// user allows maps it asks for that instead.
 fn canvas(s: &State, t: &Theme, key: &str, camera: Camera, size: [f32; 2], marker: Option<(Place, El)>) -> El {
-    let frame = el().key(key).label("Map").clip_rounded(0.0).fill(t.bg_subtle_primary);
+    let frame = el().key(key).label(tr!("Map")).clip_rounded(0.0).fill(t.bg_subtle_primary);
     let Some(state) = s.session().map(|session| &session.features.location) else { return frame };
     if !s.desktop.prefs.maps {
         return frame.role("group").center().child(consent(t, key));
@@ -579,11 +589,11 @@ fn consent(t: &Theme, key: &str) -> El {
         .center()
         .gap(8.0)
         .px(16.0)
-        .child(widgets::button(t, &format!("{key}-show"), "Show map", Kind::Secondary, false).on_press(|s: &mut State, tx: &mut Tx| {
+        .child(widgets::button(t, &format!("{key}-show"), tr!("Show map"), Kind::Secondary, false).on_press(|s: &mut State, tx: &mut Tx| {
             s.desktop.update(|prefs| prefs.maps = true, tx);
         }))
         .child(
-            text("The map's server will see which places you look at. You can change this in Settings > Preferences.")
+            text(tr!("The map's server will see which places you look at. You can change this in Settings > Preferences."))
                 .font(font::BODY_SM)
                 .color(t.text_secondary)
                 .align(rune::Align::Center)
@@ -598,8 +608,8 @@ fn broken(t: &Theme, key: &str, err: &str) -> El {
         .center()
         .gap(8.0)
         .px(16.0)
-        .child(text("Couldn't load the map").role("status").font(font::BODY_SM_SEMI).color(t.text_primary).help(err))
-        .child(widgets::button(t, &format!("{key}-retry"), "Try again", Kind::Secondary, false).on_press(|s: &mut State| {
+        .child(text(tr!("Couldn't load the map")).role("status").font(font::BODY_SM_SEMI).color(t.text_primary).help(err))
+        .child(widgets::button(t, &format!("{key}-retry"), tr!("Try again"), Kind::Secondary, false).on_press(|s: &mut State| {
             if let Some(state) = state(s) {
                 state.source = Source::Unknown;
                 state.asked.set(false);
@@ -735,8 +745,8 @@ fn interactive(s: &State, t: &Theme, camera: Camera, marker: Option<(Place, El)>
                 .pin(None, Some(12.0), Some(12.0), None)
                 .gap(8.0)
                 .cursor(Cursor::Default)
-                .child(step("location-zoom-in", &icons::ZOOM_IN, "Zoom in", 1.0))
-                .child(step("location-zoom-out", &icons::ZOOM_OUT, "Zoom out", -1.0)),
+                .child(step("location-zoom-in", &icons::ZOOM_IN, tr!("Zoom in"), 1.0))
+                .child(step("location-zoom-out", &icons::ZOOM_OUT, tr!("Zoom out"), -1.0)),
         )
 }
 
@@ -760,29 +770,37 @@ pub fn layer(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) {
 fn place_dialog(s: &State, t: &Theme, event: &EventRow, place: Place, map: &Map) -> Dialog {
     let line = match &event.content {
         Content::LiveLocation(share) if share.is_live(now()) => match share.updated {
-            Some(ts) => format!("Live until {}, last updated at {}", time::clock(share.until), time::clock(ts)),
-            None => format!("Live until {}", time::clock(share.until)),
+            Some(ts) => tr!(
+                "Live until {until}, last updated at {updated}",
+                until = time::clock(share.until),
+                updated = time::clock(ts)
+            ),
+            None => tr!("Live until {time}", time = time::clock(share.until)),
         },
-        Content::LiveLocation(_) => "Live location ended".into(),
-        Content::Location(shared) => format!("Shared by {}, {}", event.sender_name, time::seen(shared.ts.unwrap_or(event.ts))),
+        Content::LiveLocation(_) => tr!("Live location ended").into(),
+        Content::Location(shared) => tr!(
+            "Shared by {sender}, {time}",
+            sender = event.sender_name.as_ref(),
+            time = time::seen(shared.ts.unwrap_or(event.ts))
+        ),
         _ => String::new(),
     };
     let mut actions = row().gap(8.0).justify_end();
     if !map.follow {
-        actions = actions.child(widgets::button(t, "location-recentre", "Back to the place", Kind::Tertiary, false).on_press(|s: &mut State| {
+        actions = actions.child(widgets::button(t, "location-recentre", tr!("Back to the place"), Kind::Tertiary, false).on_press(|s: &mut State| {
             if let Some((map, _)) = dialog_map(s) {
                 map.follow = true;
             }
         }));
     }
     actions = actions
-        .child(widgets::button(t, "location-copy", "Copy coordinates", Kind::Secondary, false).on_press(move |s: &mut State, tx: &mut Tx| {
+        .child(widgets::button(t, "location-copy", tr!("Copy coordinates"), Kind::Secondary, false).on_press(move |s: &mut State, tx: &mut Tx| {
             tx.copy(place.coordinates());
-            s.toast("Coordinates copied", false);
+            s.toast(tr!("Coordinates copied"), false);
         }))
-        .child(widgets::button(t, "location-browser", "Open in browser", Kind::Primary, false).on_press(move |s: &mut State, tx: &mut Tx| {
+        .child(widgets::button(t, "location-browser", tr!("Open in browser"), Kind::Primary, false).on_press(move |s: &mut State, tx: &mut Tx| {
             if let Err(err) = tx.open_url(&place.browser_url()) {
-                s.toast(format!("Couldn't open your browser: {err:?}"), true);
+                s.toast(tr!("Couldn't open your browser: {error}", error = format!("{err:?}")), true);
             }
         }));
     let body = col()
@@ -817,15 +835,20 @@ fn share_dialog(s: &State, session: &Session, t: &Theme, share: &Share) -> Dialo
 
     let typed = !share.entry.text.trim().is_empty();
     let (line, color) = match share.place {
-        _ if share.locating => ("Finding this computer…".to_owned(), t.text_secondary),
-        Some((place, true)) => (format!("Your location: {}", place.coordinates()), t.text_primary),
+        _ if share.locating => (tr!("Finding this computer…").to_owned(), t.text_secondary),
+        Some((place, true)) => (tr!("Your location: {coordinates}", coordinates = place.coordinates()), t.text_primary),
         Some((place, false)) => (place.coordinates(), t.text_primary),
-        None if typed => ("That names no place. Enter coordinates such as 51.5008, -0.1247, or a map link that contains them.".to_owned(), t.text_critical),
-        None if s.desktop.prefs.maps => ("Move the map to put the pin on a place, or enter one below.".to_owned(), t.text_secondary),
-        None => ("Enter a place below, or show the map to pick one.".to_owned(), t.text_secondary),
+        None if typed => (
+            tr!("That names no place. Enter coordinates such as 51.5008, -0.1247, or a map link that contains them.").to_owned(),
+            t.text_critical,
+        ),
+        None if s.desktop.prefs.maps => {
+            (tr!("Move the map to put the pin on a place, or enter one below.").to_owned(), t.text_secondary)
+        }
+        None => (tr!("Enter a place below, or show the map to pick one.").to_owned(), t.text_secondary),
     };
     let mut entry = row().gap(8.0).center_y().child(
-        field(t, "location-entry", &share.entry, "Coordinates or a map link", font::BODY_MD)
+        field(t, "location-entry", &share.entry, tr!("Coordinates or a map link"), font::BODY_MD)
             .autofocus()
             .grow(1.0)
             .shrink()
@@ -844,7 +867,7 @@ fn share_dialog(s: &State, session: &Session, t: &Theme, share: &Share) -> Dialo
     );
     if state.can_locate {
         entry = entry.child(
-            widgets::button(t, "location-mine", "My location", Kind::Secondary, true).on_press(|s: &mut State| {
+            widgets::button(t, "location-mine", tr!("My location"), Kind::Secondary, true).on_press(|s: &mut State| {
                 if let Some(share) = share_mut(s) {
                     share.locating = true;
                 }
@@ -852,7 +875,7 @@ fn share_dialog(s: &State, session: &Session, t: &Theme, share: &Share) -> Dialo
             }),
         );
     }
-    let label = if matches!(share.place, Some((_, true))) { "Share my location" } else { "Share this location" };
+    let label = if matches!(share.place, Some((_, true))) { tr!("Share my location") } else { tr!("Share this location") };
     let send = match share.place {
         Some(_) if !share.locating => widgets::button(t, "location-send", label, Kind::Primary, true).on_press(send_place),
         _ => button_disabled(t, "location-send", label, true),
@@ -864,7 +887,7 @@ fn share_dialog(s: &State, session: &Session, t: &Theme, share: &Share) -> Dialo
         .child(entry)
         .child(row().justify_end().child(send))
         .children(live_section(t, state, share));
-    Dialog::new("location-share", "Share location").child(body)
+    Dialog::new("location-share", tr!("Share location")).child(body)
 }
 
 /// Sharing the live location, where the OS can tell it and the view is a room.
@@ -877,15 +900,16 @@ fn live_section(t: &Theme, state: &LocationState, share: &Share) -> Option<El> {
         .gap(8.0)
         .pt(12.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.separator)
-        .child(text("Live location").font(font::BODY_LG_SEMI).color(t.text_primary));
+        .child(text(tr!("Live location")).font(font::BODY_LG_SEMI).color(t.text_primary));
     if !allowed {
-        let why = "You don't have permission to share your live location in this room.";
+        let why = tr!("You don't have permission to share your live location in this room.");
         return Some(section.child(text(why).font(font::BODY_SM).color(t.text_secondary).wrap()));
     }
-    let chips = row().role("radiogroup").label("How long").gap(8.0).children(DURATIONS.into_iter().map(|(duration, label)| {
+    let chips = row().role("radiogroup").label(tr!("How long")).gap(8.0).children(DURATIONS.into_iter().map(|(duration, key, label)| {
         let selected = share.duration == duration;
+        let label = label.tr();
         row()
-            .key(format!("location-for-{label}"))
+            .key(format!("location-for-{key}"))
             .role("radio")
             .label(label)
             .checked(selected)
@@ -905,11 +929,11 @@ fn live_section(t: &Theme, state: &LocationState, share: &Share) -> Option<El> {
                 }
             })
     }));
-    let start = widgets::button(t, "location-live-start", "Share live location", Kind::Secondary, false).on_press(start_live);
+    let start = widgets::button(t, "location-live-start", tr!("Share live location"), Kind::Secondary, false).on_press(start_live);
     Some(
         section
             .child(
-                text("Everyone in this room can follow you, and can still see where you have been after it ends.")
+                text(tr!("Everyone in this room can follow you, and can still see where you have been after it ends."))
                     .font(font::BODY_SM)
                     .color(t.text_secondary)
                     .wrap(),
@@ -948,8 +972,8 @@ fn start_live(s: &mut State) {
 
 fn stop_button(t: &Theme, key: &str, room: &Arc<str>) -> El {
     let room = room.clone();
-    widgets::button(t, key, "Stop", Kind::Destructive, false)
-        .label("Stop sharing your live location")
+    widgets::button(t, key, tr!("Stop"), Kind::Destructive, false)
+        .label(tr!("Stop sharing your live location"))
         .on_press(move |s: &mut State| s.send(Command::LiveLocation(LiveLocationRequest::Stop(room.clone()))))
 }
 
@@ -969,23 +993,23 @@ pub fn banner(session: &Session, t: &Theme, view: &RoomView) -> Option<El> {
     let glyph = |color| icon(&icons::LOCATION_NAVIGATOR_CENTRED, 20.0).color(color);
     let line = |line: String| text(line).font(font::BODY_MD_MEDIUM).color(t.text_primary).grow(1.0).shrink().wrap();
     if state.starting.as_ref().is_some_and(|starting| starting.room == view.id) {
-        let cancel = widgets::button(t, "live-location-cancel", "Cancel", Kind::Secondary, false).on_press(|s: &mut State| {
+        let cancel = widgets::button(t, "live-location-cancel", tr!("Cancel"), Kind::Secondary, false).on_press(|s: &mut State| {
             if let Some(state) = self::state(s) {
                 state.starting = None;
             }
             run_locator(s);
         });
         let pending = state.starting.as_ref().is_some_and(|starting| !starting.sent);
-        let bar = bar.child(glyph(t.icon_secondary)).child(line("Finding this computer to share your live location…".into()));
+        let bar = bar.child(glyph(t.icon_secondary)).child(line(tr!("Finding this computer to share your live location…").into()));
         return Some(if pending { bar.child(cancel) } else { bar });
     }
     let sharing = state.sharing.iter().find(|sharing| sharing.room == view.id)?;
     let status = if sharing.stopping {
-        "Stopping your live location…".into()
+        tr!("Stopping your live location…").into()
     } else if sharing.failing {
-        "Your live location isn't reaching this room. Ferrune keeps trying.".into()
+        tr!("Your live location isn't reaching this room. Ferrune keeps trying.").into()
     } else {
-        format!("You're sharing your live location until {}", time::clock(sharing.until))
+        tr!("You're sharing your live location until {time}", time = time::clock(sharing.until))
     };
     let bar = bar.child(glyph(if sharing.failing { t.icon_critical } else { t.icon_accent })).child(line(status));
     Some(if sharing.stopping { bar } else { bar.child(stop_button(t, "live-location-stop", &sharing.room)) })
@@ -996,8 +1020,8 @@ pub fn reminder(session: &Session, t: &Theme) -> Option<El> {
     let sharing = &session.features.location.sharing;
     let first = sharing.first()?;
     let label = match sharing.len() {
-        1 => format!("Sharing your live location in {}", first.name),
-        n => format!("Sharing your live location in {n} rooms"),
+        1 => tr!("Sharing your live location in {room}", room = first.name.as_ref()),
+        n => trn!("Sharing your live location in {n} rooms", "Sharing your live location in {n} rooms", n),
     };
     let room = first.room.clone();
     Some(
