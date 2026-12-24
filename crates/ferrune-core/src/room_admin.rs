@@ -258,7 +258,7 @@ async fn members(ctx: &Ctx, room: &Room) {
     ctx.emit(Event::RoomMembers { room: Arc::from(room.room_id().as_str()), members: members.into() });
 }
 
-async fn user_info(ctx: &Ctx, room: &Room, user: OwnedUserId) {
+pub(crate) async fn user_info(ctx: &Ctx, room: &Room, user: OwnedUserId) {
     let member: Option<SdkMember> = match room.get_member(&user).await {
         Ok(member) => member,
         Err(err) => return ctx.error("Couldn't load the user", err),

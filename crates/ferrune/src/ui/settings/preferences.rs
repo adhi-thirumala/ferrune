@@ -34,6 +34,15 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
             tray,
             |s, on, tx| s.desktop.update(|p| p.close_to_tray = on, tx),
         ));
+    let maps = section(t, "Maps").child(toggle(
+        t,
+        "settings-maps",
+        "Show maps of shared locations",
+        Some("Maps come from your homeserver's map server or OpenStreetMap, which can see which places you look at."),
+        desktop.prefs.maps,
+        true,
+        |s, on, tx| s.desktop.update(|p| p.maps = on, tx),
+    ));
     let timeline = section(t, "Timeline").child(toggle(
         t,
         "settings-url-previews",
@@ -43,7 +52,7 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
         true,
         |s, on, tx| s.desktop.update(|p| p.url_previews = on, tx),
     ));
-    col().child(startup).child(composer_section(s, t)).child(spelling(s, t)).child(timeline)
+    col().child(startup).child(composer_section(s, t)).child(spelling(s, t)).child(timeline).child(maps)
 }
 
 fn composer_section(s: &State, t: &Theme) -> El {

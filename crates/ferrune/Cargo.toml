@@ -19,6 +19,7 @@ tracing-appender.workspace = true
 jiff.workspace = true
 url.workspace = true
 emojis.workspace = true
+robius-location.workspace = true
 ruma.workspace = true
 
 [lints]
@@ -34,8 +35,11 @@ copyright = "Copyright (C) 2026 Ferrune contributors"
 publisher = "CN=Ferrune"
 mic = true
 camera = true
+entitlements = "../../packaging/macos/ferrune.entitlements"
 
 [package.metadata.rune.bundle.usage]
-NSCameraUsageDescription = "Ferrune uses the camera for video calls."
+NSLocationUsageDescription = "Ferrune shares your location in a chat when you choose to."
+NSLocationWhenInUseUsageDescription = "Ferrune shares your location in a chat when you choose to."
+NSCameraUsageDescription = "Ferrune uses the camera for video calls and to scan verification codes."
 NSMicrophoneUsageDescription = "Ferrune uses the microphone for voice and video calls."
 NSScreenCaptureUsageDescription = "Ferrune shares your screen in calls when you choose to."

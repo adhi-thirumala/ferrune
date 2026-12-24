@@ -17,10 +17,13 @@ mod devices;
 mod directory;
 mod drafts;
 mod engine;
+pub mod geo;
 mod history;
 mod html;
 mod knocks;
+mod live_location;
 mod location;
+mod maps;
 mod media;
 mod members;
 mod message_actions;
@@ -54,14 +57,16 @@ pub use call::{
 };
 pub use compose::{BodyText, MessageBody, escape_html, markdown_to_html};
 pub use convert::one_line;
-pub use crypto::{CryptoRequest, CryptoUpdate};
+pub use crypto::{CryptoRequest, CryptoUpdate, IdentityChange, IdentityReset};
 pub use devices::Device;
 pub use directory::{DirectoryNetwork, JoinRule, NewRoom, PublicRoom, RoomNetworkChoice, RoomTypeFilterChoice};
 pub use drafts::{Draft, DraftMode, DraftRequest, DraftUpdate, RestoredDraft, RestoredMode};
 pub use eyeball_im::{Vector, VectorDiff};
 pub use history::{HistoryRequest, HistoryUpdate};
 pub use knocks::{JoinRequest, KnockRequest, KnockUpdate, RoomPreview};
+pub use live_location::{LiveLocationRequest, Sharing};
 pub use location::{LocationRequest, LocationUpdate};
+pub use maps::{MapRequest, MapSource};
 pub use message_actions::{ActionRequest, ActionUpdate, EventSource};
 pub use notifications::{Notify, PushChange, PushSettings};
 pub use polls::{PollAnswerInput, PollRequest};
@@ -178,6 +183,7 @@ pub enum Command {
     VerifyThisDevice,
     VerifyUser(Arc<str>),
     AcceptVerification,
+    /// The emoji match.
     ConfirmEmoji,
     RejectEmoji,
     CancelVerification,
@@ -191,7 +197,7 @@ pub enum Command {
     // Settings, notifications and desktop integration
     /// A request from the settings dialog; answered with [`Event::Settings`].
     Settings(SettingsRequest),
-    /// Verify another session of this account with emoji.
+    /// Verify another session of this account.
     VerifyDevice(Arc<str>),
     /// Open the room or event a `matrix:` or matrix.to link points at; answered with
     /// [`Event::Navigate`] or [`Event::NavigateToEvent`].
@@ -270,6 +276,8 @@ pub enum Command {
     RoomSettings(RoomSettingsRequest),
     Knock(KnockRequest),
     Space(SpaceRequest),
+    Map(MapRequest),
+    LiveLocation(LiveLocationRequest),
     // These act on the open room's timeline, or its thread's within [`Command::Thread`].
     Poll(PollRequest),
     Sticker(StickerRequest),
