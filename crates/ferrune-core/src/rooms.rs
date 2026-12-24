@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use eyeball_im::VectorDiff;
+use ferrune_l10n::msg;
 use futures_util::{StreamExt, future::join_all};
 use matrix_sdk::{
     Client,
@@ -54,6 +55,8 @@ pub(crate) struct RoomList {
     /// The open room, subscribed whether or not its row is on screen, so its full state (pins
     /// included) stays live.
     open: Option<Arc<str>>,
+    /// The room whose settings are open, subscribed for the same reason.
+    configured: Option<Arc<str>>,
     tasks: Tasks,
     _task: Task,
 }
@@ -68,6 +71,7 @@ impl RoomList {
             space: None,
             visible: Vec::new(),
             open: None,
+            configured: None,
             tasks: ctx.tasks(),
             _task: ctx.tasks().task(run(ctx, service, rx)),
         };
@@ -94,6 +98,11 @@ impl RoomList {
         self.apply_filter();
     }
 
+    /// Reports every row again, which starting the filter over does.
+    pub fn language_changed(&self) {
+        self.apply_filter();
+    }
+
     pub fn load_more(&self) {
         self.ops.send(ListOp::More).ok();
     }
@@ -113,9 +122,16 @@ impl RoomList {
         }
     }
 
+    pub fn set_configured(&mut self, sync: &SyncService, room: Option<Arc<str>>) {
+        if self.configured != room {
+            self.configured = room;
+            self.subscribe(sync);
+        }
+    }
+
     fn subscribe(&self, sync: &SyncService) {
         let ids: Vec<OwnedRoomId> =
-            self.visible.iter().chain(&self.open).filter_map(|id| RoomId::parse(&**id).ok()).collect();
+            self.visible.iter().chain(&self.open).chain(&self.configured).filter_map(|id| RoomId::parse(&**id).ok()).collect();
         let service = sync.room_list_service();
         self.tasks.spawn(async move {
             let refs: Vec<&RoomId> = ids.iter().map(|id| &**id).collect();
@@ -153,7 +169,7 @@ impl RoomList {
 async fn run(ctx: Arc<Ctx>, service: Arc<RoomListService>, mut ops: mpsc::UnboundedReceiver<ListOp>) {
     let list = match service.all_rooms().await {
         Ok(list) => list,
-        Err(err) => return ctx.error("Couldn't load the room list", err),
+        Err(err) => return ctx.error(msg!("Couldn't load the room list"), err),
     };
     let mut loading = list.loading_state();
     let (stream, controller) = list.entries_with_dynamic_adapters(PAGE);

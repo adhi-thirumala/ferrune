@@ -14,11 +14,12 @@ use std::{
 };
 
 use ferrune_core::{
-    Command, Config, Engine, Event, PublicRoom, RoomMember, SecretStore, SpaceHome, SpaceSummary, SyncStatus,
-    ThreadSummary, UserInfo, Zeroizing,
+    Command, Config, Engine, Event, JoinRequest, KnockUpdate, MediaFacts, MediaProbe, Picture, PublicRoom, RoomMember, RoomNetworkChoice, RoomPreview,
+    RoomTypeFilterChoice, SecretStore, SpaceHome, SpaceSummary, SpaceUpdate, SyncStatus, ThreadSummary, UserInfo,
+    Zeroizing,
     vm::{
         Account, Content, EventRow, Member, Pagination, RoomDetails, RoomSummary, Security, TimelineRow, Typing,
-        Verification,
+        Verification, VerificationStage,
     },
 };
 use matrix_sdk::{
@@ -36,7 +37,12 @@ use matrix_sdk::{
 };
 use tempfile::TempDir;
 
-pub const HOMESERVER: &str = "http://localhost:6167";
+/// Another server can be named when building the tests, such as a fresh one whose first account
+/// is its admin.
+pub const HOMESERVER: &str = match option_env!("FERRUNE_TEST_HOMESERVER") {
+    Some(server) => server,
+    None => "http://localhost:6167",
+};
 const REGISTRATION_TOKEN: &str = "ferrune-dev";
 /// How long any single expectation may take before the test fails.
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -155,6 +161,32 @@ impl SecretStore for MemorySecrets {
     }
 }
 
+/// Reads every media file as a three-second 640×360 clip with a grey first picture.
+struct FakeProbe;
+
+impl MediaProbe for FakeProbe {
+    fn probe(&self, _: &Path, video: bool, _: (u32, u32)) -> Result<MediaFacts, String> {
+        Ok(MediaFacts {
+            duration: Some(Duration::from_secs(3)),
+            size: video.then_some((640, 360)),
+            picture: video.then(|| Picture { width: 320, height: 180, rgb: vec![128; 320 * 180 * 3] }),
+        })
+    }
+}
+
+/// The timeline in the open room's message list.
+#[derive(Default)]
+#[allow(dead_code)] // Only tests/timeline.rs looks at all of it.
+pub struct Shown {
+    pub generation: u64,
+    pub live: bool,
+    pub landing: Option<ferrune_core::Landing>,
+    pub read_marker: Option<Arc<str>>,
+    pub newer: Pagination,
+    /// Pages of older and newer messages that weren't the last.
+    pub pages: [usize; 2],
+}
+
 /// Everything the engine reported so far, folded like the UI folds it.
 #[derive(Default)]
 pub struct Model {
@@ -163,13 +195,23 @@ pub struct Model {
     pub logged_out: Option<Option<String>>,
     pub restore_failed: Option<String>,
     pub login_failed: Option<String>,
+    // The login screen
+    pub server: Option<Result<ferrune_core::ServerInfo, String>>,
+    pub opened: Vec<String>,
+    pub auth: std::collections::VecDeque<ferrune_core::AuthUpdate>,
     pub sync: Option<SyncStatus>,
     pub rooms: imbl::Vector<Arc<RoomSummary>>,
     pub room: Option<RoomDetails>,
     pub timelines: HashMap<Arc<str>, imbl::Vector<Arc<TimelineRow>>>,
     pub pagination: HashMap<Arc<str>, Pagination>,
+    pub shown: Shown,
+    pub jumps: Vec<ferrune_core::Jump>,
+    pub event_links: Vec<(Arc<str>, Arc<str>)>,
     pub typing: HashMap<Arc<str>, Typing>,
     pub media: HashMap<Arc<str>, Result<Arc<[u8]>, String>>,
+    pub playback: HashMap<Arc<str>, Result<Arc<[u8]>, String>>,
+    pub encoded: HashMap<Arc<str>, Result<ferrune_core::VoiceMessage, String>>,
+    pub sticker_packs: Option<Box<[ferrune_core::StickerPack]>>,
     pub security: Security,
     pub verification: Option<Verification>,
     pub recovery_keys: Vec<Zeroizing<String>>,
@@ -178,6 +220,7 @@ pub struct Model {
     pub navigations: Vec<Arc<str>>,
     pub spaces: Arc<[SpaceSummary]>,
     pub space_home: Option<SpaceHome>,
+    pub space_updates: Vec<SpaceUpdate>,
     pub threads: HashMap<Arc<str>, imbl::Vector<Arc<ThreadSummary>>>,
     pub thread_timelines: HashMap<Arc<str>, imbl::Vector<Arc<TimelineRow>>>,
     pub pinned: HashMap<Arc<str>, imbl::Vector<Arc<TimelineRow>>>,
@@ -185,17 +228,56 @@ pub struct Model {
     pub user_info: Option<UserInfo>,
     pub user_directory: Option<(String, Box<[Member]>)>,
     pub public_rooms: Option<(String, Box<[PublicRoom]>)>,
+    pub public_room_type: Option<RoomTypeFilterChoice>,
+    pub public_network: Option<RoomNetworkChoice>,
+    pub directory_networks: Option<Box<[ferrune_core::DirectoryNetwork]>>,
+    pub knock_previews: Vec<RoomPreview>,
+    pub knock_requests: HashMap<Arc<str>, Box<[JoinRequest]>>,
+    pub knock_answers: Vec<(Arc<str>, bool)>,
     // Settings, notifications and desktop integration
     pub notifications: Vec<ferrune_core::Notify>,
     pub push: Option<ferrune_core::PushSettings>,
     pub devices: Option<Arc<[ferrune_core::Device]>>,
     pub settings_done: Vec<(ferrune_core::SettingsOp, Result<(), String>)>,
     pub badge: Option<u32>,
+    // Room settings
+    pub configs: HashMap<Arc<str>, ferrune_core::RoomConfig>,
+    /// Every other room settings update, in order.
+    pub room_updates: Vec<ferrune_core::RoomSettingsUpdate>,
     // Calls
     pub call: Option<Box<ferrune_core::CallState>>,
     pub calls_ended: usize,
     pub rings: Vec<ferrune_core::IncomingCall>,
     pub screen_sources: Option<Vec<ferrune_core::ScreenSource>>,
+    // Encryption
+    pub reset: Option<ferrune_core::IdentityReset>,
+    pub identities: HashMap<Arc<str>, Arc<[ferrune_core::IdentityChange]>>,
+    pub locations: Vec<ferrune_core::LocationUpdate>,
+    // Composer
+    /// Stored drafts by room, as Markdown.
+    pub stored_drafts: Option<Vec<(Arc<str>, String)>>,
+    /// The draft each room or thread was last opened with.
+    pub drafts: HashMap<Arc<str>, Option<ferrune_core::RestoredDraft>>,
+    pub staged: Option<(Vec<ferrune_core::StagedFile>, Option<u64>)>,
+    // Message actions
+    pub message_actions: Vec<ferrune_core::ActionUpdate>,
+    // Link previews
+    pub previews: HashMap<Arc<str>, Option<ferrune_core::LinkPreview>>,
+    pub preview_rooms: HashMap<Arc<str>, Option<bool>>,
+    // Room files and chat export
+    pub files: Option<ferrune_core::RoomFiles>,
+    pub exports: Vec<ferrune_core::ExportState>,
+    // Search
+    pub search: Option<SearchResults>,
+    pub indexing: Option<ferrune_core::Indexing>,
+}
+
+/// The results of the last answered search.
+pub struct SearchResults {
+    pub query: ferrune_core::SearchQuery,
+    pub hits: Vec<ferrune_core::SearchHit>,
+    pub more: bool,
+    pub server_error: Option<Arc<str>>,
 }
 
 impl Model {
@@ -207,7 +289,9 @@ impl Model {
                 self.logged_out = Some(reason);
             }
             Event::RestoreFailed(err) => self.restore_failed = Some(err),
-            Event::Server(_) | Event::OpenUrl(_) => {}
+            Event::Server(server) => self.server = Some(server),
+            Event::OpenUrl(url) => self.opened.push(url),
+            Event::Auth(update) => self.auth.push_back(update),
             Event::LoginFailed(err) => self.login_failed = Some(err),
             Event::LoggedIn(account) | Event::Profile(account) => {
                 self.logged_out = None;
@@ -217,18 +301,42 @@ impl Model {
             Event::RoomList(diffs) => diffs.into_iter().for_each(|d| d.apply(&mut self.rooms)),
             Event::RoomCount(_) => {}
             Event::Room(details) => self.room = details,
-            Event::Timeline { room, diffs } => {
+            Event::TimelineOpened { room, generation, live, landing, read_marker, rows } => {
+                assert!(generation > self.shown.generation, "generations only grow");
+                self.pagination.remove(&room);
+                self.timelines.insert(room, rows);
+                self.shown = Shown { generation, live, landing: Some(landing), read_marker, newer: Pagination::Idle, pages: [0; 2] };
+            }
+            // Late events of an earlier timeline are void.
+            Event::Timeline { generation, .. }
+            | Event::Pagination { generation, .. }
+            | Event::PaginationNewer { generation, .. }
+            | Event::PageLoaded { generation, .. }
+            | Event::ReadMarker { generation, .. }
+                if generation != self.shown.generation => {}
+            Event::Timeline { room, diffs, .. } => {
                 let rows = self.timelines.entry(room).or_default();
                 diffs.into_iter().for_each(|d| d.apply(rows));
             }
-            Event::Pagination { room, state } => {
+            Event::ReadMarker { event, .. } => self.shown.read_marker = event,
+            Event::Pagination { room, state, .. } => {
                 self.pagination.insert(room, state);
             }
+            Event::PaginationNewer { state, .. } => self.shown.newer = state,
+            Event::PageLoaded { newer, .. } => self.shown.pages[usize::from(newer)] += 1,
+            Event::Jumped { jump, .. } => self.jumps.push(jump),
+            Event::NavigateToEvent { room, event } => self.event_links.push((room, event)),
             Event::Typing { room, typing } => {
                 self.typing.insert(room, typing);
             }
             Event::Media { key, bytes, .. } => {
                 self.media.insert(key, bytes);
+            }
+            Event::Playback { key, bytes } => {
+                self.playback.insert(key, bytes);
+            }
+            Event::VoiceEncoded { id, voice } => {
+                self.encoded.insert(id, voice);
             }
             Event::Security(security) => self.security = security,
             Event::Verification(verification) => self.verification = verification,
@@ -238,6 +346,7 @@ impl Model {
             Event::Navigate(room) => self.navigations.push(room),
             Event::Spaces(spaces) => self.spaces = spaces,
             Event::SpaceHome(home) => self.space_home = home,
+            Event::Space(update) => self.space_updates.push(update),
             Event::Threads { room, diffs } => {
                 let threads = self.threads.entry(room).or_default();
                 diffs.into_iter().for_each(|d| d.apply(threads));
@@ -255,7 +364,20 @@ impl Model {
             }
             Event::UserInfo(info) => self.user_info = Some(info),
             Event::UserDirectory { query, users } => self.user_directory = Some((query, users)),
-            Event::PublicRooms { query, rooms, .. } => self.public_rooms = Some((query, rooms)),
+            Event::PublicRooms { query, rooms, room_type, network, .. } => {
+                self.public_rooms = Some((query, rooms));
+                self.public_room_type = Some(room_type);
+                self.public_network = Some(network);
+            }
+            Event::DirectoryNetworks { networks } => self.directory_networks = Some(networks),
+            Event::Knock(update) => match update {
+                KnockUpdate::Preview(preview) => self.knock_previews.push(preview),
+                KnockUpdate::Requests { room, requests } => {
+                    self.knock_requests.insert(room, requests);
+                }
+                KnockUpdate::Answered { room, accepted, .. } => self.knock_answers.push((room, accepted)),
+                KnockUpdate::Knocked { .. } => {}
+            },
             Event::Notify(notify) => self.notifications.push(notify),
             Event::Badge(count) => self.badge = Some(count),
             Event::Call(call) => {
@@ -271,9 +393,70 @@ impl Model {
                 ferrune_core::SettingsUpdate::Done { op, result } => self.settings_done.push((op, result)),
                 _ => {}
             },
+            Event::RoomSettings(ferrune_core::RoomSettingsUpdate::Config(config)) => {
+                self.configs.insert(config.id.clone(), *config);
+            }
+            Event::RoomSettings(update) => self.room_updates.push(update),
+            Event::Crypto(ferrune_core::CryptoUpdate::Reset(reset)) => self.reset = reset,
+            Event::Crypto(ferrune_core::CryptoUpdate::Identities { room, changes }) => {
+                self.identities.insert(room, changes);
+            }
+            Event::Location(update) => self.locations.push(update),
+            Event::Draft(ferrune_core::DraftUpdate::Stored(stored)) => self.stored_drafts = Some(stored.into()),
+            Event::Draft(ferrune_core::DraftUpdate::Restored { view, draft }) => {
+                self.drafts.insert(view, draft);
+            }
+            Event::Attachment(ferrune_core::AttachmentUpdate::Staged { files, limit, .. }) => self.staged = Some((files, limit)),
+            Event::MessageAction(update) => self.message_actions.push(update),
+            Event::UrlPreview(update) => match update {
+                ferrune_core::PreviewUpdate::Previews(answers) => {
+                    for (link, preview) in answers.into_vec() {
+                        self.previews.insert(link, preview);
+                    }
+                }
+                ferrune_core::PreviewUpdate::Room { room, enabled } => {
+                    self.preview_rooms.insert(room, enabled);
+                }
+            },
+            Event::Sticker(update) => match update {
+                ferrune_core::StickerUpdate::Packs { packs, .. } => self.sticker_packs = Some(packs),
+                ferrune_core::StickerUpdate::Added { .. } => {}
+            },
+            Event::History(ferrune_core::HistoryUpdate::Files(files)) => self.files = Some(files),
+            Event::History(ferrune_core::HistoryUpdate::Export(state)) => self.exports.push(state),
+            Event::Search(update) => self.apply_search(update),
             #[allow(unreachable_patterns)]
             _ => {}
         }
+    }
+
+    fn apply_search(&mut self, update: ferrune_core::SearchUpdate) {
+        use ferrune_core::SearchUpdate;
+        match update {
+            SearchUpdate::Page { query, append: false, hits, more, server_error } => {
+                self.search = Some(SearchResults { query, hits, more, server_error });
+            }
+            SearchUpdate::Page { query, hits, more, server_error, .. } => {
+                if let Some(search) = self.search.as_mut().filter(|search| search.query == query) {
+                    search.hits.extend(hits);
+                    search.more = more;
+                    search.server_error = server_error;
+                }
+            }
+            SearchUpdate::Failed { query, error } => panic!("search for {query:?} failed: {error}"),
+            SearchUpdate::Changed { event, text } => {
+                let Some(search) = &mut self.search else { return };
+                match text {
+                    Some(text) => search.hits.iter_mut().filter(|hit| hit.event == event).for_each(|hit| hit.text = text.clone()),
+                    None => search.hits.retain(|hit| hit.event != event),
+                }
+            }
+            SearchUpdate::Indexing(indexing) => self.indexing = Some(indexing),
+        }
+    }
+
+    pub fn stage(&self) -> Option<&VerificationStage> {
+        self.verification.as_ref().map(|v| &v.stage)
     }
 
     pub fn summary(&self, room: &str) -> Option<&RoomSummary> {
@@ -412,6 +595,7 @@ fn spawn(dir: &Path, name: &str, secrets: Arc<MemorySecrets>) -> (Engine, Receiv
         client_name: "Ferrune tests".into(),
         client_uri: "https://ferrune.invalid".into(),
         secrets,
+        probe: Arc::new(FakeProbe),
     };
     let engine = Engine::spawn(config, Arc::new(move |event| drop(tx.lock().unwrap().send(event)))).expect("engine");
     (engine, rx)

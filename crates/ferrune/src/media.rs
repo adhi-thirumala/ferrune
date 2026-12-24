@@ -32,12 +32,23 @@ enum Slot {
 pub struct Images {
     cache: Option<ImageCache>,
     slots: RefCell<HashMap<Key, Slot>>,
+    /// Bytes loaded before `setup`, decoded once the cache exists (headless scenes).
+    staged: RefCell<HashMap<Key, Arc<[u8]>>>,
     frame: Cell<u64>,
 }
 
 impl Images {
     pub fn setup(&mut self, waker: Waker) {
         self.cache = Some(ImageCache::new(waker));
+        let staged: Vec<(Key, Arc<[u8]>)> = self.staged.get_mut().drain().collect();
+        for ((key, size), bytes) in staged {
+            self.loaded(key, size, Ok(bytes));
+        }
+    }
+
+    /// The decoder, for pictures kept elsewhere; `None` before the window exists.
+    pub fn cache(&self) -> Option<&ImageCache> {
+        self.cache.as_ref()
     }
 
     /// Pixels for `media` at `size`, requesting them on a miss.
@@ -66,6 +77,12 @@ impl Images {
     }
 
     pub fn loaded(&mut self, key: Arc<str>, size: MediaSize, bytes: Result<Arc<[u8]>, String>) {
+        if self.cache.is_none() {
+            if let Ok(bytes) = bytes {
+                self.staged.get_mut().insert((key, size), bytes);
+            }
+            return;
+        }
         let slot = match (&self.cache, bytes) {
             (Some(cache), Ok(bytes)) => Slot::Ready { image: cache.load(bytes), used: Cell::new(self.frame.get()) },
             (_, Err(err)) => {

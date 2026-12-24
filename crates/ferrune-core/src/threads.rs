@@ -6,6 +6,7 @@ use std::sync::{
 };
 
 use eyeball_im::VectorDiff;
+use ferrune_l10n::{msg, tr};
 use futures_util::StreamExt;
 use matrix_sdk::{
     Room,
@@ -21,7 +22,8 @@ use crate::{
     Command, Event,
     convert::{convert_content, one_line, profile_avatar, profile_name},
     engine::{Ctx, Task},
-    timeline::{PAGE, TimelineEvent, message_command, watch_items},
+    language::converted,
+    timeline::{PAGE, TimelineEvent, can_redact_others, message_command, next_generation, watch_items},
     vm::{MediaRef, Pagination},
 };
 
@@ -63,26 +65,30 @@ impl OpenThread {
         let thread_id = match EventId::parse(&*root) {
             Ok(id) => id,
             Err(err) => {
-                ctx.error("Couldn't open the thread", err);
+                ctx.error(msg!("Couldn't open the thread"), err);
                 return None;
             }
         };
         let timeline = room
             .timeline_builder()
             .with_focus(TimelineFocus::Thread { thread_id })
-            // Distinct item IDs from the room's timeline, which shows the root too.
-            .with_internal_id_prefix(format!("{root}/"))
+            // Distinct item IDs from the room's timeline, which shows the root too. They key the
+            // UI's rows, where a slash (as in some event IDs) would separate a path.
+            .with_internal_id_prefix(format!("{}-", next_generation()))
             .build()
             .await;
         let timeline = match timeline {
             Ok(timeline) => Arc::new(timeline),
             Err(err) => {
-                ctx.error("Couldn't open the thread", err);
+                ctx.error(msg!("Couldn't open the thread"), err);
                 return None;
             }
         };
         let event: TimelineEvent = |root, diffs| Event::ThreadTimeline { root, diffs };
-        let items = watch_items(ctx.clone(), root.clone(), &timeline, room.own_user_id().to_owned(), event).await;
+        let own = room.own_user_id().to_owned();
+        let can_redact = can_redact_others(room, &own).await;
+        let items = watch_items(ctx.clone(), root.clone(), &timeline, own, can_redact, event).await;
+        crate::drafts::restore(ctx.clone(), timeline.clone(), root.clone());
         let thread = Self { ctx, root, timeline, paginating: Arc::new(AtomicBool::new(false)), _items: items };
         thread.paginate();
         Some(thread)
@@ -97,8 +103,10 @@ impl OpenThread {
             Command::Paginate => self.paginate(),
             Command::MarkRead => {
                 let timeline = self.timeline.clone();
+                // Private receipts clear our own unread count without telling anyone we read.
+                let receipt = if self.ctx.privacy().read_receipts { ReceiptType::Read } else { ReceiptType::ReadPrivate };
                 self.ctx.tasks().spawn(async move {
-                    if let Err(err) = timeline.mark_as_read(ReceiptType::Read).await {
+                    if let Err(err) = timeline.mark_as_read(receipt).await {
                         warn!("couldn't send thread read receipt: {err}");
                     }
                 });
@@ -122,7 +130,7 @@ impl OpenThread {
                 Ok(true) => Pagination::ReachedStart,
                 Ok(false) => Pagination::Idle,
                 Err(err) => {
-                    ctx.error("Couldn't load the thread", err);
+                    ctx.error(msg!("Couldn't load the thread"), err);
                     Pagination::Idle
                 }
             };
@@ -153,24 +161,22 @@ impl ThreadList {
         let (ctx, service) = (self.ctx.clone(), self.service.clone());
         ctx.tasks().spawn(async move {
             if let Err(err) = service.paginate().await {
-                ctx.error("Couldn't load the threads", err);
+                ctx.error(msg!("Couldn't load the threads"), err);
             }
         });
     }
 }
 
 async fn watch_list(ctx: Arc<Ctx>, room: Arc<str>, service: Arc<ThreadListService>) {
-    let (items, mut diffs) = service.subscribe_to_items_updates();
+    let (items, diffs) = service.subscribe_to_items_updates();
+    let (values, diffs) = converted(items, diffs, ctx.language(), |item| summary(&item));
+    let mut diffs = std::pin::pin!(diffs);
     let mut pagination = service.subscribe_to_pagination_state_updates();
-    let values = items.iter().map(summary).collect();
     ctx.emit(Event::Threads { room: room.clone(), diffs: vec![VectorDiff::Reset { values }] });
     loop {
         tokio::select! {
-            batch = diffs.next() => match batch {
-                Some(batch) => {
-                    let diffs = batch.into_iter().map(|diff| diff.map(|item| summary(&item))).collect();
-                    ctx.emit(Event::Threads { room: room.clone(), diffs });
-                }
+            diffs = diffs.next() => match diffs {
+                Some(diffs) => ctx.emit(Event::Threads { room: room.clone(), diffs }),
                 None => break,
             },
             Some(state) = pagination.next() => {
@@ -206,6 +212,6 @@ fn summary(item: &ThreadListItem) -> Arc<ThreadSummary> {
 fn event_text(event: &ThreadListItemEvent) -> Arc<str> {
     match &event.content {
         Some(content) => one_line(&convert_content(content, &event.sender, &event.sender_profile).summary()),
-        None => Arc::from("Unsupported message"),
+        None => Arc::from(tr!("Unsupported message")),
     }
 }

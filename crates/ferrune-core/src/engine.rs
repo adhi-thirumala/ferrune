@@ -3,8 +3,15 @@
 //! Slow work (logins, network requests, pagination) runs in spawned tasks so the actor keeps
 //! answering; results that change the session come back through the internal channel.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
+use ferrune_l10n::{Msg, msg, tr};
 use matrix_sdk::{
     Client,
     ruma::{
@@ -13,16 +20,29 @@ use matrix_sdk::{
     },
 };
 use matrix_sdk_ui::sync_service::{self, SyncService};
-use tokio::{sync::mpsc, task::AbortHandle};
+use tokio::{
+    sync::{mpsc, oneshot, watch},
+    task::AbortHandle,
+};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tracing::{error, warn};
 
 use crate::{
-    Command, Config, Event, Sink, SyncStatus, auth, crypto::Crypto, media, rooms::RoomList, secrets::Paths,
-    settings::Settings, timeline::OpenRoom, vm::Account,
+    AuthRequest, AuthUpdate, Command, Config, Event, Privacy, Sink, SyncStatus, auth, crypto::Crypto, media, rooms::RoomList, secrets::Paths,
+    settings::Settings, timeline::{OpenRoom, Report}, vm::Account,
     directory, room_admin,
+    history::History,
+    knocks::Knocks,
+    live_location::{self, LiveLocations},
+    maps::Maps,
+    problem::{Problem, problem},
+    room_settings::RoomSettings,
+    search::Search,
+    url_previews::UrlPreviews,
     spaces::{SpaceRooms, Spaces},
     call::Calls,
+    voice,
+    stickers::Stickers,
 };
 
 /// How long ending a session waits for its tasks, a call's hang-up included.
@@ -35,6 +55,11 @@ pub(crate) struct Ctx {
     pub paths: Arc<Paths>,
     internal: mpsc::UnboundedSender<Internal>,
     tasks: Tasks,
+    pub drafts: crate::drafts::Drafts,
+    /// Shared by every session of this engine, so a re-login keeps the person's choice.
+    privacy: Arc<PrivacyState>,
+    /// Signals that the app's language changed, across sessions as well.
+    language: watch::Sender<()>,
 }
 
 impl Ctx {
@@ -46,7 +71,28 @@ impl Ctx {
             paths: self.paths.clone(),
             internal: self.internal.clone(),
             tasks: Tasks::default(),
+            drafts: Default::default(),
+            privacy: self.privacy.clone(),
+            language: self.language.clone(),
         })
+    }
+
+    /// What this account sends about its activity.
+    pub fn privacy(&self) -> Privacy {
+        self.privacy.get()
+    }
+
+    fn set_privacy(&self, privacy: Privacy) {
+        self.privacy.set(privacy);
+    }
+
+    /// Notified each time the app's language changes from now on.
+    pub fn language(&self) -> watch::Receiver<()> {
+        self.language.subscribe()
+    }
+
+    pub fn language_changed(&self) {
+        self.language.send_replace(());
     }
 
     /// Where to spawn work. Returns an owned handle, so the spawned future can take `ctx`.
@@ -58,9 +104,15 @@ impl Ctx {
         (self.sink)(event);
     }
 
-    pub fn error(&self, context: &str, err: impl std::fmt::Display) {
-        warn!("{context}: {err}");
-        self.emit(Event::Error(format!("{context}: {err}")));
+    /// Tells the person what failed and why, and the log in English.
+    pub fn error(&self, context: Msg, reason: impl Into<Problem>) {
+        self.report(Problem::during(context, reason.into()));
+    }
+
+    /// Like [`Self::error`], for a problem that says by itself what failed.
+    pub fn report(&self, problem: Problem) {
+        warn!("{}", problem.log);
+        self.emit(Event::Error(problem.shown));
     }
 
     pub fn internal(&self, message: Internal) {
@@ -68,14 +120,43 @@ impl Ctx {
     }
 }
 
+/// The account's privacy switches, readable from every task of the engine.
+pub(crate) struct PrivacyState {
+    read_receipts: AtomicBool,
+    typing_notifications: AtomicBool,
+}
+
+impl PrivacyState {
+    fn new() -> Self {
+        Self { read_receipts: AtomicBool::new(true), typing_notifications: AtomicBool::new(true) }
+    }
+
+    pub fn get(&self) -> Privacy {
+        Privacy {
+            read_receipts: self.read_receipts.load(Ordering::Relaxed),
+            typing_notifications: self.typing_notifications.load(Ordering::Relaxed),
+        }
+    }
+
+    fn set(&self, privacy: Privacy) {
+        self.read_receipts.store(privacy.read_receipts, Ordering::Relaxed);
+        self.typing_notifications.store(privacy.typing_notifications, Ordering::Relaxed);
+    }
+}
+
 /// Results of spawned work that change what the actor owns.
 pub(crate) enum Internal {
-    /// A login or restore produced a ready client whose session is persisted.
-    SessionReady(Client),
+    /// A login or restore produced a ready client; a login's session is yet to be saved, along
+    /// with its new store.
+    SessionReady { attempt: u64, client: Client, store: Option<auth::NewStore> },
+    /// Something to tell the login screen, unless it gave up on this attempt.
+    Auth { attempt: u64, event: Event },
     /// The server revoked the session.
     SessionRevoked(String),
     /// The selected space's rooms changed; `None` lifts the room list's space narrowing.
     SpaceRooms(Option<SpaceRooms>),
+    /// A task of the open room's timeline `generation` has something to report.
+    Timeline { generation: u64, report: Report },
 }
 
 /// The work of one context: cancelled, and waited for, when its session ends.
@@ -83,12 +164,29 @@ pub(crate) enum Internal {
 pub(crate) struct Tasks {
     tracker: TaskTracker,
     cancel: CancellationToken,
+    /// Closes when the last task of [`Self::spawn_in_order`] is over.
+    last: Arc<Mutex<Option<oneshot::Receiver<()>>>>,
 }
 
 impl Tasks {
     /// Runs `future` until it finishes or the session ends.
     pub fn spawn(&self, future: impl Future<Output = ()> + Send + 'static) {
         self.tracker.spawn(self.cancel.clone().run_until_cancelled_owned(future));
+    }
+
+    /// Like [`Self::spawn`], but starts `future` only once the ones given here before it are
+    /// over, so messages are sent in the order they were written.
+    pub fn spawn_in_order(&self, future: impl Future<Output = ()> + Send + 'static) {
+        let (over, next) = oneshot::channel::<()>();
+        let previous = self.last.lock().unwrap().replace(next);
+        self.spawn(async move {
+            let _over = over;
+            if let Some(previous) = previous {
+                // Always an error: the sender is only ever dropped.
+                _ = previous.await;
+            }
+            future.await;
+        });
     }
 
     /// Runs `future` until it finishes, the session ends or the returned [`Task`] drops.
@@ -100,6 +198,11 @@ impl Tasks {
     /// that must finish, such as hanging up a call.
     pub fn spawn_to_end(&self, future: impl Future<Output = ()> + Send + 'static) {
         self.tracker.spawn(future);
+    }
+
+    /// Resolves once the session is ending: work run with [`Self::spawn_to_end`] should finish.
+    pub async fn ended(&self) {
+        self.cancel.cancelled().await;
     }
 
     /// Cancels the work and waits for it to wind down.
@@ -132,16 +235,46 @@ struct Session {
     settings: Settings,
     spaces: Spaces,
     calls: Calls,
+    /// The download of the file to play next.
+    playback: Option<Task>,
+    features: Features,
     _watchers: Vec<Task>,
+}
+
+/// Self-contained features, each handling its own requests.
+struct Features {
+    search: Search,
+    history: History,
+    url_previews: UrlPreviews,
+    room_settings: RoomSettings,
+    knocks: Knocks,
+    maps: Maps,
+    live_locations: LiveLocations,
+    stickers: Stickers,
+}
+
+impl Features {
+    fn start(ctx: &Arc<Ctx>, client: &Client, search: Search) -> Self {
+        Self {
+            search,
+            history: History::start(ctx.clone(), client.clone()),
+            url_previews: UrlPreviews::start(ctx.clone(), client.clone()),
+            room_settings: RoomSettings::start(ctx.clone(), client.clone()),
+            knocks: Knocks::start(ctx.clone(), client.clone()),
+            maps: Maps::start(ctx.clone(), client.clone()),
+            live_locations: LiveLocations::start(ctx.clone(), client.clone()),
+            stickers: Stickers::start(ctx.clone(), client.clone()),
+        }
+    }
 }
 
 impl Session {
     /// Ends the session and hands back its client: hangs up a call, stops syncing and lets
     /// every task of the session wind down, so nothing uses the client or its stores after.
     async fn end(self) -> Client {
-        let Self { ctx, client, sync, rooms, open, crypto, settings, spaces, calls, _watchers } = self;
+        let Self { ctx, client, sync, rooms, open, crypto, settings, spaces, calls, playback, features, _watchers } = self;
         // Dropping the parts aborts their watchers; a call sees its controls close and hangs up.
-        drop((rooms, open, crypto, settings, spaces, calls, _watchers));
+        drop((rooms, open, crypto, settings, spaces, calls, playback, features, _watchers));
         sync.stop().await;
         ctx.tasks.end().await;
         client
@@ -150,28 +283,74 @@ impl Session {
 
 enum Phase {
     LoggedOut,
-    /// A login or restore task is running.
-    Pending { _login: Task },
+    /// A login, registration or restore task is running.
+    Pending {
+        attempt: u64,
+        /// Passes the user's answers to a registration.
+        stages: Option<mpsc::UnboundedSender<auth::StageReply>>,
+        _login: Task,
+    },
     Active(Box<Session>),
+}
+
+impl Phase {
+    fn is_pending(&self, id: u64) -> bool {
+        matches!(self, Self::Pending { attempt, .. } if *attempt == id)
+    }
+
+    /// Runs a login, replacing one still pending; does nothing during a session.
+    fn log_in<F>(&mut self, ctx: &Arc<Ctx>, login: impl FnOnce(auth::Attempt) -> F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        if !matches!(self, Self::Active(_)) {
+            let attempt = auth::Attempt::new(ctx);
+            *self = Self::Pending { attempt: attempt.id, stages: None, _login: ctx.tasks().task(login(attempt)) };
+        }
+    }
 }
 
 pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedReceiver<Command>) {
     let (internal, mut internal_rx) = mpsc::unbounded_channel();
     let paths = Arc::new(Paths { data: config.data_dir.clone(), cache: config.cache_dir.clone() });
-    let ctx = Arc::new(Ctx { sink, config: Arc::new(config), paths, internal, tasks: Tasks::default() });
+    let ctx = Arc::new(Ctx {
+        sink,
+        config: Arc::new(config),
+        paths,
+        internal,
+        tasks: Tasks::default(),
+        drafts: Default::default(),
+        privacy: Arc::new(PrivacyState::new()),
+        language: watch::Sender::default(),
+    });
     let mut phase = Phase::LoggedOut;
+    let mut lookups = auth::Lookups::default();
     loop {
         tokio::select! {
             command = inbox.recv() => match command {
-                Some(command) => handle(&ctx, &mut phase, command).await,
+                Some(command) => handle(&ctx, &mut phase, &mut lookups, command).await,
                 None => break,
             },
             Some(message) = internal_rx.recv() => match message {
-                Internal::SessionReady(client) => {
+                Internal::Auth { attempt, event } => {
+                    if phase.is_pending(attempt) || lookups.is_pending(attempt) {
+                        ctx.emit(event);
+                    }
+                }
+                Internal::SessionReady { attempt, client, store } => {
+                    if !phase.is_pending(attempt) {
+                        auth::discard(&ctx, client, store);
+                        continue;
+                    }
+                    let Some(client) = auth::accept(&ctx, client, store).await else {
+                        phase = Phase::LoggedOut;
+                        continue;
+                    };
+                    lookups.cancel();
                     phase = match start_session(&ctx, client).await {
                         Ok(session) => Phase::Active(Box::new(session)),
                         Err(err) => {
-                            ctx.emit(Event::LoggedOut { reason: Some(format!("Couldn't start syncing: {err}")) });
+                            ctx.emit(Event::LoggedOut { reason: Some(tr!("Couldn't start syncing: {reason}", reason = err)) });
                             Phase::LoggedOut
                         }
                     };
@@ -188,6 +367,13 @@ pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedRe
                         session.rooms.set_space(rooms);
                     }
                 }
+                Internal::Timeline { generation, report } => {
+                    if let Phase::Active(session) = &mut phase
+                        && let Some(open) = &mut session.open
+                    {
+                        open.report(generation, report).await;
+                    }
+                }
             },
         }
     }
@@ -196,41 +382,71 @@ pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedRe
     }
 }
 
-async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, command: Command) {
+async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, lookups: &mut auth::Lookups, command: Command) {
     match command {
         Command::Restore => {
             if !matches!(phase, Phase::Active(_)) {
                 ctx.emit(Event::Restoring);
-                *phase = Phase::Pending { _login: ctx.tasks().task(auth::restore(ctx.clone())) };
+                phase.log_in(ctx, auth::restore);
             }
         }
-        Command::ResolveServer(server) => {
-            let ctx = ctx.clone();
-            ctx.tasks().spawn(async move {
-                let result = auth::resolve_server(&server).await;
-                ctx.emit(Event::Server(result));
-            });
-        }
+        Command::ResolveServer(server) => lookups.resolve_server(ctx, server),
         Command::LoginPassword { server, user, password } => {
-            if !matches!(phase, Phase::Active(_)) {
-                *phase = Phase::Pending { _login: ctx.tasks().task(auth::login_password(ctx.clone(), server, user, password)) };
-            }
+            phase.log_in(ctx, |attempt| auth::login_password(attempt, server, user, password));
         }
-        Command::LoginOAuth { server } => {
-            if !matches!(phase, Phase::Active(_)) {
-                *phase = Phase::Pending { _login: ctx.tasks().task(auth::login_oauth(ctx.clone(), server)) };
+        Command::LoginOAuth { server } => phase.log_in(ctx, |attempt| auth::login_oauth(attempt, server, false)),
+        Command::Auth(request) => match request {
+            AuthRequest::Sso { server, provider } => {
+                phase.log_in(ctx, |attempt| auth::login_sso(attempt, server, provider));
             }
-        }
+            AuthRequest::RegisterOAuth { server } => {
+                phase.log_in(ctx, |attempt| auth::login_oauth(attempt, server.to_string(), true));
+            }
+            AuthRequest::Register(account) => {
+                let (replies, inbox) = mpsc::unbounded_channel();
+                phase.log_in(ctx, |attempt| auth::register(attempt, account, inbox));
+                if let Phase::Pending { stages, .. } = phase {
+                    *stages = Some(replies);
+                }
+            }
+            AuthRequest::Stage(reply) => {
+                if let Phase::Pending { stages: Some(stages), .. } = phase {
+                    stages.send(reply).ok();
+                }
+            }
+            request => lookups.handle(ctx, request),
+        },
         Command::CancelLogin => {
             if matches!(phase, Phase::Pending { .. }) {
                 *phase = Phase::LoggedOut;
             }
+            lookups.cancel();
+            ctx.emit(Event::Auth(AuthUpdate::Cancelled));
         }
         Command::Logout => {
             if let Phase::Active(session) = std::mem::replace(phase, Phase::LoggedOut) {
                 let client = session.end().await;
+                live_location::stop_all(&client).await;
                 auth::logout(ctx, &client).await;
                 ctx.emit(Event::LoggedOut { reason: None });
+            }
+        }
+        Command::SetPrivacy(privacy) => {
+            ctx.set_privacy(privacy);
+            if let Phase::Active(session) = phase
+                && let Some(open) = &mut session.open
+            {
+                open.privacy_changed();
+            }
+        }
+        Command::LanguageChanged => {
+            // What watches its text's source follows this by itself, such as timelines.
+            ctx.language_changed();
+            if let Phase::Active(session) = phase {
+                session.rooms.language_changed();
+                session.features.search.language_changed();
+                session.features.maps.language_changed();
+                session.features.live_locations.language_changed();
             }
         }
         command => {
@@ -257,46 +473,34 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
             });
         }
         Command::VisibleRooms(ids) => session.rooms.set_visible(&session.sync, ids),
-        Command::OpenRoom(id) => {
-            session.open = None;
-            match session.client.get_room(&room_id(&id)) {
-                Some(room) => {
-                    session.rooms.set_open(&session.sync, Some(id));
-                    session.open = Some(OpenRoom::open(ctx.clone(), room).await);
-                }
-                None => ctx.error("Couldn't open room", "unknown room"),
+        Command::OpenRoom(id) => open_room(ctx, session, id).await,
+        Command::JumpTo { room, event } => {
+            if session.open.as_ref().is_none_or(|open| open.id() != &*room) {
+                open_room(ctx, session, room.clone()).await;
+            }
+            if let Some(open) = &mut session.open {
+                open.handle(Command::JumpTo { room, event }).await;
             }
         }
         Command::CloseRoom => {
             session.open = None;
+            session.features.stickers.set_room(None);
+            session.features.knocks.unwatch();
             session.rooms.set_open(&session.sync, None);
             ctx.emit(Event::Room(None));
         }
-        Command::JoinRoom(id) | Command::LeaveRoom(id) | Command::SetFavourite { room: id, .. }
+        Command::JoinRoom(id) | Command::SetFavourite { room: id, .. }
         | Command::SetMarkedUnread { room: id, .. }
             if session.client.get_room(&room_id(&id)).is_none() =>
         {
-            ctx.error("Unknown room", id);
+            ctx.error(msg!("Unknown room"), Problem::verbatim(&*id));
         }
         Command::JoinRoom(id) => {
             let room = session.client.get_room(&room_id(&id)).expect("checked above");
             let ctx = ctx.clone();
             ctx.tasks().spawn(async move {
                 if let Err(err) = room.join().await {
-                    ctx.error("Couldn't join the room", err);
-                }
-            });
-        }
-        Command::LeaveRoom(id) => {
-            let room = session.client.get_room(&room_id(&id)).expect("checked above");
-            if session.open.as_ref().is_some_and(|open| open.id() == &*id) {
-                session.open = None;
-                ctx.emit(Event::Room(None));
-            }
-            let ctx = ctx.clone();
-            ctx.tasks().spawn(async move {
-                if let Err(err) = room.leave().await {
-                    ctx.error("Couldn't leave the room", err);
+                    ctx.error(msg!("Couldn't join the room"), err);
                 }
             });
         }
@@ -305,7 +509,7 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
             let ctx = ctx.clone();
             ctx.tasks().spawn(async move {
                 if let Err(err) = room.set_is_favourite(favourite, None).await {
-                    ctx.error("Couldn't update favourites", err);
+                    ctx.error(msg!("Couldn't update favourites"), err);
                 }
             });
         }
@@ -314,12 +518,16 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
             let ctx = ctx.clone();
             ctx.tasks().spawn(async move {
                 if let Err(err) = room.set_unread_flag(unread).await {
-                    ctx.error("Couldn't mark the room", err);
+                    ctx.error(msg!("Couldn't mark the room"), err);
                 }
             });
         }
         Command::Media { media, size } => media::fetch(ctx.clone(), session.client.clone(), media, size),
         Command::SaveMedia { media, path } => media::save(ctx.clone(), session.client.clone(), media, path),
+        Command::LoadPlayback(media) => {
+            session.playback = media.map(|media| media::load_playback(ctx.clone(), session.client.clone(), media));
+        }
+        Command::EncodeVoice { id, wav } => voice::encode(ctx.clone(), id, wav),
         command @ (Command::Recover(_)
         | Command::EnableRecovery
         | Command::ResetRecoveryKey
@@ -331,6 +539,26 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         | Command::CancelVerification
         | Command::VerifyDevice(_)) => session.crypto.handle(command),
         Command::Settings(request) => session.settings.handle(request),
+        Command::Crypto(request) => session.crypto.request(request),
+        Command::Space(request) => session.spaces.handle(request),
+        Command::Search(request) => session.features.search.handle(request),
+        Command::History(request) => session.features.history.handle(request),
+        Command::UrlPreview(request) => session.features.url_previews.handle(request),
+        Command::RoomSettings(request) => {
+            if let Some(room) = request.watched() {
+                session.rooms.set_configured(&session.sync, room);
+            }
+            if let crate::RoomSettingsRequest::Leave { room, .. } = &request {
+                session.features.knocks.forget(room);
+            }
+            session.features.room_settings.handle(request)
+        }
+        Command::Knock(request) => session.features.knocks.handle(request),
+        Command::Map(request) => session.features.maps.handle(request),
+        Command::LiveLocation(request) => session.features.live_locations.handle(request),
+        Command::Sticker(request) if !matches!(&request, crate::StickerRequest::Send { .. }) => {
+            session.features.stickers.handle(request);
+        }
         Command::OpenLink(link) => session.settings.open_link(link),
         Command::SelectSpace(space) => session.spaces.select(space.as_deref().map(room_id)).await,
         Command::PaginateSpace => session.spaces.paginate(),
@@ -350,6 +578,23 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
                 Some(open) => open.handle(command).await,
                 None => warn!("dropping {command:?}: no open room"),
             }
+        }
+    }
+}
+
+async fn open_room(ctx: &Arc<Ctx>, session: &mut Session, id: Arc<str>) {
+    session.open = None;
+    session.features.stickers.set_room(None);
+    match session.client.get_room(&room_id(&id)) {
+        Some(room) => {
+            session.features.knocks.watch_room(&room);
+            session.rooms.set_open(&session.sync, Some(id));
+            session.open = Some(OpenRoom::open(ctx.clone(), room.clone()).await);
+            session.features.stickers.set_room(Some(room));
+        }
+        None => {
+            session.features.knocks.unwatch();
+            ctx.error(msg!("Couldn't open room"), problem!(tr!("unknown room")));
         }
     }
 }
@@ -374,6 +619,8 @@ async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_s
     let settings = Settings::start(ctx.clone(), client.clone()).await;
     // Registers the ring handler, so it too must run before the first sync response.
     let calls = Calls::start(ctx.clone(), client.clone());
+    // Follows sync to index what it skips, so it must see the first response as well.
+    let search = Search::start(ctx.clone(), client.clone());
     sync.start().await;
 
     let watchers = vec![
@@ -383,7 +630,10 @@ async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_s
     ];
     let crypto = Crypto::start(ctx.clone(), client.clone());
     let spaces = Spaces::start(ctx.clone(), client.clone()).await;
-    Ok(Session { ctx: ctx.clone(), client, sync, rooms, open: None, crypto, settings, spaces, calls, _watchers: watchers })
+    let features = Features::start(ctx, &client, search);
+    client.send_queue().enable_upload_progress(true);
+    ctx.tasks().spawn(crate::drafts::announce(ctx.clone(), client.clone()));
+    Ok(Session { ctx: ctx.clone(), client, sync, rooms, open: None, crypto, settings, spaces, calls, playback: None, features, _watchers: watchers })
 }
 
 fn watch_sync(ctx: Arc<Ctx>, sync: Arc<SyncService>) -> Task {
@@ -424,6 +674,50 @@ pub(crate) async fn load_profile(ctx: Arc<Ctx>, client: Client, mut account: Acc
     }
 }
 
+/// A context with no session behind it, for unit tests of the self-contained features.
+#[cfg(test)]
+pub(crate) fn test_ctx(sink: Sink) -> Arc<Ctx> {
+    struct NoSecrets;
+    impl crate::SecretStore for NoSecrets {
+        fn read(&self, _account: &str) -> Result<Option<crate::Zeroizing<Vec<u8>>>, String> {
+            Ok(None)
+        }
+        fn write(&self, _account: &str, _secret: &[u8]) -> Result<(), String> {
+            Ok(())
+        }
+        fn delete(&self, _account: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    struct NoProbe;
+    impl crate::MediaProbe for NoProbe {
+        fn probe(&self, _: &std::path::Path, _: bool, _: (u32, u32)) -> Result<crate::MediaFacts, String> {
+            Err("no decoder".into())
+        }
+    }
+    let (internal, _rx) = mpsc::unbounded_channel();
+    let dir = std::env::temp_dir();
+    let paths = Arc::new(Paths { data: dir.clone(), cache: dir.clone() });
+    Arc::new(Ctx {
+        sink,
+        config: Arc::new(Config {
+            data_dir: dir.clone(),
+            cache_dir: dir,
+            device_name: "Ferrune test".into(),
+            client_name: "Ferrune test".into(),
+            client_uri: "https://ferrune.invalid".into(),
+            secrets: Arc::new(NoSecrets),
+            probe: Arc::new(NoProbe),
+        }),
+        paths,
+        internal,
+        tasks: Tasks::default(),
+        drafts: Default::default(),
+        privacy: Arc::new(PrivacyState::new()),
+        language: watch::Sender::default(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -433,7 +727,7 @@ mod tests {
         let tasks = Tasks::default();
         tasks.spawn(std::future::pending());
         let _watcher = tasks.task(std::future::pending());
-        let (hung_up, hang_up) = tokio::sync::oneshot::channel();
+        let (hung_up, hang_up) = oneshot::channel();
         tasks.spawn_to_end(async move {
             tokio::time::sleep(Duration::from_millis(20)).await;
             hung_up.send(()).ok();

@@ -4,12 +4,14 @@
 
 use std::{path::PathBuf, sync::Arc};
 
+use ferrune_l10n::{msg, tr, trn};
 use futures_util::StreamExt;
 use matrix_sdk::{
     AuthApi, Client,
     notification_settings::NotificationSettings,
     ruma::{
-        MatrixToUri, MatrixUri, OwnedDeviceId, OwnedRoomId, RoomAliasId, UserId,
+        MatrixToUri, MatrixUri, OwnedDeviceId, OwnedEventId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, RoomAliasId,
+        UserId,
         api::client::{
             discovery::get_authorization_server_metadata::v1::{
                 AccountManagementActionData, DeviceDeleteData, DeviceViewData,
@@ -25,6 +27,7 @@ use crate::{
     devices::Device,
     engine::{Ctx, Internal, Task, load_profile},
     notifications::{self, PushChange, PushSettings},
+    problem::{Problem, problem},
     vm::Account,
 };
 
@@ -141,13 +144,20 @@ impl Settings {
         ctx.tasks().spawn(async move { run(&ctx, &client, &push, request).await });
     }
 
-    /// Resolves a `matrix:` or matrix.to link to a joined room and asks the UI to open it.
+    /// Resolves a `matrix:` or matrix.to link and opens the room, at the event the link names
+    /// if any, or previews the room when the user isn't in it.
     pub fn open_link(&self, link: String) {
         let (ctx, client) = (self.ctx.clone(), self.client.clone());
         ctx.tasks().spawn(async move {
             match resolve_link(&client, &link).await {
-                Ok(room) => ctx.emit(Event::Navigate(Arc::from(room.as_str()))),
-                Err(err) => ctx.error("Couldn't open the link", err),
+                Ok(LinkTarget::Event(room, event)) => {
+                    ctx.emit(Event::NavigateToEvent { room: Arc::from(room.as_str()), event: Arc::from(event.as_str()) });
+                }
+                Ok(LinkTarget::Known(room)) | Ok(LinkTarget::Dm(room)) => {
+                    ctx.emit(Event::Navigate(Arc::from(room.as_str())))
+                }
+                Ok(LinkTarget::Room(target, via)) => crate::knocks::preview_target(&ctx, &client, target, via).await,
+                Err(err) => ctx.error(msg!("Couldn't open the link"), err),
             }
         });
     }
@@ -184,21 +194,21 @@ async fn run(ctx: &Arc<Ctx>, client: &Client, push: &NotificationSettings, reque
         SettingsRequest::SetDisplayName(name) => {
             let name = name.trim();
             let result = account.set_display_name((!name.is_empty()).then_some(name)).await.map_err(|e| e.to_string());
-            finish_profile(ctx, client, result, "Display name updated").await;
+            finish_profile(ctx, client, result, tr!("Display name updated")).await;
         }
         SettingsRequest::SetAvatar(path) => {
             let result = async {
                 let mime = mime_guess::from_path(&path).first().filter(|m| m.type_() == mime_guess::mime::IMAGE);
-                let mime = mime.ok_or("Choose a PNG, JPEG, GIF or WebP image")?;
+                let mime = mime.ok_or_else(|| tr!("Choose a PNG, JPEG, GIF or WebP image").to_owned())?;
                 let data = tokio::fs::read(&path).await.map_err(|e| e.to_string())?;
                 account.upload_avatar(&mime, data).await.map(drop).map_err(|e| e.to_string())
             }
             .await;
-            finish_profile(ctx, client, result, "Avatar updated").await;
+            finish_profile(ctx, client, result, tr!("Avatar updated")).await;
         }
         SettingsRequest::RemoveAvatar => {
             let result = account.set_avatar_url(None).await.map_err(|e| e.to_string());
-            finish_profile(ctx, client, result, "Avatar removed").await;
+            finish_profile(ctx, client, result, tr!("Avatar removed")).await;
         }
         SettingsRequest::ChangePassword { old, new } => {
             let result = with_uia(client, Some(&old), |auth| {
@@ -207,7 +217,9 @@ async fn run(ctx: &Arc<Ctx>, client: &Client, push: &NotificationSettings, reque
                 async move { account.change_password(new, auth).await.map(drop) }
             })
             .await;
-            done_uia(ctx, SettingsOp::Password, result, || "Password changed. Your other sessions have been signed out.".into());
+            done_uia(ctx, SettingsOp::Password, result, || {
+                tr!("Password changed. Your other sessions have been signed out.").into()
+            });
         }
         SettingsRequest::Deactivate { password, erase } => {
             let result = with_uia(client, password.as_deref().map(String::as_str), |auth| {
@@ -216,63 +228,66 @@ async fn run(ctx: &Arc<Ctx>, client: &Client, push: &NotificationSettings, reque
             })
             .await;
             let deactivated = result.is_ok();
-            done_uia(ctx, SettingsOp::Deactivate, result, || "Your account has been deactivated.".into());
+            done_uia(ctx, SettingsOp::Deactivate, result, || tr!("Your account has been deactivated.").into());
             if deactivated {
-                ctx.internal(Internal::SessionRevoked("Your account has been deactivated.".into()));
+                ctx.internal(Internal::SessionRevoked(tr!("Your account has been deactivated.").into()));
             }
         }
         SettingsRequest::RenameDevice { device, name } => {
             let result = devices::rename(client, &device, name.trim()).await;
-            done(ctx, SettingsOp::Rename, result, || "Session renamed".into());
+            done(ctx, SettingsOp::Rename, result, || tr!("Session renamed").into());
             refresh_devices(ctx, client).await;
         }
         SettingsRequest::SignOutDevices { devices: ids, password } => {
             let result = devices::sign_out(client, &ids, password.as_deref().map(String::as_str)).await;
             let count = ids.len();
-            done_uia(ctx, SettingsOp::SignOut, result, || {
-                if count == 1 { "Signed out of 1 session".into() } else { format!("Signed out of {count} sessions") }
-            });
+            done_uia(ctx, SettingsOp::SignOut, result, || trn!("Signed out of {n} session", "Signed out of {n} sessions", count));
             refresh_devices(ctx, client).await;
         }
         SettingsRequest::SetPush(change) => {
             let result = notifications::apply(push, change).await;
-            done(ctx, SettingsOp::Push, result, || "Notification settings saved".into());
+            done(ctx, SettingsOp::Push, result, || tr!("Notification settings saved").into());
         }
         SettingsRequest::AddKeyword(keyword) => {
             let result = push.add_keyword(keyword.trim().to_owned()).await.map_err(|e| e.to_string());
-            done(ctx, SettingsOp::Push, result, || "Keyword added".into());
+            done(ctx, SettingsOp::Push, result, || tr!("Keyword added").into());
         }
         SettingsRequest::RemoveKeyword(keyword) => {
             let result = push.remove_keyword(&keyword).await.map_err(|e| e.to_string());
-            done(ctx, SettingsOp::Push, result, || "Keyword removed".into());
+            done(ctx, SettingsOp::Push, result, || tr!("Keyword removed").into());
         }
         SettingsRequest::Unignore(user) => {
             let result = match UserId::parse(&*user) {
                 Ok(user) => account.unignore_user(&user).await.map_err(|e| e.to_string()),
                 Err(err) => Err(err.to_string()),
             };
-            done(ctx, SettingsOp::Ignore, result, || format!("{user} is no longer ignored"));
+            done(ctx, SettingsOp::Ignore, result, || tr!("{user} is no longer ignored", user));
         }
         SettingsRequest::DisableRecovery => {
             let result = encryption.recovery().disable().await.map_err(|e| e.to_string());
-            done(ctx, SettingsOp::Recovery, result, || "Recovery turned off".into());
+            done(ctx, SettingsOp::Recovery, result, || tr!("Recovery turned off").into());
         }
         SettingsRequest::ExportKeys { path, passphrase } => {
             let shown = path.display().to_string();
             let result = encryption.export_room_keys(path, &passphrase, |_| true).await.map_err(|e| e.to_string());
-            done(ctx, SettingsOp::ExportKeys, result, || format!("Room keys exported to {shown}"));
+            done(ctx, SettingsOp::ExportKeys, result, || tr!("Room keys exported to {path}", path = shown));
         }
         SettingsRequest::ImportKeys { path, passphrase } => {
             match encryption.import_room_keys(path, &passphrase).await {
                 Ok(imported) => done(ctx, SettingsOp::ImportKeys, Ok(()), || {
-                    format!("Imported {} of {} room keys", imported.imported_count, imported.total_count)
+                    trn!(
+                        "Imported {n} of {total} room keys",
+                        "Imported {n} of {total} room keys",
+                        imported.imported_count,
+                        total = imported.total_count,
+                    )
                 }),
                 Err(err) => done(ctx, SettingsOp::ImportKeys, Err(err.to_string()), String::new),
             }
         }
         SettingsRequest::AccountPage(page) => match account_page_url(client, &page).await {
             Ok(url) => ctx.emit(Event::OpenUrl(url)),
-            Err(err) => ctx.error("Couldn't open your account page", err),
+            Err(err) => ctx.error(msg!("Couldn't open your account page"), err),
         },
     }
 }
@@ -296,7 +311,7 @@ async fn refresh_devices(ctx: &Ctx, client: &Client) {
         Ok(list) => update(ctx, SettingsUpdate::Devices(list)),
         // A revoked session is reported as a sign-out by the session watcher.
         Err(err) if matches!(err.client_api_error_kind(), Some(ErrorKind::UnknownToken(_))) => {}
-        Err(err) => ctx.error("Couldn't load your sessions", err),
+        Err(err) => ctx.error(msg!("Couldn't load your sessions"), err),
     }
 }
 
@@ -315,8 +330,8 @@ async fn account_info(client: &Client) -> AccountInfo {
     AccountInfo { homeserver: Arc::from(client.homeserver().as_str()), oauth, account_page, can_change_password, cross_signing }
 }
 
-async fn account_page_url(client: &Client, page: &AccountPage) -> Result<String, String> {
-    let metadata = client.oauth().cached_server_metadata().await.map_err(|e| e.to_string())?;
+async fn account_page_url(client: &Client, page: &AccountPage) -> Result<String, Problem> {
+    let metadata = client.oauth().cached_server_metadata().await?;
     let device;
     let action = match page {
         AccountPage::Profile => AccountManagementActionData::Profile,
@@ -334,7 +349,7 @@ async fn account_page_url(client: &Client, page: &AccountPage) -> Result<String,
     metadata
         .account_management_url_with_action(action)
         .map(String::from)
-        .ok_or_else(|| "Your account provider has no account page".into())
+        .ok_or_else(|| problem!(tr!("Your account provider has no account page")))
 }
 
 fn watch_ignored(ctx: Arc<Ctx>, client: Client) -> Task {
@@ -391,10 +406,10 @@ where
         },
     };
     if !info.flows.iter().any(|flow| flow.stages == [AuthType::Password]) {
-        return Err(Uia::Failed("Your homeserver needs a sign-in method Ferrune can't offer here; use its website".into()));
+        return Err(Uia::Failed(tr!("Your homeserver needs a sign-in method Ferrune can't offer here; use its website").into()));
     }
     let Some(password) = password else { return Err(Uia::PasswordRequired) };
-    let user = client.user_id().ok_or_else(|| Uia::Failed("not logged in".into()))?.to_owned();
+    let user = client.user_id().ok_or_else(|| Uia::Failed(tr!("not logged in").into()))?.to_owned();
     let mut auth = Password::new(UserIdentifier::from(user), password.to_owned());
     auth.session = info.session;
     call(Some(AuthData::Password(auth))).await.map_err(|err| {
@@ -403,32 +418,60 @@ where
     })
 }
 
-async fn resolve_link(client: &Client, link: &str) -> Result<OwnedRoomId, String> {
-    let id = match MatrixToUri::parse(link) {
-        Ok(uri) => uri.id().clone(),
-        Err(_) => MatrixUri::parse(link).map_err(|_| format!("{link} isn't a Matrix link"))?.id().clone(),
+enum LinkTarget {
+    /// An event in a room the user is joined to.
+    Event(OwnedRoomId, OwnedEventId),
+    /// A room the user is joined to, invited to or has knocked on.
+    Known(OwnedRoomId),
+    /// A room the user isn't in; open its preview.
+    Room(OwnedRoomOrAliasId, Vec<OwnedServerName>),
+    /// A direct chat with this user.
+    Dm(OwnedRoomId),
+}
+
+async fn resolve_link(client: &Client, link: &str) -> Result<LinkTarget, Problem> {
+    let (id, via) = match MatrixToUri::parse(link) {
+        Ok(uri) => (uri.id().clone(), uri.via().to_vec()),
+        Err(_) => {
+            let uri = MatrixUri::parse(link).map_err(|_| problem!(tr!("{link} isn't a Matrix link", link)))?;
+            (uri.id().clone(), uri.via().to_vec())
+        }
     };
-    let room = match id {
-        MatrixId::Room(room) => room,
-        MatrixId::RoomAlias(alias) => resolve_alias(client, &alias).await?,
-        MatrixId::Event(room, _) => match OwnedRoomId::try_from(room) {
-            Ok(room) => room,
-            Err(alias) => resolve_alias(client, &alias).await?,
-        },
+    let mut event = None;
+    let (room, mut servers) = match id {
+        MatrixId::Room(room) => (room, via),
+        MatrixId::RoomAlias(alias) => (resolve_alias(client, &alias).await?, via),
+        MatrixId::Event(room, id) => {
+            event = Some(id);
+            match OwnedRoomId::try_from(room) {
+                Ok(room) => (room, via),
+                Err(alias) => (resolve_alias(client, &alias).await?, via),
+            }
+        }
         MatrixId::User(user) => {
-            return client
+            let room = client
                 .get_dm_room(&user)
                 .map(|room| room.room_id().to_owned())
-                .ok_or_else(|| format!("You don't have a direct chat with {user} yet"));
+                .ok_or_else(|| problem!(tr!("You don't have a direct chat with {user} yet", user)))?;
+            return Ok(LinkTarget::Dm(room));
         }
-        _ => return Err(format!("{link} doesn't point at a room")),
+        _ => return Err(problem!(tr!("{address} doesn't point at a room", address = link))),
     };
-    match client.get_room(&room) {
-        Some(_) => Ok(room),
-        None => Err(format!("You haven't joined {room}")),
+    match client.get_room(&room).map(|room| room.state()) {
+        Some(matrix_sdk::RoomState::Joined) if let Some(event) = event => Ok(LinkTarget::Event(room, event)),
+        Some(matrix_sdk::RoomState::Joined | matrix_sdk::RoomState::Invited | matrix_sdk::RoomState::Knocked) => {
+            Ok(LinkTarget::Known(room))
+        }
+        _ => {
+            if let Some(server) = room.server_name() {
+                servers.push(server.to_owned());
+            }
+            servers.extend(client.user_id().map(|user| user.server_name().to_owned()));
+            Ok(LinkTarget::Room(OwnedRoomOrAliasId::from(room), servers))
+        }
     }
 }
 
-async fn resolve_alias(client: &Client, alias: &RoomAliasId) -> Result<OwnedRoomId, String> {
-    client.resolve_room_alias(alias).await.map(|response| response.room_id).map_err(|err| format!("Couldn't find {alias}: {err}"))
+async fn resolve_alias(client: &Client, alias: &RoomAliasId) -> Result<OwnedRoomId, Problem> {
+    client.resolve_room_alias(alias).await.map(|response| response.room_id).map_err(|err| problem!(tr!("Couldn't find {alias}: {reason}", alias, reason = err)))
 }

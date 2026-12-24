@@ -1,8 +1,9 @@
-//! Room administration: the member list and user info panel, moderation, ignoring users, the
-//! room settings (name, topic, avatar, notifications, low priority), pins and invites.
+//! Room administration: the member list and user info panel, moderation, ignoring users,
+//! notifications, low priority, pins and invites.
 
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
+use ferrune_l10n::{msg, tr};
 use matrix_sdk::{
     Client, Room, RoomMemberships,
     event_handler::EventHandlerDropGuard,
@@ -10,9 +11,9 @@ use matrix_sdk::{
     room::RoomMember as SdkMember,
     ruma::{
         EventId, OwnedUserId, RoomId, UserId,
-        events::room::{
-            member::{MembershipState, SyncRoomMemberEvent},
-            power_levels::UserPowerLevel,
+        events::{
+            AnySyncStateEvent,
+            room::{member::MembershipState, power_levels::UserPowerLevel},
         },
         profile::{AvatarUrl, DisplayName},
     },
@@ -21,6 +22,8 @@ use matrix_sdk::{
 use crate::{
     Command, Event,
     engine::Ctx,
+    problem::problem,
+    room_settings::Power,
     vm::{MediaRef, NotifyMode},
 };
 
@@ -44,11 +47,12 @@ impl Role {
         }
     }
 
+    /// What the member list calls it, in the app's language.
     pub fn label(self) -> Option<&'static str> {
         match self {
-            Role::Owner => Some("Owner"),
-            Role::Admin => Some("Admin"),
-            Role::Moderator => Some("Moderator"),
+            Role::Owner => Some(tr!(ctx: "role", "Owner")),
+            Role::Admin => Some(tr!(ctx: "role", "Admin")),
+            Role::Moderator => Some(tr!(ctx: "role", "Moderator")),
             Role::User => None,
         }
     }
@@ -82,6 +86,12 @@ pub struct UserInfo {
     pub verified: Option<bool>,
     pub can_kick: bool,
     pub can_ban: bool,
+    pub power: Power,
+    /// The level of everyone without a role of their own.
+    pub default_level: i64,
+    /// The signed-in user's own standing: they can't give anyone a higher one.
+    pub own_power: Power,
+    pub can_change_role: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,16 +99,6 @@ pub enum Moderation {
     Kick,
     Ban,
     Unban,
-}
-
-/// A change in the room settings panel.
-#[derive(Debug)]
-pub enum RoomEdit {
-    Name(String),
-    Topic(String),
-    /// Upload this image file as the room's avatar.
-    Avatar(PathBuf),
-    RemoveAvatar,
 }
 
 /// Handles the open room's administration commands; hands back any other command.
@@ -115,31 +115,12 @@ pub(crate) fn room_command(ctx: &Arc<Ctx>, room: &Room, command: Command) -> Opt
                 let reason = reason.as_deref().filter(|r| !r.trim().is_empty());
                 // The member watch reports the outcome once the membership change syncs back.
                 let (result, failed) = match action {
-                    Moderation::Kick => (room.kick_user(&user, reason).await, "Couldn't remove the user"),
-                    Moderation::Ban => (room.ban_user(&user, reason).await, "Couldn't ban the user"),
-                    Moderation::Unban => (room.unban_user(&user, reason).await, "Couldn't unban the user"),
+                    Moderation::Kick => (room.kick_user(&user, reason).await, msg!("Couldn't remove the user")),
+                    Moderation::Ban => (room.ban_user(&user, reason).await, msg!("Couldn't ban the user")),
+                    Moderation::Unban => (room.unban_user(&user, reason).await, msg!("Couldn't unban the user")),
                 };
                 if let Err(err) = result {
                     ctx.error(failed, err);
-                }
-            });
-        }
-        Command::EditRoom(edit) => {
-            ctx.tasks().spawn(async move {
-                let result = match edit {
-                    RoomEdit::Name(name) => room.set_name(name.trim().to_owned()).await.map(drop),
-                    RoomEdit::Topic(topic) => room.set_room_topic(topic.trim()).await.map(drop),
-                    RoomEdit::Avatar(path) => match tokio::fs::read(&path).await {
-                        Ok(data) => {
-                            let mime = mime_guess::from_path(&path).first_or_octet_stream();
-                            room.upload_avatar(&mime, data, None).await.map(drop)
-                        }
-                        Err(err) => return ctx.error("Couldn't read the image", err),
-                    },
-                    RoomEdit::RemoveAvatar => room.remove_avatar().await.map(drop),
-                };
-                if let Err(err) = result {
-                    ctx.error("Couldn't update the room", err);
                 }
             });
         }
@@ -147,14 +128,14 @@ pub(crate) fn room_command(ctx: &Arc<Ctx>, room: &Room, command: Command) -> Opt
             let event = match EventId::parse(&*event) {
                 Ok(event) => event,
                 Err(err) => {
-                    ctx.error("Couldn't pin the message", err);
+                    ctx.error(msg!("Couldn't pin the message"), err);
                     return None;
                 }
             };
             ctx.tasks().spawn(async move {
                 let result = if pinned { room.pin_event(&event).await } else { room.unpin_event(&event).await };
                 if let Err(err) = result {
-                    ctx.error(if pinned { "Couldn't pin the message" } else { "Couldn't unpin the message" }, err);
+                    ctx.error(if pinned { msg!("Couldn't pin the message") } else { msg!("Couldn't unpin the message") }, err);
                 }
             });
         }
@@ -187,7 +168,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
                     // on the next sync.
                     Ok(()) if mode == NotifyMode::Default => room.clear_user_defined_notification_mode(),
                     Ok(()) => drop(room.user_defined_notification_mode().await),
-                    Err(err) => ctx.error("Couldn't change notifications", err),
+                    Err(err) => ctx.error(msg!("Couldn't change notifications"), err),
                 }
             });
         }
@@ -195,7 +176,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
             let room = joined(&ctx, &client, &room)?;
             ctx.tasks().spawn(async move {
                 if let Err(err) = room.set_is_low_priority(low_priority, None).await {
-                    ctx.error("Couldn't update low priority", err);
+                    ctx.error(msg!("Couldn't update low priority"), err);
                 }
             });
         }
@@ -203,8 +184,8 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
             let (Some(room), Some(user)) = (joined(&ctx, &client, &room), parse_user(&ctx, &user)) else { return None };
             ctx.tasks().spawn(async move {
                 match room.invite_user_by_id(&user).await {
-                    Ok(()) => ctx.emit(Event::Notice(format!("Invited {user}"))),
-                    Err(err) => ctx.error(&format!("Couldn't invite {user}"), err),
+                    Ok(()) => ctx.emit(Event::Notice(tr!("Invited {user}", user))),
+                    Err(err) => ctx.report(problem!(tr!("Couldn't invite {user}: {reason}", user, reason = err))),
                 }
             });
         }
@@ -214,7 +195,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
                 let account = client.account();
                 let result = if ignore { account.ignore_user(&user).await } else { account.unignore_user(&user).await };
                 if let Err(err) = result {
-                    ctx.error(if ignore { "Couldn't ignore the user" } else { "Couldn't unignore the user" }, err);
+                    ctx.error(if ignore { msg!("Couldn't ignore the user") } else { msg!("Couldn't unignore the user") }, err);
                 }
             });
         }
@@ -224,27 +205,33 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
 }
 
 fn parse_user(ctx: &Ctx, user: &str) -> Option<OwnedUserId> {
-    UserId::parse(user).inspect_err(|err| ctx.error(&format!("{user} isn't a user ID"), err)).ok()
+    UserId::parse(user).inspect_err(|err| ctx.report(problem!(tr!("{user} isn't a user ID: {reason}", user, reason = err)))).ok()
 }
 
 fn joined(ctx: &Ctx, client: &Client, room: &str) -> Option<Room> {
     let room = RoomId::parse(room).ok().and_then(|id| client.get_room(&id));
     if room.is_none() {
-        ctx.error("Unknown room", "you aren't in this room");
+        ctx.error(msg!("Unknown room"), problem!(tr!("you aren't in this room")));
     }
     room
 }
 
-/// Emits the room's members now and again, with the changed user's info, whenever a membership
-/// changes, until the guard drops.
+/// Emits the room's members now and again whenever a membership, with the changed user's info,
+/// or a role changes, until the guard drops.
 pub(crate) fn watch_members(ctx: Arc<Ctx>, room: &Room) -> EventHandlerDropGuard {
     let handler = {
         let ctx = ctx.clone();
-        room.add_event_handler(move |event: SyncRoomMemberEvent, room: Room| {
+        room.add_event_handler(move |event: AnySyncStateEvent, room: Room| {
             let ctx = ctx.clone();
             async move {
-                members(&ctx, &room).await;
-                user_info(&ctx, &room, event.state_key().clone()).await;
+                match event {
+                    AnySyncStateEvent::RoomMember(event) => {
+                        members(&ctx, &room).await;
+                        user_info(&ctx, &room, event.state_key().clone()).await;
+                    }
+                    AnySyncStateEvent::RoomPowerLevels(_) => members(&ctx, &room).await,
+                    _ => {}
+                }
             }
         })
     };
@@ -258,7 +245,7 @@ pub(crate) fn watch_members(ctx: Arc<Ctx>, room: &Room) -> EventHandlerDropGuard
 async fn members(ctx: &Ctx, room: &Room) {
     let members = match room.members(RoomMemberships::JOIN | RoomMemberships::INVITE).await {
         Ok(members) => members,
-        Err(err) => return ctx.error("Couldn't load the members", err),
+        Err(err) => return ctx.error(msg!("Couldn't load the members"), err),
     };
     let mut members: Vec<RoomMember> = members
         .iter()
@@ -274,10 +261,10 @@ async fn members(ctx: &Ctx, room: &Room) {
     ctx.emit(Event::RoomMembers { room: Arc::from(room.room_id().as_str()), members: members.into() });
 }
 
-async fn user_info(ctx: &Ctx, room: &Room, user: OwnedUserId) {
+pub(crate) async fn user_info(ctx: &Ctx, room: &Room, user: OwnedUserId) {
     let member: Option<SdkMember> = match room.get_member(&user).await {
         Ok(member) => member,
-        Err(err) => return ctx.error("Couldn't load the user", err),
+        Err(err) => return ctx.error(msg!("Couldn't load the user"), err),
     };
     let own = room.own_user_id();
     let power = room.power_levels().await.ok();
@@ -302,6 +289,7 @@ async fn user_info(ctx: &Ctx, room: &Room, user: OwnedUserId) {
     };
     let membership = member.as_ref().map(|m| m.membership().clone());
     let is_self = user == own;
+    let power_of = |user: &UserId| power.as_ref().map_or(Power::Level(0), |p| p.for_user(user).into());
     ctx.emit(Event::UserInfo(UserInfo {
         room: Arc::from(room.room_id().as_str()),
         user_id: Arc::from(user.as_str()),
@@ -315,5 +303,9 @@ async fn user_info(ctx: &Ctx, room: &Room, user: OwnedUserId) {
         verified,
         can_kick: !is_self && power.as_ref().is_some_and(|p| p.user_can_kick_user(own, &user)),
         can_ban: !is_self && power.as_ref().is_some_and(|p| p.user_can_ban_user(own, &user)),
+        power: power_of(&user),
+        default_level: power.as_ref().map_or(0, |p| p.users_default.into()),
+        own_power: power_of(own),
+        can_change_role: power.as_ref().is_some_and(|p| p.user_can_change_user_power_level(own, &user)),
     }));
 }

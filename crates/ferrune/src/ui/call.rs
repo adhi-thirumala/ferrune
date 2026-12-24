@@ -19,6 +19,7 @@ use ferrune_core::{
     ScreenSourceKind, VideoFeed, VideoFrame, VideoSink,
     vm::{RoomDetails, RoomSummary},
 };
+use ferrune_l10n::{tr, trn};
 use rune::{
     Color, Cursor, El, Icon, NativeSurface, SurfaceFit, Tx, Waker, col, el, icon,
     native_surface::{ByteFrame, ColorInfo, Format, Matrix, PlaneRecycler},
@@ -40,6 +41,8 @@ pub struct Calls {
     pub rings: Vec<IncomingCall>,
     /// Show the call in place of its room's timeline.
     pub expanded: bool,
+    /// A direct call we started is still waiting for the other side: they haven't joined yet.
+    pub waiting: bool,
     pub picker: Option<Picker>,
     /// A surface per live video feed, by feed ID.
     surfaces: HashMap<u64, (VideoFeed, NativeSurface)>,
@@ -71,6 +74,7 @@ impl Calls {
         self.rings.clear();
         self.picker = None;
         self.expanded = false;
+        self.waiting = false;
         for (feed, _) in self.surfaces.drain().map(|(_, entry)| entry) {
             feed.detach();
         }
@@ -96,15 +100,20 @@ impl Calls {
             if self.surfaces.contains_key(&feed.id()) {
                 continue;
             }
-            let surface = NativeSurface::new();
-            if let Some(waker) = &self.waker {
-                surface.set_waker(waker.clone());
-            }
-            // Our own camera reads as a mirror, as every call app shows it.
-            surface.set_mirrored(mirrored);
-            feed.attach(Arc::new(Sink { surface: surface.clone(), planes: Arc::default(), frame: AtomicU64::new(1) }));
-            self.surfaces.insert(feed.id(), (feed.clone(), surface));
+            self.surfaces.insert(feed.id(), (feed.clone(), self.new_surface(feed, mirrored)));
         }
+    }
+
+    /// A new surface showing `feed` until the feed is detached.
+    pub fn new_surface(&self, feed: &VideoFeed, mirrored: bool) -> NativeSurface {
+        let surface = NativeSurface::new();
+        if let Some(waker) = &self.waker {
+            surface.set_waker(waker.clone());
+        }
+        // Our own camera reads as a mirror, as every call app shows it.
+        surface.set_mirrored(mirrored);
+        feed.attach(Arc::new(Sink { surface: surface.clone(), planes: Arc::default(), frame: AtomicU64::new(1) }));
+        surface
     }
 }
 
@@ -156,6 +165,12 @@ pub fn apply(s: &mut State, event: Event) {
             if calls.call.is_none() {
                 calls.expanded = true;
             }
+            if calls.call.as_ref().is_some_and(|old| old.room != call.room) {
+                calls.waiting = false;
+            }
+            if calls.waiting && call.participants.iter().any(|p| !p.local) {
+                calls.waiting = false;
+            }
             calls.rings.retain(|ring| ring.room != call.room);
             calls.sync_surfaces(&call);
             calls.call = Some(call);
@@ -192,13 +207,16 @@ pub fn apply(s: &mut State, event: Event) {
         }
         _ => {}
     }
+    crate::sounds::refresh(s);
 }
 
 fn room<'a>(session: &'a Session, id: &str) -> Option<&'a RoomSummary> {
     session.rooms.iter().find(|room| *room.id == *id).map(|room| &**room)
 }
 
-fn join(s: &mut State, room: Arc<str>, camera: bool, tx: &mut Tx) {
+fn join(s: &mut State, room: Arc<str>, camera: bool, tx: &mut Tx, answered: bool) {
+    let ongoing = s.session().and_then(|session| self::room(session, &room)).is_some_and(|summary| summary.has_call);
+    s.calls.waiting = !answered && !ongoing;
     s.send(Command::JoinCall { room: room.clone(), camera });
     s.calls.expanded = true;
     s.open_room(room, tx);
@@ -211,19 +229,19 @@ pub fn view(s: &State, session: &Session) -> Option<El> {
     let t = Theme::get(true);
     let summary = room(session, &call.room);
     let status = match call.phase {
-        CallPhase::Connecting => "Connecting…".to_owned(),
-        CallPhase::Reconnecting => "Reconnecting…".to_owned(),
+        CallPhase::Connecting => tr!("Connecting…").to_owned(),
+        CallPhase::Reconnecting => tr!("Reconnecting…").to_owned(),
         CallPhase::Connected => match call.participants.len() {
-            1 => "Waiting for others to join".to_owned(),
-            n => format!("{n} people"),
+            1 => tr!("Waiting for others to join").to_owned(),
+            n => trn!("{n} person", "{n} people", n),
         },
     };
     let mut title = row()
         .gap(6.0)
         .center_y()
-        .child(text(summary.map_or("Call", |room| &*room.name)).font(font::BODY_LG_SEMI).color(t.text_primary).shrink().truncate());
+        .child(text(summary.map_or(tr!(ctx: "noun", "Call"), |room| &*room.name)).font(font::BODY_LG_SEMI).color(t.text_primary).shrink().truncate());
     if call.encrypted {
-        title = title.child(icon(&icons::LOCK_SOLID, 14.0).color(t.icon_tertiary).help("This call is end-to-end encrypted"));
+        title = title.child(icon(&icons::LOCK_SOLID, 14.0).color(t.icon_tertiary).help(tr!("This call is end-to-end encrypted")));
     }
     let header = row()
         .h(64.0)
@@ -231,7 +249,7 @@ pub fn view(s: &State, session: &Session) -> Option<El> {
         .gap(12.0)
         .center_y()
         .child(col().grow(1.0).shrink().child(title).child(text(status).font(font::BODY_SM).color(t.text_secondary)))
-        .child(icon_button(t, "call-chat", &icons::THREADS, "Show the chat", 36.0).on_press(|s: &mut State| s.calls.expanded = false));
+        .child(icon_button(t, "call-chat", &icons::THREADS, tr!("Show the chat"), 36.0).on_press(|s: &mut State| s.calls.expanded = false));
     Some(
         col()
             .key("call")
@@ -302,19 +320,19 @@ fn tile(s: &State, t: &Theme, p: &CallParticipant, feed: Option<&VideoFeed>, scr
         .center_y()
         .fill(t.bg_canvas.alpha(0.75));
     if p.muted && !screen {
-        label = label.child(icon(&icons::MIC_OFF_SOLID, 14.0).color(t.icon_secondary).help("Muted"));
+        label = label.child(icon(&icons::MIC_OFF_SOLID, 14.0).color(t.icon_secondary).help(tr!(ctx: "microphone", "Muted")));
     }
     let name = match (screen, p.local) {
-        (true, true) => "You are presenting".to_owned(),
-        (true, false) => format!("{} is presenting", p.name),
-        (false, true) => format!("{} (you)", p.name),
+        (true, true) => tr!("You are presenting").to_owned(),
+        (true, false) => tr!("{name} is presenting", name = p.name),
+        (false, true) => tr!("{name} (you)", name = p.name),
         (false, false) => p.name.to_string(),
     };
     label = label.child(text(name).font(font::BODY_SM_MEDIUM).color(t.text_primary).truncate().shrink());
     if p.undecryptable {
-        label = label.child(icon(&icons::WARNING, 14.0).color(t.icon_critical).help("Their media can't be decrypted"));
+        label = label.child(icon(&icons::WARNING, 14.0).color(t.icon_critical).help(tr!("Their media can't be decrypted")));
     } else if !p.connected {
-        label = label.child(text("Connecting…").font(font::BODY_SM).color(t.text_secondary));
+        label = label.child(text(tr!("Connecting…")).font(font::BODY_SM).color(t.text_secondary));
     }
     tile.child(label)
 }
@@ -343,19 +361,19 @@ fn control(t: &Theme, key: &str, glyph: &'static Icon, label: &str, on: bool) ->
 fn controls(t: &Theme, call: &CallState) -> El {
     let (microphone_on, camera_on, sharing) = (call.microphone, call.camera, call.screen);
     let microphone = if microphone_on {
-        control(t, "call-mic", &icons::MIC_ON_SOLID, "Mute microphone", true)
+        control(t, "call-mic", &icons::MIC_ON_SOLID, tr!("Mute microphone"), true)
     } else {
-        control(t, "call-mic", &icons::MIC_OFF_SOLID, "Unmute microphone", false)
+        control(t, "call-mic", &icons::MIC_OFF_SOLID, tr!("Unmute microphone"), false)
     };
     let camera = if camera_on {
-        control(t, "call-camera", &icons::VIDEO_CALL_SOLID, "Stop camera", true)
+        control(t, "call-camera", &icons::VIDEO_CALL_SOLID, tr!("Stop camera"), true)
     } else {
-        control(t, "call-camera", &icons::VIDEO_CALL_OFF_SOLID, "Start camera", false)
+        control(t, "call-camera", &icons::VIDEO_CALL_OFF_SOLID, tr!("Start camera"), false)
     };
     let share = if sharing {
-        control(t, "call-screen", &icons::SHARE_SCREEN_SOLID, "Stop sharing", true).fill(t.bg_accent).hover_fill(t.bg_accent_hovered)
+        control(t, "call-screen", &icons::SHARE_SCREEN_SOLID, tr!("Stop sharing"), true).fill(t.bg_accent).hover_fill(t.bg_accent_hovered)
     } else {
-        control(t, "call-screen", &icons::SHARE_SCREEN_SOLID, "Share screen", true)
+        control(t, "call-screen", &icons::SHARE_SCREEN_SOLID, tr!("Share screen"), true)
     };
     row()
         .key("call-controls")
@@ -372,7 +390,7 @@ fn controls(t: &Theme, call: &CallState) -> El {
                 s.send(Command::ListScreenSources);
             }
         }))
-        .child(control(t, "call-settings", &icons::SETTINGS, "Audio and video settings", true).on_press(|s: &mut State| {
+        .child(control(t, "call-settings", &icons::SETTINGS, tr!("Audio and video settings"), true).on_press(|s: &mut State| {
             s.calls.picker = Some(Picker::Devices(None));
             s.send(Command::ListCallDevices);
         }))
@@ -383,8 +401,8 @@ fn controls(t: &Theme, call: &CallState) -> El {
 fn hang_up(t: &Theme, key: &str, size: f32) -> El {
     el().key(key)
         .role("button")
-        .label("Leave call")
-        .help("Leave call")
+        .label(tr!("Leave call"))
+        .help(tr!("Leave call"))
         .focusable(true)
         .cursor(Cursor::Pointer)
         .size(size, size)
@@ -405,8 +423,8 @@ pub fn header_buttons(s: &State, t: &Theme, details: &RoomDetails) -> Option<El>
     Some(
         row()
             .gap(4.0)
-            .child(icon_button(t, "room-voice-call", &icons::VOICE_CALL_SOLID, "Voice call", 36.0).on_press(move |s: &mut State, tx: &mut Tx| join(s, voice.clone(), false, tx)))
-            .child(icon_button(t, "room-video-call", &icons::VIDEO_CALL_SOLID, "Video call", 36.0).on_press(move |s: &mut State, tx: &mut Tx| join(s, video.clone(), true, tx))),
+            .child(icon_button(t, "room-voice-call", &icons::VOICE_CALL_SOLID, tr!("Voice call"), 36.0).on_press(move |s: &mut State, tx: &mut Tx| join(s, voice.clone(), false, tx, false)))
+            .child(icon_button(t, "room-video-call", &icons::VIDEO_CALL_SOLID, tr!("Video call"), 36.0).on_press(move |s: &mut State, tx: &mut Tx| join(s, video.clone(), true, tx, false))),
     )
 }
 
@@ -427,8 +445,8 @@ pub fn banner(s: &State, session: &Session, t: &Theme, details: &RoomDetails) ->
             .fill(t.bg_subtle_secondary)
             .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
             .child(icon(&icons::VIDEO_CALL_SOLID, 20.0).color(t.icon_accent))
-            .child(text("A call is in progress").font(font::BODY_MD_SEMI).color(t.text_primary).grow(1.0).shrink().truncate())
-            .child(button(t, "call-banner-join", "Join", Kind::Primary, false).on_press(move |s: &mut State, tx: &mut Tx| join(s, id.clone(), false, tx))),
+            .child(text(tr!("A call is in progress")).font(font::BODY_MD_SEMI).color(t.text_primary).grow(1.0).shrink().truncate())
+            .child(button(t, "call-banner-join", tr!("Join"), Kind::Primary, false).on_press(move |s: &mut State, tx: &mut Tx| join(s, id.clone(), false, tx, false))),
     )
 }
 
@@ -439,15 +457,15 @@ pub fn return_card(s: &State, session: &Session, t: &Theme) -> Option<El> {
         return None;
     }
     let summary = room(session, &call.room);
-    let name = summary.map_or("Call", |room| &*room.name);
+    let name = summary.map_or(tr!(ctx: "noun", "Call"), |room| &*room.name);
     let microphone = call.microphone;
-    let (glyph, label) = if microphone { (&icons::MIC_ON_SOLID, "Mute microphone") } else { (&icons::MIC_OFF_SOLID, "Unmute microphone") };
+    let (glyph, label) = if microphone { (&icons::MIC_ON_SOLID, tr!("Mute microphone")) } else { (&icons::MIC_OFF_SOLID, tr!("Unmute microphone")) };
     let back = call.room.clone();
     Some(
         row()
             .key("call-return")
             .role("region")
-            .label("Ongoing call")
+            .label(tr!("Ongoing call"))
             .pin(None, Some(76.0), Some(24.0), None)
             .w(320.0)
             .padding(12.0)
@@ -462,11 +480,11 @@ pub fn return_card(s: &State, session: &Session, t: &Theme) -> Option<El> {
                 col()
                     .grow(1.0)
                     .shrink()
-                    .child(text("In call").font(font::BODY_SM).color(t.text_secondary))
+                    .child(text(tr!("In call")).font(font::BODY_SM).color(t.text_secondary))
                     .child(text(name).font(font::BODY_MD_SEMI).color(t.text_primary).truncate()),
             )
             .child(icon_button(t, "call-return-mic", glyph, label, 32.0).on_press(move |s: &mut State| s.send(Command::CallMicrophone(!microphone))))
-            .child(icon_button(t, "call-return-show", &icons::ARROW_UP_RIGHT, "Return to call", 32.0).on_press(move |s: &mut State, tx: &mut Tx| {
+            .child(icon_button(t, "call-return-show", &icons::ARROW_UP_RIGHT, tr!("Return to call"), 32.0).on_press(move |s: &mut State, tx: &mut Tx| {
                 s.calls.expanded = true;
                 s.open_room(back.clone(), tx);
             }))
@@ -488,8 +506,10 @@ pub fn rings(s: &State, session: &Session, t: &Theme) -> Option<El> {
             .gap(8.0)
             .children(s.calls.rings.iter().map(|ring| {
                 let kind = match room(session, &ring.room).filter(|room| !room.is_dm) {
-                    Some(room) => format!("{} call in {}", if ring.video { "Video" } else { "Voice" }, room.name),
-                    None => format!("Incoming {} call", if ring.video { "video" } else { "voice" }),
+                    Some(room) if ring.video => tr!("Video call in {room}", room = room.name),
+                    Some(room) => tr!("Voice call in {room}", room = room.name),
+                    None if ring.video => tr!("Incoming video call").to_owned(),
+                    None => tr!("Incoming voice call").to_owned(),
                 };
                 let (accept, decline) = (ring.clone(), ring.clone());
                 col()
@@ -517,17 +537,22 @@ pub fn rings(s: &State, session: &Session, t: &Theme) -> Option<El> {
                         row()
                             .gap(8.0)
                             .child(
-                                button(t, &format!("call-ring-decline-{}", ring.notification), "Decline", Kind::Destructive, false)
+                                button(t, &format!("call-ring-decline-{}", ring.notification), tr!("Decline"), Kind::Destructive, false)
                                     .grow(1.0)
                                     .on_press(move |s: &mut State| {
                                         s.calls.rings.retain(|r| r.notification != decline.notification);
                                         s.send(Command::DeclineCall { room: decline.room.clone(), notification: decline.notification.clone() });
+                                        crate::sounds::refresh(s);
                                     }),
                             )
                             .child(
-                                button(t, &format!("call-ring-accept-{}", ring.notification), "Accept", Kind::Primary, false)
+                                button(t, &format!("call-ring-accept-{}", ring.notification), tr!(ctx: "a call", "Accept"), Kind::Primary, false)
                                     .grow(1.0)
-                                    .on_press(move |s: &mut State, tx: &mut Tx| join(s, accept.room.clone(), accept.video, tx)),
+                                    .on_press(move |s: &mut State, tx: &mut Tx| {
+                                        s.calls.rings.retain(|r| r.notification != accept.notification);
+                                        join(s, accept.room.clone(), accept.video, tx, true);
+                                        crate::sounds::refresh(s);
+                                    }),
                             ),
                     )
             })),
@@ -538,8 +563,8 @@ pub fn rings(s: &State, session: &Session, t: &Theme) -> Option<El> {
 pub fn picker(t: &Theme, calls: &Calls, layer: &mut Vec<El>) {
     let Some(picker) = &calls.picker else { return };
     let (key, title, body) = match picker {
-        Picker::Screens(sources) => ("call-screens", "Share your screen", screens(t, sources.as_deref())),
-        Picker::Devices(devices) => ("call-devices", "Audio and video", device_lists(t, devices.as_ref())),
+        Picker::Screens(sources) => ("call-screens", tr!("Share your screen"), screens(t, sources.as_deref())),
+        Picker::Devices(devices) => ("call-devices", tr!("Audio and video"), device_lists(t, devices.as_ref())),
     };
     rune_kit::Dialog::new(key, title)
         .open(true)
@@ -583,15 +608,15 @@ fn note(t: &Theme, body: &str) -> El {
 }
 
 fn screens(t: &Theme, sources: Option<&[ScreenSource]>) -> El {
-    let Some(sources) = sources else { return note(t, "Looking for screens and windows…") };
+    let Some(sources) = sources else { return note(t, tr!("Looking for screens and windows…")) };
     if sources.is_empty() {
-        return note(t, "There is no screen or window to share.");
+        return note(t, tr!("There is no screen or window to share."));
     }
     let mut list = col().gap(4.0);
     for (kind, title) in [
         (ScreenSourceKind::Picker, None),
-        (ScreenSourceKind::Screen, Some("Screens")),
-        (ScreenSourceKind::Window, Some("Windows")),
+        (ScreenSourceKind::Screen, Some(tr!(ctx: "screen sharing", "Screens"))),
+        (ScreenSourceKind::Window, Some(tr!(ctx: "screen sharing", "Windows"))),
     ] {
         let mut of_kind = sources.iter().filter(|source| source.kind == kind).peekable();
         if of_kind.peek().is_none() {
@@ -616,16 +641,16 @@ fn screens(t: &Theme, sources: Option<&[ScreenSource]>) -> El {
 }
 
 fn device_lists(t: &Theme, devices: Option<&CallDeviceList>) -> El {
-    let Some(list) = devices else { return note(t, "Looking for devices…") };
+    let Some(list) = devices else { return note(t, tr!("Looking for devices…")) };
     let mut body = col().gap(4.0);
     for (kind, title, glyph, devices, chosen) in [
-        (DeviceKind::Microphone, "Microphone", &icons::MIC_ON_SOLID, &list.devices.microphones, &list.microphone),
-        (DeviceKind::Speaker, "Speaker", &icons::VOICE_CALL_SOLID, &list.devices.speakers, &list.speaker),
-        (DeviceKind::Camera, "Camera", &icons::VIDEO_CALL_SOLID, &list.devices.cameras, &list.camera),
+        (DeviceKind::Microphone, tr!(ctx: "device", "Microphone"), &icons::MIC_ON_SOLID, &list.devices.microphones, &list.microphone),
+        (DeviceKind::Speaker, tr!(ctx: "device", "Speaker"), &icons::VOICE_CALL_SOLID, &list.devices.speakers, &list.speaker),
+        (DeviceKind::Camera, tr!(ctx: "device", "Camera"), &icons::VIDEO_CALL_SOLID, &list.devices.cameras, &list.camera),
     ] {
         body = body.child(section(t, title).pt(8.0));
         if devices.is_empty() {
-            body = body.child(note(t, "None found"));
+            body = body.child(note(t, tr!("None found")));
             continue;
         }
         body = body.children(devices.iter().enumerate().map(|(n, device)| {

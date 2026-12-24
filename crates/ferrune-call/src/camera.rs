@@ -35,6 +35,23 @@ pub(crate) fn cameras() -> Result<Vec<Device>, CallError> {
         .collect())
 }
 
+/// Whether we may use cameras. Where the system guards them (macOS), this asks the user the first
+/// time and waits for the answer.
+pub(crate) async fn allowed() -> bool {
+    #[cfg(target_os = "macos")]
+    if !nokhwa::nokhwa_check() {
+        let (answer, answered) = tokio::sync::oneshot::channel();
+        let answer = std::sync::Mutex::new(Some(answer));
+        nokhwa::nokhwa_initialize(move |granted| {
+            if let Some(answer) = answer.lock().expect("answer lock").take() {
+                answer.send(granted).ok();
+            }
+        });
+        return answered.await.unwrap_or(false);
+    }
+    true
+}
+
 pub(crate) struct Camera {
     pub id: String,
 }
@@ -46,7 +63,7 @@ impl Capture for Camera {
             .into_iter()
             .map(|info| info.index().clone())
             .find(|index| index.to_string() == self.id)
-            .ok_or_else(|| CallError::Camera("the camera is no longer connected".into()))?;
+            .ok_or(CallError::CameraGone)?;
         let wanted = CameraFormat::new_from(1280, 720, FrameFormat::MJPEG, 30);
         let format = RequestedFormat::new::<RgbAFormat>(RequestedFormatType::Closest(wanted));
         let mut camera = nokhwa::Camera::new(index, format).map_err(error)?;

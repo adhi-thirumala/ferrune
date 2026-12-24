@@ -2,24 +2,44 @@
 
 pub mod autocomplete;
 pub mod call;
+pub mod commands;
+pub mod composer;
+mod composer_dialogs;
 pub mod create_room;
 pub mod emoji_picker;
+pub mod format;
+pub mod history;
+pub mod knocks;
 pub mod lightbox;
-mod login;
+pub mod location;
+pub mod login;
 mod members;
 mod message;
+pub mod message_menu;
+pub mod navigate;
+pub mod player;
+pub mod polls;
 mod room;
 pub mod room_info;
+pub mod room_settings;
 mod rooms;
 pub mod scenes;
-mod security;
+pub mod search;
+pub mod security;
 pub mod settings;
 pub mod spaces;
+pub mod stickers;
 pub mod switcher;
 pub mod threads;
 mod time;
+#[cfg(any(windows, target_os = "macos", test))]
+pub mod update;
+pub mod uploads;
+pub mod url_preview;
+pub mod voice;
 mod widgets;
 
+use ferrune_l10n::tr;
 use rune::{Cx, El, Key, KeyEvent, Tx, col, el, icon, row, text};
 
 use crate::{
@@ -29,21 +49,53 @@ use crate::{
     ui::widgets::avatar,
 };
 
+/// Each feature's own state, for the signed-in session.
+#[derive(Default)]
+pub struct Features {
+    pub composer: composer::ComposerState,
+    pub history: history::HistoryState,
+    pub knocks: knocks::KnockState,
+    pub location: location::LocationState,
+    pub message_menu: message_menu::MenuState,
+    pub player: player::PlayerState,
+    pub polls: polls::PollState,
+    pub room_settings: room_settings::RoomSettingsState,
+    pub search: search::SearchState,
+    pub security: security::SecurityState,
+    pub spaces: spaces::SpacesState,
+    pub stickers: stickers::StickerState,
+    pub url_previews: url_preview::PreviewState,
+    pub voice: voice::VoiceState,
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let dark = s.desktop.prefs.theme.dark(cx.system_dark());
+    let prefs = &s.desktop.prefs;
+    let dark = prefs.theme.dark(cx.system_dark());
     s.dark.set(dark);
-    cx.zoom(f32::from(s.desktop.prefs.font_size) / f32::from(crate::desktop::DEFAULT_FONT_SIZE));
+    location::wake_at_expiry(s, cx);
+    time::set_24_hour(prefs.time_format.uses_24_hour(cx.uses_24_hour_time()));
+    cx.zoom(f32::from(prefs.font_size) / f32::from(crate::desktop::DEFAULT_FONT_SIZE));
+    s.scale.set(cx.env().scale);
     let t = Theme::get(dark);
     // Overlays (menus, dialogs, viewers) stack above the window in this order.
     let mut layer = Vec::new();
+    #[cfg(any(windows, target_os = "macos", test))]
+    layer.extend(update::popup(s, t));
     let body = match &s.phase {
         Phase::Starting => splash(t),
         Phase::RestoreFailed(err) => login::restore_failed(err, t),
-        Phase::Login(login) => login::view(login, t),
+        Phase::Login(login) => login::view(s, login, t),
         Phase::Session(session) => shell(s, session, t, &mut layer),
     };
     if !s.toasts.is_empty() {
         layer.push(toasts(s, t));
+    }
+    if let Some(menu) = &s.popup_menu {
+        let menu = rune_kit::Menu::from_popup_menu("popup-menu", menu, |s: &mut State, picked, tx: &mut Tx| {
+            s.popup_menu = None;
+            tx.resolve_popup_menu(picked);
+        });
+        drop(menu.build(&t.kit(), &mut layer));
     }
     rune_kit::root(el().key("root").w_full().h_full().fill(t.bg_canvas).child(body), layer)
 }
@@ -59,11 +111,21 @@ fn splash(t: &Theme) -> El {
 }
 
 fn shell(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) -> El {
-    let main = match (call::view(s, session), &session.room, &session.space_home) {
-        (Some(call), _, _) => call,
-        (None, Some(view), _) => room::view(s, session, view, t),
-        (None, None, Some(home)) => spaces::home(s, home, t),
-        (None, None, None) => empty_room(t, session),
+    let main = if let Some(call) = call::view(s, session) {
+        call
+    } else if let Some(view) = &session.room {
+        match &session.space_home {
+            // The space is open as the engine's room only so its members panel can serve it; the
+            // space home stays on screen behind the panel.
+            Some(home) if home.id == view.id => spaces::home(s, session, home, t),
+            _ => room::view(s, session, view, t),
+        }
+    } else if let Some(preview) = knocks::preview(s, session, t) {
+        preview
+    } else if let Some(home) = &session.space_home {
+        spaces::home(s, session, home, t)
+    } else {
+        empty_room(t, session)
     };
     let mut shell = row()
         .key("shell")
@@ -85,6 +147,20 @@ fn shell(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) -> El {
         layer.push(rings);
     }
     call::picker(t, &s.calls, layer);
+    for feature in [
+        composer::layer,
+        history::layer,
+        knocks::layer,
+        location::layer,
+        message_menu::layer,
+        polls::layer,
+        room_settings::layer,
+        search::layer,
+        spaces::layer,
+        stickers::layer,
+    ] {
+        feature(s, session, t, layer);
+    }
     if session.compose_menu {
         create_room::compose_menu(t, session, layer);
     }
@@ -112,7 +188,7 @@ fn shell(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) -> El {
     if let Some(dialog) = &session.dialog {
         security::dialog(t, session, dialog, layer);
     } else if let Some(verification) = &session.verification {
-        security::verification(t, verification, layer);
+        security::verification(s, t, session, verification, layer);
     }
     shell
 }
@@ -125,8 +201,8 @@ fn empty_room(t: &Theme, session: &Session) -> El {
         .center()
         .gap(8.0)
         .fill(t.bg_canvas)
-        .child(text(format!("Welcome, {name}")).font(font::HEADING_MD).color(t.text_primary))
-        .child(text("Pick a conversation from the list to start chatting.").font(font::BODY_MD).color(t.text_secondary))
+        .child(text(tr!("Welcome, {name}", name)).font(font::HEADING_MD).color(t.text_primary))
+        .child(text(tr!("Pick a conversation from the list to start chatting.")).font(font::BODY_MD).color(t.text_secondary))
 }
 
 fn close_account_menu(s: &mut State) {
@@ -160,19 +236,20 @@ fn account_menu(s: &State, t: &Theme, session: &Session, layer: &mut Vec<El>) {
         .on_close(close_account_menu)
         .custom(header)
         .separator()
-        .item(item("All settings", &icons::SETTINGS).on_select(|s: &mut State| settings::open(s, settings::Tab::Account)))
-        .item(item("Verify this device", &icons::VERIFIED).on_select(|s: &mut State| s.send(ferrune_core::Command::VerifyThisDevice)));
+        .item(item(tr!("All settings"), &icons::SETTINGS).on_select(|s: &mut State| settings::open(s, settings::Tab::Account)))
+        .item(item(tr!("Verify this device"), &icons::VERIFIED).on_select(security::verify_this_device));
+    menu = menu.item(item(tr!("Rooms you've left"), &icons::HISTORY).on_select(room_settings::open_left));
     match session.security.recovery {
         ferrune_core::vm::Recovery::Disabled => {
-            menu = menu.item(item("Set up recovery", &icons::KEY).on_select(|s: &mut State| s.send(ferrune_core::Command::EnableRecovery)));
+            menu = menu.item(item(tr!("Set up recovery"), &icons::KEY).on_select(|s: &mut State| s.send(ferrune_core::Command::EnableRecovery)));
         }
         ferrune_core::vm::Recovery::Enabled => {
-            menu = menu.item(item("Change recovery key", &icons::KEY).on_select(|s: &mut State| s.send(ferrune_core::Command::ResetRecoveryKey)));
+            menu = menu.item(item(tr!("Change recovery key"), &icons::KEY).on_select(|s: &mut State| s.send(ferrune_core::Command::ResetRecoveryKey)));
         }
         _ => {}
     }
     menu.item(
-        item("Sign out", &icons::SIGN_OUT).danger(true).on_select(|s: &mut State| {
+        item(tr!("Sign out"), &icons::SIGN_OUT).danger(true).on_select(|s: &mut State| {
             if let Some(session) = s.session_mut() {
                 session.dialog = Some(Dialog::ConfirmLogout);
             }
@@ -200,12 +277,24 @@ fn toasts(s: &State, t: &Theme) -> El {
     region.build(&kit)
 }
 
-/// Window-wide shortcuts, as in Element: ⌘/Ctrl+K opens the quick switcher, Escape backs out
-/// of replies, edits and menus.
+/// Runs before each frame: follows what plays and records.
+pub fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
+    // Both always run.
+    player::poll(s, tx) | voice::poll(s, tx)
+}
+
+/// Window-wide shortcuts, as in Element: ⌘/Ctrl+K opens the quick switcher, ⌘/Ctrl+F searches
+/// the open room, Escape backs out of replies, edits and menus.
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     if key.is_command('k') {
         switcher::toggle(s);
         return true;
+    }
+    if lightbox::on_key(s, key, tx) {
+        return true;
+    }
+    if key.is_command('f') && !key.mods.shift {
+        return search::shortcut(s, tx);
     }
     match &key.key {
         Key::Escape => {
@@ -216,18 +305,15 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
                 return true;
             }
             if let Some(view) = &mut session.settings {
+                if std::mem::take(&mut view.language_open) {
+                    return true;
+                }
                 if view.form.take().is_none() {
                     session.settings = None;
                 }
                 return true;
             }
-            match &session.room {
-                Some(view) if !matches!(view.mode, crate::app::ComposerMode::Normal) => {
-                    room::cancel_mode(s, tx);
-                    true
-                }
-                _ => false,
-            }
+            composer::escape(s)
         }
         _ => false,
     }

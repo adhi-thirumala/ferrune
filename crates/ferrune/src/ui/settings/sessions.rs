@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use ferrune_core::{AccountPage, Command, Device, SettingsOp, SettingsRequest, vm::DeviceTrust};
+use ferrune_l10n::{tr, trn};
 use rune::{El, TextEdit, Tx, col, el, icon, row, text};
 
 use super::{Form, SettingsView, account::take_secret, description, form_actions, form_heading, form_mut, request, section, set_form};
@@ -12,6 +13,7 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
+        security::verify_this_device,
         time,
         widgets::{Kind, button, field},
     },
@@ -19,16 +21,16 @@ use crate::{
 
 pub(super) fn view(session: &Session, view: &SettingsView, t: &Theme) -> El {
     let Some(devices) = &session.settings_data.devices else {
-        return col().child(section(t, "Current session").child(description(t, "Loading your sessions…")));
+        return col().child(section(t, tr!("Current session")).child(description(t, tr!("Loading your sessions…"))));
     };
     let oauth = session.settings_data.account.as_ref().is_some_and(|info| info.oauth);
     // Verifying another session needs this one to be trusted first.
     let can_verify_others = session.security.trust == DeviceTrust::Verified;
     let busy = view.busy.is_some();
-    let mut current = section(t, "Current session");
-    let mut others = section(t, "Other sessions").child(description(
+    let mut current = section(t, tr!("Current session"));
+    let mut others = section(t, tr!("Other sessions")).child(description(
         t,
-        "For the best security, verify your sessions and sign out of any you don't recognise or use anymore.",
+        tr!("For the best security, verify your sessions and sign out of any you don't recognise or use anymore."),
     ));
     let other_ids: Box<[Arc<str>]> = devices.iter().filter(|d| !d.current).map(|d| d.id.clone()).collect();
     for device in devices.iter() {
@@ -40,11 +42,11 @@ pub(super) fn view(session: &Session, view: &SettingsView, t: &Theme) -> El {
         }
     }
     if other_ids.is_empty() {
-        others = others.child(description(t, "You're not signed in anywhere else."));
+        others = others.child(description(t, tr!("You're not signed in anywhere else.")));
     } else if !oauth && !busy {
         let count = other_ids.len();
         others = others.child(
-            button(t, "settings-sign-out-others", &format!("Sign out of {count} other session{}", if count == 1 { "" } else { "s" }), Kind::Destructive, false)
+            button(t, "settings-sign-out-others", &trn!("Sign out of {n} other session", "Sign out of {n} other sessions", count), Kind::Destructive, false)
                 .on_press(move |s: &mut State| set_form(s, Some(Form::SignOut { devices: other_ids.clone(), password: None }))),
         );
     }
@@ -54,9 +56,9 @@ pub(super) fn view(session: &Session, view: &SettingsView, t: &Theme) -> El {
 fn device_card(t: &Theme, device: &Device, oauth: bool, can_verify_others: bool, busy: bool) -> El {
     let name = device.name.as_deref().unwrap_or(&device.id);
     let (badge_icon, badge, badge_color) = if device.verified {
-        (&icons::VERIFIED, "Verified session", t.text_success)
+        (&icons::VERIFIED, tr!("Verified session"), t.text_success)
     } else {
-        (&icons::ERROR, "Unverified session", t.text_critical)
+        (&icons::ERROR, tr!("Unverified session"), t.text_critical)
     };
     let mut details = col()
         .grow(1.0)
@@ -70,10 +72,10 @@ fn device_card(t: &Theme, device: &Device, oauth: bool, can_verify_others: bool,
                 .child(icon(badge_icon, 16.0).color(badge_color))
                 .child(text(badge).font(font::BODY_SM_MEDIUM).color(badge_color)),
         )
-        .child(text(format!("Session ID: {}", device.id)).font(font::BODY_SM).color(t.text_secondary).selectable(true));
+        .child(text(tr!("Session ID: {id}", id = device.id.as_ref())).font(font::BODY_SM).color(t.text_secondary).selectable(true));
     let mut seen = Vec::new();
     if let Some(ts) = device.last_seen_ts.filter(|_| !device.current) {
-        seen.push(format!("Last activity {}", time::list(ts)));
+        seen.push(tr!("Last activity {time}", time = time::list(ts)));
     }
     if let Some(ip) = &device.last_seen_ip {
         seen.push(ip.to_string());
@@ -87,7 +89,7 @@ fn device_card(t: &Theme, device: &Device, oauth: bool, can_verify_others: bool,
     if !busy {
         let current_name = name.to_owned();
         let rename_id = id.clone();
-        actions = actions.child(button(t, &format!("settings-rename-{id}"), "Rename", Kind::Secondary, false).on_press(
+        actions = actions.child(button(t, &format!("settings-rename-{id}"), tr!("Rename"), Kind::Secondary, false).on_press(
             move |s: &mut State, tx: &mut Tx| {
                 set_form(s, Some(Form::Rename { device: rename_id.clone(), name: TextEdit::new(current_name.as_str()) }));
                 tx.focus("settings-rename-name", false);
@@ -97,23 +99,27 @@ fn device_card(t: &Theme, device: &Device, oauth: bool, can_verify_others: bool,
     if !device.verified && (device.current || can_verify_others) {
         let verify_id = id.clone();
         let current = device.current;
-        actions = actions.child(button(t, &format!("settings-verify-{id}"), "Verify", Kind::Secondary, false).on_press(move |s: &mut State| {
-            s.send(if current { Command::VerifyThisDevice } else { Command::VerifyDevice(verify_id.clone()) })
+        actions = actions.child(button(t, &format!("settings-verify-{id}"), tr!("Verify"), Kind::Secondary, false).on_press(move |s: &mut State| {
+            if current {
+                verify_this_device(s);
+            } else {
+                s.send(Command::VerifyDevice(verify_id.clone()));
+            }
         }));
     }
     if device.current {
-        actions = actions.child(button(t, "settings-sign-out-current", "Sign out", Kind::Tertiary, false).on_press(|s: &mut State| {
+        actions = actions.child(button(t, "settings-sign-out-current", tr!("Sign out"), Kind::Tertiary, false).on_press(|s: &mut State| {
             if let Some(session) = s.session_mut() {
                 session.settings = None;
                 session.dialog = Some(Dialog::ConfirmLogout);
             }
         }));
     } else if oauth {
-        actions = actions.child(button(t, &format!("settings-sign-out-{id}"), "Sign out", Kind::Tertiary, false).on_press(move |s: &mut State| {
+        actions = actions.child(button(t, &format!("settings-sign-out-{id}"), tr!("Sign out"), Kind::Tertiary, false).on_press(move |s: &mut State| {
             s.send(Command::Settings(SettingsRequest::AccountPage(AccountPage::SignOut(id.clone()))))
         }));
     } else if !busy {
-        actions = actions.child(button(t, &format!("settings-sign-out-{id}"), "Sign out", Kind::Tertiary, false).on_press(move |s: &mut State| {
+        actions = actions.child(button(t, &format!("settings-sign-out-{id}"), tr!("Sign out"), Kind::Tertiary, false).on_press(move |s: &mut State| {
             set_form(s, Some(Form::SignOut { devices: Box::new([id.clone()]), password: None }))
         }));
     }
@@ -137,16 +143,16 @@ fn device_card(t: &Theme, device: &Device, oauth: bool, can_verify_others: bool,
 pub(super) fn rename_form(t: &Theme, name: &TextEdit, busy: bool) -> El {
     col()
         .gap(12.0)
-        .child(form_heading(t, "Rename session", "Other people in encrypted rooms can see the names of your sessions."))
+        .child(form_heading(t, tr!("Rename session"), tr!("Other people in encrypted rooms can see the names of your sessions.")))
         .child(
-            field(t, "settings-rename-name", name, "Session name", font::BODY_MD)
+            field(t, "settings-rename-name", name, tr!("Session name"), font::BODY_MD)
                 .on_edit_opt(|s: &mut State| match form_mut(s) {
                     Some(Form::Rename { name, .. }) => Some(name),
                     _ => None,
                 })
                 .on_submit(rename),
         )
-        .child(form_actions(t, "Save", Kind::Primary, busy, (!name.text.trim().is_empty()).then_some(rename as fn(&mut State, &mut Tx))))
+        .child(form_actions(t, tr!("Save"), Kind::Primary, busy, (!name.text.trim().is_empty()).then_some(rename as fn(&mut State, &mut Tx))))
 }
 
 fn rename(s: &mut State, _: &mut Tx) {
@@ -160,20 +166,20 @@ fn rename(s: &mut State, _: &mut Tx) {
 }
 
 pub(super) fn sign_out_form(t: &Theme, count: usize, password: Option<&TextEdit>, busy: bool) -> El {
-    let title = if count == 1 { "Sign out of this session?".to_owned() } else { format!("Sign out of {count} sessions?") };
+    let title = trn!("Sign out of this session?", "Sign out of {n} sessions?", count);
     let mut form = col().gap(12.0).child(form_heading(
         t,
         &title,
         if password.is_some() {
-            "Confirm it's you with your account password."
+            tr!("Confirm it's you with your account password.")
         } else {
-            "Signed-out sessions lose access to your encrypted messages unless they're verified again."
+            tr!("Signed-out sessions lose access to your encrypted messages unless they're verified again.")
         },
     ));
     let ready = match password {
         Some(password) => {
             form = form.child(
-                field(t, "settings-sign-out-password", password, "Password", font::BODY_MD)
+                field(t, "settings-sign-out-password", password, tr!("Password"), font::BODY_MD)
                     .on_edit_opt(|s: &mut State| match form_mut(s) {
                         Some(Form::SignOut { password, .. }) => password.as_mut(),
                         _ => None,
@@ -184,7 +190,7 @@ pub(super) fn sign_out_form(t: &Theme, count: usize, password: Option<&TextEdit>
         }
         None => true,
     };
-    form.child(form_actions(t, "Sign out", Kind::Destructive, busy, ready.then_some(sign_out as fn(&mut State, &mut Tx))))
+    form.child(form_actions(t, tr!("Sign out"), Kind::Destructive, busy, ready.then_some(sign_out as fn(&mut State, &mut Tx))))
 }
 
 fn sign_out(s: &mut State, _: &mut Tx) {

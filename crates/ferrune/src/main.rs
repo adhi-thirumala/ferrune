@@ -9,21 +9,33 @@
 mod app;
 mod desktop;
 mod icons;
+mod locator;
 mod media;
+mod probe;
 mod secrets;
+mod sounds;
 mod theme;
 mod ui;
+#[cfg(any(windows, target_os = "macos", test))]
+mod update;
 
 use std::sync::Arc;
 
-use ferrune_core::{Command, Config, Engine};
+use ferrune_core::{Command, Config, Engine, Event};
+use ferrune_l10n::Language;
 use rune::{App, AppSpec, Tx, WindowHandle, dirs::AppDirs, prefs::Prefs};
 
-use crate::{app::State, desktop::Desktop};
+use crate::{
+    app::State,
+    desktop::Desktop,
+    ui::player::{self, Clip},
+};
 
 const APP_ID: &str = "im.ferrune.Ferrune";
 
 fn main() {
+    #[cfg(any(windows, target_os = "macos"))]
+    update::startup();
     let headless = rune::is_headless();
     rune::set_app_id(APP_ID);
     if !headless {
@@ -38,11 +50,12 @@ fn main() {
     let spec = AppSpec::<State> {
         min_size: Some((720.0, 480.0)),
         on_key: Some(ui::on_key),
+        poll: Some(ui::poll),
         setup: Some(State::setup),
         scenes: ui::scenes::SCENES,
-        ..AppSpec::new("Ferrune", (1280.0, 820.0), || State::new(None, Desktop::new(Prefs::memory(), "logs".into())), ui::view)
+        ..AppSpec::new("Ferrune", (1280.0, 820.0), snapshot, ui::view)
     };
-    let mut app = App::new(spec);
+    let mut app = App::new(spec).on_popup_menu(|s: &mut State, menu, _: &mut Tx| s.popup_menu = Some(menu));
     if headless {
         app.run();
         return;
@@ -50,6 +63,8 @@ fn main() {
 
     let handle = app.handle();
     let mut desktop = Desktop::new(Prefs::open(APP_ID), dirs.logs().to_owned());
+    desktop.system_language = Language::preferred(rune::system_languages());
+    desktop.apply_language();
     desktop.attach(handle.clone());
     app = app
         .keep_running()
@@ -69,7 +84,14 @@ fn main() {
     });
     let sink = {
         let handle = handle.clone();
-        Arc::new(move |event| handle.update(move |s: &mut State, tx| s.apply(event, tx)))
+        Arc::new(move |event| match event {
+            // May copy a large file, so not on the UI thread.
+            Event::Playback { key, bytes } => {
+                let clip = bytes.and_then(Clip::new);
+                handle.update(move |s: &mut State, _: &mut Tx| player::loaded(s, &key, clip));
+            }
+            event => handle.update(move |s: &mut State, tx| s.apply(event, tx)),
+        })
     };
     let config = Config {
         data_dir: dirs.data().to_owned(),
@@ -78,6 +100,7 @@ fn main() {
         client_name: "Ferrune".into(),
         client_uri: "https://github.com/adhi-thirumala/ferrune".into(),
         secrets: Arc::new(secrets::OsSecrets::new(APP_ID)),
+        probe: Arc::new(probe::PlatformProbe),
     };
     let engine = match Engine::spawn(config, sink) {
         Ok(engine) => engine,
@@ -87,9 +110,26 @@ fn main() {
         }
     };
     app = app.init(move || State::new(Some(engine), desktop)).on_ready(move |_| {
-        handle.update(|s: &mut State, _| s.send(Command::Restore));
+        handle.update(|s: &mut State, tx: &mut Tx| {
+            s.desktop.apply_fonts(tx);
+            s.send(Command::Restore);
+        });
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let (app, dirs) = (handle.clone(), dirs.clone());
+            handle.update(move |s: &mut State, _| update::start(s, app, &dirs));
+        }
     });
     app.run();
+}
+
+/// What a headless run starts from: English, whatever the system speaks, or the language whose tag
+/// is in `FERRUNE_LANG`.
+fn snapshot() -> State {
+    let mut desktop = Desktop::new(Prefs::memory(), "logs".into());
+    desktop.prefs.language = std::env::var("FERRUNE_LANG").ok().and_then(|tag| Language::from_tag(&tag));
+    desktop.apply_language();
+    State::new(None, desktop)
 }
 
 fn device_name() -> String {

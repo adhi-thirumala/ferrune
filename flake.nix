@@ -26,7 +26,8 @@
             mkShell = pkgs.mkShell.override { stdenv = pkgs.clangStdenv; };
             inherit (pkgs.gst_all_1) gstreamer gst-plugins-base;
             plugins = with pkgs.gst_all_1; [
-              gstreamer
+              # The core elements are in the library output, not the default (tools) one.
+              gstreamer.out
               gst-plugins-base
               gst-plugins-good
               gst-plugins-bad

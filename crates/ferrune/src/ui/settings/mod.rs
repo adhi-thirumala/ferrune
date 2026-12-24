@@ -8,10 +8,13 @@ mod notifications;
 mod preferences;
 mod security;
 mod sessions;
+#[cfg(any(windows, target_os = "macos", test))]
+mod updates;
 
 use std::{path::PathBuf, sync::Arc};
 
 use ferrune_core::{AccountInfo, Command, Device, PushSettings, SettingsOp, SettingsRequest, SettingsUpdate};
+use ferrune_l10n::{Msg, msg, tr};
 use rune::{Color, Cursor, El, Icon, ScrollSpec, TextEdit, Tx, col, icon, row, text};
 use rune_kit::Switch;
 
@@ -21,6 +24,8 @@ use crate::{
     theme::{Theme, font},
     ui::widgets::{Kind, button, button_disabled, icon_button},
 };
+
+pub(crate) use preferences::language_name;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -37,15 +42,15 @@ impl Tab {
     const ALL: [Tab; 7] =
         [Tab::Account, Tab::Sessions, Tab::Notifications, Tab::Appearance, Tab::Preferences, Tab::Security, Tab::Help];
 
-    fn title(self) -> &'static str {
+    fn title(self) -> Msg {
         match self {
-            Tab::Account => "Account",
-            Tab::Sessions => "Sessions",
-            Tab::Notifications => "Notifications",
-            Tab::Appearance => "Appearance",
-            Tab::Preferences => "Preferences",
-            Tab::Security => "Security & Privacy",
-            Tab::Help => "Help & About",
+            Tab::Account => msg!("Account"),
+            Tab::Sessions => msg!("Sessions"),
+            Tab::Notifications => msg!("Notifications"),
+            Tab::Appearance => msg!("Appearance"),
+            Tab::Preferences => msg!("Preferences"),
+            Tab::Security => msg!("Security & Privacy"),
+            Tab::Help => msg!("Help & About"),
         }
     }
 
@@ -76,6 +81,12 @@ pub struct SettingsView {
     pub tab: Tab,
     pub display_name: TextEdit,
     pub keyword: TextEdit,
+    /// The custom interface font's name, edited in Appearance.
+    pub sans_font: TextEdit,
+    /// The custom monospace font's name, edited in Appearance.
+    pub mono_font: TextEdit,
+    /// The language picker in Preferences is open.
+    pub language_open: bool,
     pub form: Option<Form>,
     /// The request waiting for the engine's answer.
     pub busy: Option<SettingsOp>,
@@ -111,12 +122,16 @@ impl Form {
 }
 
 pub fn open(s: &mut State, tab: Tab) {
+    let (system_font, monospace_font) = (s.desktop.prefs.system_font.clone(), s.desktop.prefs.monospace_font.clone());
     let Some(session) = s.session_mut() else { return };
     let name = session.account.display_name.as_deref().unwrap_or_default();
     session.settings = Some(Box::new(SettingsView {
         tab,
         display_name: TextEdit::new(name),
         keyword: TextEdit::default(),
+        sans_font: TextEdit::new(system_font.as_str()),
+        mono_font: TextEdit::new(monospace_font.as_str()),
+        language_open: false,
         form: None,
         busy: None,
         error: None,
@@ -139,7 +154,7 @@ pub fn apply(s: &mut State, update: SettingsUpdate) {
                 Some(Form::SignOut { password, .. }) if op == SettingsOp::SignOut => {
                     *password = Some(TextEdit::default().secure());
                 }
-                _ => view.error = Some("Enter your password to continue".into()),
+                _ => view.error = Some(tr!("Enter your password to continue").into()),
             }
         }
         SettingsUpdate::Done { op, result } => {
@@ -194,7 +209,7 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
         .padding(16.0)
         .gap(4.0)
         .fill(t.bg_subtle_secondary)
-        .child(text("Settings").font(font::HEADING_SM).color(t.text_primary).px(12.0).py(12.0))
+        .child(text(tr!("Settings")).font(font::HEADING_SM).color(t.text_primary).px(12.0).py(12.0))
         .children(Tab::ALL.into_iter().map(|tab| {
             let selected = tab == view.tab;
             row()
@@ -203,32 +218,42 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
                 .checked(selected)
                 .focusable(true)
                 .cursor(Cursor::Pointer)
-                .h(40.0)
+                .min_h(40.0)
                 .px(12.0)
+                .py(8.0)
                 .gap(12.0)
                 .center_y()
                 .radius(8.0)
                 .fill(if selected { t.bg_tertiary_selected } else { Color::TRANSPARENT })
                 .hover_fill(if selected { t.bg_tertiary_selected } else { t.bg_tertiary_hovered })
                 .child(icon(tab.icon(), 20.0).color(if selected { t.icon_primary } else { t.icon_secondary }))
-                .child(text(tab.title()).font(if selected { font::BODY_MD_SEMI } else { font::BODY_MD_MEDIUM }).color(t.text_primary))
+                .child(text(tab.title().tr()).font(if selected { font::BODY_MD_SEMI } else { font::BODY_MD_MEDIUM }).color(t.text_primary).shrink().wrap())
                 .on_press(move |s: &mut State| {
                     if let Some(view) = view_mut(s) {
                         view.tab = tab;
+                        view.language_open = false;
                         view.form = None;
                         view.error = None;
                     }
                 })
         }));
     let data = &session.settings_data;
+    // Open pickers, which go above the dialog.
+    let mut pickers = Vec::new();
     let body = match view.tab {
         Tab::Account => account::view(s, session, view, t),
         Tab::Sessions => sessions::view(session, view, t),
         Tab::Notifications => notifications::view(s, data, view, t),
         Tab::Appearance => appearance::view(s, t),
-        Tab::Preferences => preferences::view(s, t),
-        Tab::Security => security::view(session, view, t),
+        Tab::Preferences => preferences::view(s, view, t, &mut pickers),
+        Tab::Security => security::view(s, session, view, t),
         Tab::Help => help::view(session, t),
+    };
+    #[cfg(any(windows, target_os = "macos", test))]
+    let body = match view.tab {
+        Tab::Help => body.child(updates::about(s, t)),
+        Tab::Preferences => body.child(updates::preferences(s, t)),
+        _ => body,
     };
     let content = col()
         .grow(1.0)
@@ -241,8 +266,8 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
                 .pr(16.0)
                 .center_y()
                 .justify_between()
-                .child(text(view.tab.title()).font(font::HEADING_MD).color(t.text_primary))
-                .child(icon_button(t, "settings-close", &icons::CLOSE, "Close settings", 36.0).on_press(close)),
+                .child(text(view.tab.title().tr()).font(font::HEADING_MD).color(t.text_primary))
+                .child(icon_button(t, "settings-close", &icons::CLOSE, tr!("Close settings"), 36.0).on_press(close)),
         )
         .child(
             col()
@@ -255,7 +280,7 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
                 .child(body.w_full().max_w(640.0)),
         );
     let kit = t.kit();
-    rune_kit::Dialog::new("settings", "Settings")
+    rune_kit::Dialog::new("settings", tr!("Settings"))
         .open(true)
         .header(false)
         .body_padded(false)
@@ -265,6 +290,7 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
         .on_close(close)
         .child(row().w_full().h_full().fill(t.bg_canvas).child(nav).child(content))
         .build(&kit, layer);
+    layer.append(&mut pickers);
     if let Some(form) = &view.form {
         form_dialog(t, view, form).build(&kit, layer);
     }
@@ -321,12 +347,12 @@ pub(super) fn form_heading(t: &Theme, title: &str, body: &str) -> El {
 pub(super) fn form_actions(t: &Theme, label: &str, kind: Kind, busy: bool, submit: Option<fn(&mut State, &mut Tx)>) -> El {
     let confirm = match submit {
         Some(submit) if !busy => button(t, "settings-form-submit", label, kind, true).on_press(submit),
-        _ => button_disabled(t, "settings-form-submit", if busy { "Working…" } else { label }, true),
+        _ => button_disabled(t, "settings-form-submit", if busy { tr!("Working…") } else { label }, true),
     };
     col()
         .gap(8.0)
         .child(confirm.w_full())
-        .child(button(t, "settings-form-cancel", "Cancel", Kind::Tertiary, true).w_full().on_press(|s: &mut State| set_form(s, None)))
+        .child(button(t, "settings-form-cancel", tr!("Cancel"), Kind::Tertiary, true).w_full().on_press(|s: &mut State| set_form(s, None)))
 }
 
 /// A titled group of settings, as Element's settings sections.

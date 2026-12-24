@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use ferrune_l10n::msg;
 use matrix_sdk::{Room, RoomMemberships, ruma::UserId};
 
 use crate::{
@@ -16,13 +17,15 @@ const LIMIT: usize = 8;
 /// Finds joined members of `room` whose display name or user ID matches `query` (case
 /// insensitively), names that start with it first, and emits them as [`Event::Members`].
 pub(crate) async fn search(ctx: Arc<Ctx>, room: Room, id: Arc<str>, query: String) {
-    let members = match room.members(RoomMemberships::JOIN).await {
-        Ok(members) => members,
-        Err(err) => {
-            ctx.error("Couldn't load room members", err);
-            return;
-        }
-    };
+    match find(&room, &query).await {
+        Ok(members) => ctx.emit(Event::Members { room: id, query, members }),
+        Err(err) => ctx.error(msg!("Couldn't load room members"), err),
+    }
+}
+
+/// Joined members of `room` besides the user matching `query`, best matches first.
+pub(crate) async fn find(room: &Room, query: &str) -> matrix_sdk::Result<Box<[Member]>> {
+    let members = room.members(RoomMemberships::JOIN).await?;
     let needle = query.to_lowercase();
     let own = room.own_user_id();
     let mut found: Vec<(bool, String, &matrix_sdk::room::RoomMember)> = members
@@ -37,7 +40,7 @@ pub(crate) async fn search(ctx: Arc<Ctx>, room: Room, id: Arc<str>, query: Strin
         })
         .collect();
     found.sort_unstable_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-    let members = found
+    Ok(found
         .into_iter()
         .take(LIMIT)
         .map(|(_, _, member)| Member {
@@ -45,8 +48,7 @@ pub(crate) async fn search(ctx: Arc<Ctx>, room: Room, id: Arc<str>, query: Strin
             name: Arc::from(member.name()),
             avatar: member.avatar_url().map(MediaRef::plain),
         })
-        .collect();
-    ctx.emit(Event::Members { room: id, query, members });
+        .collect())
 }
 
 /// Looks up `users` in `room`'s local member store and emits them as [`Event::Profiles`]; a

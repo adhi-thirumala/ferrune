@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 ferrune-core.workspace = true
+ferrune-l10n.workspace = true
 rune.workspace = true
 rune-notify.workspace = true
 rune-kit.workspace = true
@@ -19,7 +20,30 @@ tracing-appender.workspace = true
 jiff.workspace = true
 url.workspace = true
 emojis.workspace = true
+robius-location.workspace = true
 ruma.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+
+# AVFoundation reads neither Ogg nor WebM, which voice messages come in.
+[target.'cfg(target_os = "macos")'.dependencies]
+rune = { workspace = true, features = ["ogg-audio"] }
+
+# The updater. Linux packages leave updates to their package manager.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rune-update.workspace = true
+base64.workspace = true
+
+# The Windows installer is Ferrune itself with a payload attached (`rune bundle --format win-setup`).
+[target.'cfg(windows)'.dependencies]
+rune-update = { workspace = true, features = ["win-install"] }
+
+[dev-dependencies]
+ferrune-l10n = { workspace = true, features = ["testing"] }
+rune-update = { workspace = true, features = ["packaging"] }
+base64.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true
@@ -34,8 +58,11 @@ copyright = "Copyright (C) 2026 Ferrune contributors"
 publisher = "CN=Ferrune"
 mic = true
 camera = true
+entitlements = "../../packaging/macos/ferrune.entitlements"
 
 [package.metadata.rune.bundle.usage]
-NSCameraUsageDescription = "Ferrune uses the camera for video calls."
-NSMicrophoneUsageDescription = "Ferrune uses the microphone for voice and video calls."
+NSLocationUsageDescription = "Ferrune shares your location in a chat when you choose to."
+NSLocationWhenInUseUsageDescription = "Ferrune shares your location in a chat when you choose to."
+NSCameraUsageDescription = "Ferrune uses the camera for video calls and to scan verification codes."
+NSMicrophoneUsageDescription = "Ferrune uses the microphone for calls and voice messages."
 NSScreenCaptureUsageDescription = "Ferrune shares your screen in calls when you choose to."

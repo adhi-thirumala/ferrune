@@ -14,8 +14,8 @@ mod support;
 use std::{sync::Arc, time::Duration};
 
 use ferrune_core::{
-    Command, Zeroizing,
-    vm::{Content, DeviceTrust, InlineStyle, MediaSize, Pagination, Recovery, TimelineRow, Verification},
+    AttachmentRequest, Command, CryptoRequest, Upload, UploadSource, Zeroizing,
+    vm::{Content, DeviceTrust, InlineStyle, MediaSize, Pagination, Recovery, TimelineRow, VerificationStage},
 };
 use support::{Device, User, text_of};
 
@@ -143,7 +143,7 @@ fn encrypted_dm_conversation() {
 
     // Edit.
     let mine = b.model.by_event_id(room_ref, &hello_id).unwrap().item.clone();
-    b.send(Command::Edit { item: mine, body: "Hello again".into() });
+    b.send(Command::Edit { item: mine, body: "Hello again".into(), mentions: Box::new([]) });
     a.wait("edit", |m| {
         m.by_event_id(room_ref, &hello_id).filter(|e| e.edited && text_of(e).as_deref() == Some("Hello again")).map(drop)
     });
@@ -176,7 +176,7 @@ fn encrypted_dm_conversation() {
     let payload = b"ferrune attachment \x00\x01\x02 bytes".repeat(64);
     let path = a.dir.path().join("notes.txt");
     std::fs::write(&path, &payload).unwrap();
-    a.send(Command::SendFile(path));
+    a.send(Command::Attachment(AttachmentRequest::Send(vec![Upload::new(UploadSource::File(path))])));
     let media = b.wait("file message", |m| {
         m.events(room_ref).find_map(|e| match &e.content {
             Content::File(file) if &*file.name == "notes.txt" && e.event_id.is_some() => Some(file.clone()),
@@ -191,9 +191,13 @@ fn encrypted_dm_conversation() {
 
     // Enough history that a new device has to page back through it.
     for i in 0..30 {
-        b.send(Command::Send { body: format!("message {i}"), reply_to: None, mentions: Box::new([]) });
+        b.send(Command::Send { body: format!("message {i}").into(), reply_to: None, mentions: Box::new([]) });
     }
     a.wait("last message", |m| m.message(room_ref, "message 29").map(drop));
+    let sent: Vec<_> = (0..30).map(|i| format!("message {i}")).collect();
+    let received: Vec<_> =
+        a.model.events(room_ref).filter_map(text_of).filter(|text| text.starts_with("message ")).collect();
+    assert_eq!(received, sent, "messages arrive in the order they were sent");
     assert!(
         a.model.events(room_ref).all(|e| !matches!(e.content, Content::Undecryptable { .. })),
         "everything decrypts"
@@ -215,7 +219,7 @@ fn encrypted_dm_conversation() {
     }
     assert!(a2.model.rows(room_ref).any(|r| matches!(r, TimelineRow::Start)), "timeline start row");
     assert!(
-        a2.model.events(room_ref).any(|e| matches!(&e.content, Content::State(text) if text.contains("created the room"))),
+        a2.model.events(room_ref).any(|e| matches!(&e.content, Content::State { text, .. } if text.contains("created the room"))),
         "room creation reached"
     );
     let messages = a2
@@ -264,17 +268,25 @@ fn sas_self_verification() {
 
     b.send(Command::VerifyThisDevice);
     b.wait("request sent", |m| m.verification.clone());
-    let incoming = a.wait("incoming request", |m| match &m.verification {
-        Some(v @ Verification::Incoming { .. }) => Some(v.clone()),
-        _ => None,
+    let (peer, device) = a.wait("incoming request", |m| match &m.verification {
+        Some(v) => match &v.stage {
+            VerificationStage::Incoming { device, .. } => Some((v.peer.clone(), device.clone())),
+            _ => None,
+        },
+        None => None,
     });
-    let Verification::Incoming { user, device, .. } = incoming else { unreachable!() };
-    assert_eq!(&*user, alice.id);
+    assert_eq!(&*peer.user, alice.id);
+    assert!(peer.own);
     assert_eq!(&*device, b.device_id());
 
+    // Both sides can use codes too, so the emoji wait for someone to pick them.
     a.send(Command::AcceptVerification);
-    let emoji = |m: &support::Model| match &m.verification {
-        Some(Verification::Emoji(emoji)) => Some(emoji.clone()),
+    for device in [&mut a, &mut b] {
+        device.wait("choice of method", |m| matches!(m.stage(), Some(VerificationStage::Choose { emoji: true, .. })).then_some(()));
+    }
+    b.send(Command::Crypto(CryptoRequest::CompareEmoji));
+    let emoji = |m: &support::Model| match m.stage() {
+        Some(VerificationStage::Emoji(emoji)) => Some(emoji.clone()),
         _ => None,
     };
     let a_emoji = a.wait("emoji on A", emoji);
@@ -284,7 +296,7 @@ fn sas_self_verification() {
 
     a.send(Command::ConfirmEmoji);
     b.send(Command::ConfirmEmoji);
-    a.wait("A done", |m| (m.verification == Some(Verification::Done)).then_some(()));
-    b.wait("B done", |m| (m.verification == Some(Verification::Done)).then_some(()));
+    a.wait("A done", |m| (m.stage() == Some(&VerificationStage::Done)).then_some(()));
+    b.wait("B done", |m| (m.stage() == Some(&VerificationStage::Done)).then_some(()));
     b.wait("B verified", |m| (m.security.trust == DeviceTrust::Verified).then_some(()));
 }

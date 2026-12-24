@@ -13,37 +13,77 @@ video calls with screen sharing on every platform (Element on macOS cannot share
 
 Implemented today:
 
-- Password login with server discovery, and OAuth 2.0 / OIDC login through Matrix Authentication
-  Service in the system browser.
+**Account**
+
+- Sign in with a password, through Matrix Authentication Service (OAuth 2.0 / OIDC), or with a
+  server's single sign-on providers. Create an account, with registration tokens, terms, email and
+  captcha steps, and reset a forgotten password by email.
 - Session restore and logout. Session tokens and the store passphrase live in the OS keyring; the
   SDK's SQLite stores are encrypted with a random per-account passphrase.
-- Room list with filters (all, unread, favourites, invites), search, live previews, unread and
-  mention badges, favourites, mark-as-unread, notification modes, low priority, and a quick
-  switcher across all rooms.
-- Room view with paginated timelines, encrypted rooms, rich text and pills, replies, reactions,
-  edits, redactions, pinned messages, threads, retry/cancel for local echoes, file uploads
-  (including pasted images), media lightbox, typing indicators, read receipts, join and leave.
-- Composer with mention and shortcode autocomplete and an emoji picker.
-- Spaces: space bar, space home, subspaces, and filtering the room list by space.
-- Room management: create rooms and direct messages, invites, room info and member list, user
-  profiles, kick/ban/unban, room details edits, user directory and public room search, and
-  joining by room ID, alias, or `matrix:` / matrix.to link.
-- End-to-end encryption: emoji device verification, recovery-key setup and restore, key backup
-  status, key export and import, and verification of other sessions.
-- Settings: profile, password, devices and sessions, push rules and keywords, ignored users,
-  account deactivation, and OAuth account pages.
-- Calls: voice and video calls over MatrixRTC with a LiveKit SFU, end-to-end encrypted media,
-  microphone, camera, and screen sharing on Linux, macOS, and Windows, incoming call ringing,
-  and device pickers.
-- Native desktop integration: Compound light/dark themes, native file dialogs, in-window menus
-  and toasts, keyboard shortcuts, desktop notifications, tray icon, taskbar/dock badge, launch at
-  login, single-instance launch, and `matrix:` URL scheme registration in the bundle metadata.
+- Settings for profile, password, devices and sessions, push rules and keywords, ignored users,
+  and account deactivation, with links to OAuth account pages.
 
-Full Element parity remains the goal.
+**Messages**
+
+- Timelines with replies, reactions, edits, redactions, pinned messages, threads, link previews,
+  read receipts and typing indicators. A divider marks the first unread message, and links,
+  replies and pins jump to any message.
+- Composer in Markdown or rich text, with a formatting toolbar, slash commands, mention and
+  shortcode autocomplete, an emoji picker, spell check, and drafts that survive restarts. Uploads
+  get a preview, a caption, progress, cancel and retry.
+- Polls, stickers from MSC2545 image packs, voice messages, and shared and live locations on a
+  built-in map that loads only after you allow it.
+- Audio and video playback in the app, encrypted files included.
+- Message search in one room or all of them. Encrypted rooms are searched in an encrypted index on
+  your device.
+- Forward, copy a link, view source, report, and retry or cancel failed messages.
+
+**Rooms and spaces**
+
+- Room list with filters, live previews, unread and mention badges, favourites, low priority,
+  notification modes, and a quick switcher.
+- Create, join, preview and ask to join rooms; search public rooms on your server, other servers
+  and third-party networks; search the user directory.
+- Room and space settings: addresses, access, encryption, history, guests, roles and permissions,
+  bans, notifications, upgrades and deletion. Leave with a reason, rejoin or forget rooms.
+- Spaces with subspaces, room management, members, invites and suggested rooms.
+- Browse the photos, videos and files of a room, and export a chat as a web page, plain text or
+  JSON.
+
+**Encryption**
+
+- Verify devices and people by QR code or emoji, with a warning when a contact's identity changes.
+- Recovery key setup and restore, key backup, key export and import, and identity reset.
+
+**Calls**
+
+- Voice and video calls over MatrixRTC with a LiveKit SFU, end-to-end encrypted media, microphone,
+  camera and screen sharing on Linux, macOS and Windows, device pickers, and a ringtone for
+  incoming calls.
+
+**Desktop**
+
+- Light and dark themes; Modern, IRC and bubble layouts; custom fonts; a 12 or 24-hour clock; and
+  switches for avatars, receipts, typing indicators and membership changes, including whether you
+  send receipts and typing notifications.
+- Interface in English, German, French, Spanish, Brazilian Portuguese, Polish and Japanese,
+  following the system or chosen in Settings. The translations haven't been reviewed by native
+  speakers yet; corrections are welcome.
+- Desktop notifications, tray icon, taskbar or dock badge, launch at login, single-instance launch,
+  keyboard shortcuts, and `matrix:` links.
+- Updates on Windows and macOS: Ferrune tells you when a new version is out, and downloads and
+  installs it only when you choose to. Installing from the app needs a signing key (see
+  [Packaging](#packaging)); without one, Ferrune links to the release page. On Linux, your package
+  manager handles updates.
+
+Known differences from Element:
+
+- Stickers come from image packs, as in Cinny and FluffyChat, not from Element's sticker widget.
+- Emoji and spell-check dictionaries keep their own languages, independent of the interface.
 
 ## Architecture
 
-The workspace has three crates with a strict boundary:
+The workspace's crates have a strict boundary:
 
 - **`crates/ferrune-core`** — the engine. It depends on matrix-rust-sdk, Tokio, and
   `ferrune-call`, never on Rune. It owns the `Client` on a private multi-thread Tokio runtime, so
@@ -51,16 +91,22 @@ The workspace has three crates with a strict boundary:
   `Command`/`Event`, `Engine`, `Config`), `engine.rs` (actor loop, `Ctx`, abort-on-drop tasks),
   `auth.rs`, `rooms.rs`, `timeline.rs`, `crypto.rs`, `media.rs`, `convert.rs` (SDK → view
   models), `html.rs` (HTML → rich text), `vm.rs` (plain `Arc`-shared view models), `secrets.rs`,
-  `call.rs` (MatrixRTC signalling and media keys), `threads.rs`, `spaces.rs`, `members.rs`,
-  `room_admin.rs`, `directory.rs`, `settings.rs`, `devices.rs`, and `notifications.rs`.
+  `call.rs` (MatrixRTC signalling and media keys), and one module per feature, such as `search.rs`,
+  `polls.rs`, `room_settings.rs` or `history.rs`. A feature has its own request and update enums,
+  carried by one variant each of `Command` and `Event`.
 - **`crates/ferrune-call`** — call media: a LiveKit room with per-participant end-to-end
   encryption, platform audio devices, camera capture, and screen capture on Linux, macOS, and
   Windows. It depends on neither Rune nor matrix-rust-sdk; `ferrune-core` owns who is in a call
   and the media keys.
+- **`crates/ferrune-l10n`** — localization, used by the engine and the application: message
+  lookup, plural rules, dates, and the translations as PO files. Its documentation says how to
+  write and translate messages. **`crates/ferrune-l10n-tool`** extracts the messages from the
+  sources and checks the translations.
 - **`crates/ferrune`** — the Rune application. `app.rs` holds the UI state and applies engine
   events; `theme.rs` carries the Compound tokens and type scale; `icons.rs` the Compound icons;
-  `ui/` the shell, room list, room view, message rows, call view, thread and room-info panels,
-  settings, dialogs, login, and widgets. The engine's sink forwards events through
+  `ui/` the shell, room list, room view, message rows, call view, panels, settings, dialogs, login,
+  and widgets, with one file per feature named after its engine module; `update.rs` the updater,
+  compiled only on Windows and macOS. The engine's sink forwards events through
   `AppHandle::update`, keeping state mutation on the UI thread.
 
 The UI talks to the engine only through `ferrune_core::Command` and receives only
@@ -103,17 +149,22 @@ windowing libraries at runtime:
 
 - `libxkbcommon` and `libwayland-client` (Wayland).
 - For X11: `libxkbcommon-x11` and a Vulkan driver such as `mesa-vulkan-drivers`.
+- For audio, voice messages and video: GStreamer with its base and good plugins, and libav for
+  H.264 and AAC. Without them, media can only be downloaded.
 
 ```sh
 # Debian/Ubuntu
 sudo apt install libxkbcommon0 libwayland-client0 libxkbcommon-x11-0 \
-  mesa-vulkan-drivers gnome-keyring
+  mesa-vulkan-drivers gnome-keyring gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+  gstreamer1.0-libav
 
 # Fedora
-sudo dnf install libxkbcommon wayland libxkbcommon-x11 mesa-vulkan-drivers gnome-keyring
+sudo dnf install libxkbcommon wayland libxkbcommon-x11 mesa-vulkan-drivers gnome-keyring \
+  gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugin-libav
 
 # Arch
-sudo pacman -S libxkbcommon wayland libxkbcommon-x11 mesa vulkan-icd-loader gnome-keyring
+sudo pacman -S libxkbcommon wayland libxkbcommon-x11 mesa vulkan-icd-loader gnome-keyring \
+  gst-plugins-base gst-plugins-good gst-libav
 ```
 
 ### macOS
@@ -149,8 +200,8 @@ Logging goes to the platform's log directory (see below); set `RUST_LOG` to filt
 ## Testing
 
 Unit tests cover pure conversion and helper code. Integration tests under
-`crates/ferrune-core/tests/` exercise the engine against a real homeserver and are ignored by
-default:
+`crates/ferrune-core/tests/` exercise the engine against a real homeserver, one file per feature,
+and are ignored by default. `call` also needs a LiveKit server:
 
 ```sh
 cargo test --workspace
@@ -160,14 +211,26 @@ cargo test -p ferrune-core --test live -- --ignored
 ### Headless UI scenes
 
 Every screen can be rendered without a window server. Scenes live in
-`crates/ferrune/src/ui/scenes.rs`: `login`, `credentials`, `home`, `verify`, `emoji`, and `reply`.
+`crates/ferrune/src/ui/scenes.rs`; an unknown scene name lists them all.
 
 ```sh
 cargo run -p ferrune -- --snap target/snaps/home.png --scene home --size 1280x820
 cargo run -p ferrune -- --snap target/snaps/login.png --scene login --size 1280x820
 ```
 
+Scenes are in English unless `FERRUNE_LANG` names another language, such as `FERRUNE_LANG=de`.
 Pass `--tree target/snaps/home.json` alongside `--snap` to dump the element tree for inspection.
+
+### Translations
+
+`cargo test --workspace` fails when a message in the sources isn't in the translation template or a
+translation is broken. After changing messages, bring the files in `crates/ferrune-l10n/po/` up to
+date; `check` runs the same checks on their own:
+
+```sh
+cargo run -p ferrune-l10n-tool -- update
+cargo run -p ferrune-l10n-tool -- check
+```
 
 ### Local homeserver
 
@@ -190,8 +253,8 @@ docker run -d --name ferrune-hs \
   ghcr.io/matrix-construct/tuwunel:latest
 ```
 
-In Ferrune, sign in with homeserver `http://localhost:6167` and server name `localhost`. Register
-test accounts through the `m.login.registration_token` UIA flow with the token above.
+In Ferrune, choose "Create account", enter the homeserver `http://localhost:6167`, and use the
+registration token above.
 
 ## Packaging
 
@@ -234,6 +297,10 @@ Signing is optional and off by default. Add repository secrets to sign releases:
 
 Unset secrets leave macOS packages ad-hoc signed and Windows packages unsigned.
 
+Installed copies on Windows and macOS update themselves from a signed manifest in the latest
+release. `packaging/update/public-keys` explains how to create its key and the
+`UPDATE_SIGNING_KEY` secret. Until both exist, Ferrune only links to new releases.
+
 `rune bundle` takes a single icon and category for every target. The manifest points at the 1024 px
 PNG (used by Linux and MSIX) and the FreeDesktop category; macOS release builds should override
 these with an `.icns` or Icon Composer icon and `--category public.app-category.social-networking`.
@@ -256,7 +323,7 @@ the platform conventions:
 | | Linux (XDG) | macOS | Windows |
 |---|---|---|---|
 | Data (encrypted SDK stores) | `$XDG_DATA_HOME/im.ferrune.Ferrune` (`~/.local/share`) | `~/Library/Application Support/im.ferrune.Ferrune` | `%APPDATA%\im.ferrune.Ferrune` |
-| Cache | `$XDG_CACHE_HOME/im.ferrune.Ferrune` (`~/.cache`) | `~/Library/Caches/im.ferrune.Ferrune` | `%LOCALAPPDATA%\im.ferrune.Ferrune\Cache` |
+| Cache (media, map tiles) | `$XDG_CACHE_HOME/im.ferrune.Ferrune` (`~/.cache`) | `~/Library/Caches/im.ferrune.Ferrune` | `%LOCALAPPDATA%\im.ferrune.Ferrune\Cache` |
 | State | `$XDG_STATE_HOME/im.ferrune.Ferrune` (`~/.local/state`) | `~/Library/Application Support/im.ferrune.Ferrune` | `%LOCALAPPDATA%\im.ferrune.Ferrune` |
 | Logs | `$XDG_STATE_HOME/im.ferrune.Ferrune/logs` | `~/Library/Logs/im.ferrune.Ferrune` | `%LOCALAPPDATA%\im.ferrune.Ferrune\Logs` |
 

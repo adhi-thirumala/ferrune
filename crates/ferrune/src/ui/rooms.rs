@@ -3,9 +3,10 @@
 use std::{borrow::Cow, sync::Arc};
 
 use ferrune_core::{
-    Command, SyncStatus,
+    Command, KnockRequest, SyncStatus,
     vm::{DeviceTrust, Recovery, RoomFilter, RoomSummary},
 };
+use ferrune_l10n::tr;
 use rune::{Cursor, El, ScrollPos, Tx, col, el, icon, row, text};
 
 use crate::{
@@ -13,7 +14,7 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
-        spaces, time,
+        location, search, spaces, time,
         widgets::{avatar, badge, dot, field, icon_button},
     },
 };
@@ -27,7 +28,7 @@ pub fn space_bar(s: &State, session: &Session, t: &Theme) -> El {
     let user = el()
         .key("account-trigger")
         .role("button")
-        .label("User menu")
+        .label(tr!("User menu"))
         .focusable(true)
         .cursor(Cursor::Pointer)
         .child(avatar(s, t, &account.user_id, name, account.avatar.as_ref(), 32.0))
@@ -50,12 +51,12 @@ pub fn space_bar(s: &State, session: &Session, t: &Theme) -> El {
 }
 
 pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
-    let search = row()
+    let search_field = row()
         .px(8.0)
         .gap(8.0)
         .center_y()
         .child(
-            field(t, "room-search", &session.search, "Search", font::BODY_MD)
+            field(t, "room-search", &session.search, tr!("Search"), font::BODY_MD)
                 .h(36.0)
                 .pl(36.0)
                 .on_edit_opt(|s: &mut State| s.session_mut().map(|s| &mut s.search))
@@ -72,9 +73,9 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
         .h(48.0)
         .px(16.0)
         .center_y()
-        .child(text(spaces::title(session).unwrap_or("Home")).font(font::HEADING_SM).color(t.text_primary).grow(1.0).shrink().truncate())
+        .child(text(spaces::title(session).unwrap_or(tr!("Home"))).font(font::HEADING_SM).color(t.text_primary).grow(1.0).shrink().truncate())
         .child(sync_indicator(t, session.sync))
-        .child(icon_button(t, "compose-trigger", &icons::COMPOSE, "Add", 32.0).on_press(|s: &mut State| {
+        .child(icon_button(t, "compose-trigger", &icons::COMPOSE, tr!("Add"), 32.0).on_press(|s: &mut State| {
             if let Some(session) = s.session_mut() {
                 session.compose_menu = !session.compose_menu;
             }
@@ -90,11 +91,15 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
         .gap(4.0)
         .fill(t.bg_canvas)
         .border_sides([0.0, 1.0, 0.0, 0.0], t.separator)
-        .child(search)
+        .child(search_field)
         .child(header)
-        .child(chips);
+        .child(chips)
+        .children(search::room_list_entry(t, session));
     if let Some(banner) = security_banner(t, session) {
         panel = panel.child(banner);
+    }
+    if let Some(reminder) = location::reminder(session, t) {
+        panel = panel.child(reminder);
     }
     panel.child(list(s, session, t))
 }
@@ -102,11 +107,25 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
 fn sync_indicator(t: &Theme, status: SyncStatus) -> El {
     let (label, color) = match status {
         SyncStatus::Running => return el(),
-        SyncStatus::Connecting => ("Syncing…", t.text_secondary),
-        SyncStatus::Offline => ("Offline", t.text_secondary),
-        SyncStatus::Error => ("Reconnecting…", t.text_critical),
+        SyncStatus::Connecting => (tr!("Syncing…"), t.text_secondary),
+        SyncStatus::Offline => (tr!("Offline"), t.text_secondary),
+        SyncStatus::Error => (tr!("Reconnecting…"), t.text_critical),
     };
     text(label).role("status").font(font::BODY_SM).color(color).mr(8.0)
+}
+
+/// The filter's element key part, kept apart from its translated label.
+fn filter_key(filter: RoomFilter) -> &'static str {
+    match filter {
+        RoomFilter::All => "All",
+        RoomFilter::Unreads => "Unreads",
+        RoomFilter::People => "People",
+        RoomFilter::Rooms => "Rooms",
+        RoomFilter::Mentions => "Mentions",
+        RoomFilter::Invites => "Invites",
+        RoomFilter::Favourites => "Favourites",
+        RoomFilter::LowPriority => "Low priority",
+    }
 }
 
 fn chip(t: &Theme, session: &Session, filter: RoomFilter) -> El {
@@ -117,7 +136,7 @@ fn chip(t: &Theme, session: &Session, filter: RoomFilter) -> El {
         (t.bg_canvas, t.text_primary, t.border_interactive_secondary)
     };
     row()
-        .key(format!("filter-{}", filter.label()))
+        .key(format!("filter-{}", filter_key(filter)))
         .role("button")
         .a11y_selected(selected)
         .focusable(true)
@@ -141,22 +160,22 @@ fn chip(t: &Theme, session: &Session, filter: RoomFilter) -> El {
 fn security_banner(t: &Theme, session: &Session) -> Option<El> {
     let security = session.security;
     let (title, body, action, open): (&str, &str, &str, fn(&mut State)) = match (security.trust, security.recovery) {
-        (DeviceTrust::Unverified, _) if security.has_other_devices || security.recovery != Recovery::Disabled => (
-            "Verify this device",
-            "Verify to access your encrypted message history and show other users you trust this device.",
-            "Verify",
+        (DeviceTrust::Unverified, _) => (
+            tr!("Verify this device"),
+            tr!("Verify to access your encrypted message history and show other users you trust this device."),
+            tr!("Verify"),
             |s| set_dialog(s, Dialog::ConfirmIdentity),
         ),
         (DeviceTrust::Verified, Recovery::Disabled) => (
-            "Set up recovery",
-            "Generate a recovery key to restore your encrypted history if you lose all your devices.",
-            "Set up",
+            tr!("Set up recovery"),
+            tr!("Generate a recovery key to restore your encrypted history if you lose all your devices."),
+            tr!("Set up"),
             |s| s.send(Command::EnableRecovery),
         ),
         (DeviceTrust::Verified, Recovery::Incomplete) => (
-            "Your key storage is out of sync",
-            "Enter your recovery key to keep access to your encrypted messages.",
-            "Enter recovery key",
+            tr!("Your key storage is out of sync"),
+            tr!("Enter your recovery key to keep access to your encrypted messages."),
+            tr!("Enter recovery key"),
             |s| set_dialog(s, Dialog::EnterRecoveryKey { key: rune::TextEdit::default().secure(), busy: false }),
         ),
         _ => return None,
@@ -194,10 +213,10 @@ fn set_dialog(s: &mut State, dialog: Dialog) {
 fn list(s: &State, session: &Session, t: &Theme) -> El {
     if session.rooms.is_empty() {
         let message = match (session.room_count, session.filter, session.search.text.trim().is_empty()) {
-            (None, _, _) => "Loading your rooms…",
-            (_, _, false) => "No rooms match your search",
-            (_, RoomFilter::All, _) => "You're not in any rooms yet",
-            _ => "No rooms match this filter",
+            (None, _, _) => tr!("Loading your rooms…"),
+            (_, _, false) => tr!("No rooms match your search"),
+            (_, RoomFilter::All, _) => tr!("You're not in any rooms yet"),
+            _ => tr!("No rooms match this filter"),
         };
         return col().grow(1.0).center().child(text(message).font(font::BODY_MD).color(t.text_secondary));
     }
@@ -271,13 +290,16 @@ fn room_row(s: &State, session: &Session, room: &Arc<RoomSummary>, t: &Theme) ->
         .center_y()
         .child(text(room.name.as_ref()).font(name_font).color(t.text_primary).grow(1.0).shrink().truncate())
         .child(text(timestamp).font(font::BODY_XS).color(if unread { t.text_accent } else { t.text_secondary }));
-    let preview: Cow<'_, str> = match (&room.latest, room.is_invite) {
-        (_, true) => Cow::Borrowed("Invitation"),
-        (Some(latest), _) => match &latest.sender {
-            Some(sender) => Cow::Owned(format!("{sender}: {}", latest.text)),
+    let draft = session.features.composer.drafts.get(&room.id).filter(|_| !selected && !room.is_invite);
+    let preview: Cow<'_, str> = match (&room.latest, room.is_invite, room.knocked) {
+        _ if let Some(draft) = draft => Cow::Owned(tr!("Draft: {message}", message = draft)),
+        (_, true, _) => Cow::Borrowed(tr!("Invitation")),
+        (_, _, true) => Cow::Borrowed(tr!("Request to join sent")),
+        (Some(latest), _, _) => match &latest.sender {
+            Some(sender) => Cow::Owned(tr!("{sender}: {message}", sender, message = latest.text.as_ref())),
             None => Cow::Borrowed(latest.text.as_ref()),
         },
-        (None, _) => Cow::Borrowed(""),
+        (None, _, _) => Cow::Borrowed(""),
     };
     let mut bottom = row().gap(8.0).center_y().child(
         text(preview).font(font::BODY_SM).color(if room.latest.as_ref().is_some_and(|l| l.failed) { t.text_critical } else { t.text_secondary }).grow(1.0).shrink().truncate(),
@@ -345,25 +367,39 @@ pub fn room_menu(t: &Theme, room: &RoomSummary, layer: &mut Vec<El>) {
     if room.is_invite {
         let (a, b) = (id.clone(), id.clone());
         menu = menu
-            .item(item("Accept invite", &icons::CHECK).on_select(move |s: &mut State| s.send(Command::JoinRoom(a.clone()))))
-            .item(item("Decline invite", &icons::CLOSE).danger(true).on_select(move |s: &mut State| s.send(Command::LeaveRoom(b.clone()))));
+            .item(item(tr!("Accept invite"), &icons::CHECK).on_select(move |s: &mut State| s.send(Command::JoinRoom(a.clone()))))
+            .item(item(tr!("Decline invite"), &icons::CLOSE).danger(true).on_select(move |s: &mut State| crate::ui::room_settings::leave_now(s, b.clone())));
+    } else if room.knocked {
+        menu = menu.item(
+            item(tr!("Cancel request"), &icons::LEAVE)
+                .on_select(move |s: &mut State| s.send(Command::Knock(KnockRequest::Cancel { room: id.clone() }))),
+        );
     } else {
         let unread = room.is_unread();
         let favourite = room.favourite;
-        let (a, b, c) = (id.clone(), id.clone(), id.clone());
+        let (a, b, c, d) = (id.clone(), id.clone(), id.clone(), id.clone());
         menu = menu
             .item(
-                item(if unread { "Mark as read" } else { "Mark as unread" }, &icons::MARK_AS_UNREAD)
+                item(if unread { tr!("Mark as read") } else { tr!("Mark as unread") }, &icons::MARK_AS_UNREAD)
                     .on_select(move |s: &mut State| s.send(Command::SetMarkedUnread { room: a.clone(), unread: !unread })),
             )
             .item(
                 item(
-                    if favourite { "Remove from favourites" } else { "Favourite" },
+                    if favourite { tr!("Remove from favourites") } else { tr!("Favourite") },
                     if favourite { &icons::FAVOURITE_SOLID } else { &icons::FAVOURITE },
                 )
                 .on_select(move |s: &mut State| s.send(Command::SetFavourite { room: b.clone(), favourite: !favourite })),
             )
-            .item(item("Leave room", &icons::LEAVE).danger(true).on_select(move |s: &mut State| s.send(Command::LeaveRoom(c.clone()))));
+            .item({
+                let (id, name) = (room.id.clone(), room.name.clone());
+                item(tr!("Add to space…"), &icons::SPACE).on_select(move |s: &mut State| spaces::open_add_to_space(s, id.clone(), name.clone()))
+            })
+            .item({
+                let (id, name) = (room.id.clone(), room.name.clone());
+                item(tr!("Remove from space"), &icons::MINUS).on_select(move |s: &mut State| spaces::open_remove_from_space(s, id.clone(), name.clone()))
+            })
+            .item(item(tr!("Settings"), &icons::SETTINGS).on_select(move |s: &mut State| crate::ui::room_settings::open(s, d.clone())))
+            .item(item(tr!("Leave room"), &icons::LEAVE).danger(true).on_select(move |s: &mut State| crate::ui::room_settings::open_leave(s, c.clone())));
     }
     menu.build_overlay(&t.kit(), layer);
 }
