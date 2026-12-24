@@ -15,6 +15,8 @@ mod secrets;
 mod sounds;
 mod theme;
 mod ui;
+#[cfg(any(windows, target_os = "macos", test))]
+mod update;
 
 use std::sync::Arc;
 
@@ -26,6 +28,8 @@ use crate::{app::State, desktop::Desktop};
 const APP_ID: &str = "im.ferrune.Ferrune";
 
 fn main() {
+    #[cfg(any(windows, target_os = "macos"))]
+    update::startup();
     let headless = rune::is_headless();
     rune::set_app_id(APP_ID);
     if !headless {
@@ -93,6 +97,11 @@ fn main() {
             s.desktop.apply_fonts(tx);
             s.send(Command::Restore);
         });
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let (app, dirs) = (handle.clone(), dirs.clone());
+            handle.update(move |s: &mut State, _| update::start(s, app, &dirs));
+        }
     });
     app.run();
 }

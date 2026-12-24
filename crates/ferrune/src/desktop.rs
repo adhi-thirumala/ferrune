@@ -391,6 +391,12 @@ impl Desktop {
         self.focused
     }
 
+    /// The saved preferences, for the updater to keep its own with.
+    #[cfg(any(windows, target_os = "macos"))]
+    pub fn store(&self) -> Arc<Mutex<Prefs>> {
+        self.store.clone()
+    }
+
     pub fn has_tray(&self) -> bool {
         self.tray.is_some()
     }
@@ -663,6 +669,8 @@ pub fn on_window(s: &mut State, window: WindowHandle) {
 
 pub fn on_focus(s: &mut State, focused: bool, _: &mut Tx) {
     s.desktop.focused = focused;
+    #[cfg(any(windows, target_os = "macos", test))]
+    s.updates.set_focused(focused);
     navigate::on_focus(s);
 }
 

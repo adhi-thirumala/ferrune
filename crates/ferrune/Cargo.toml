@@ -22,6 +22,20 @@ emojis.workspace = true
 robius-location.workspace = true
 ruma.workspace = true
 
+# The updater. Linux packages leave updates to their package manager.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rune-update.workspace = true
+base64.workspace = true
+
+# The Windows installer is Ferrune itself with a payload attached (`rune bundle --format win-setup`).
+[target.'cfg(windows)'.dependencies]
+rune-update = { workspace = true, features = ["win-install"] }
+
+[dev-dependencies]
+rune-update = { workspace = true, features = ["packaging"] }
+base64.workspace = true
+tempfile.workspace = true
+
 [lints]
 workspace = true
 

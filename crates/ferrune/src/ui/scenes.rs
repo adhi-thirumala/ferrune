@@ -48,6 +48,9 @@ use crate::{
     },
 };
 
+#[cfg(any(windows, target_os = "macos", test))]
+use crate::update::Status as Update;
+
 type Scene = (&'static str, fn(&mut State));
 
 pub const SCENES: &[Scene] = &[
@@ -726,6 +729,21 @@ pub const SCENES: &[Scene] = &[
             video: true,
         });
     }),
+    // Updates
+    #[cfg(any(windows, target_os = "macos", test))]
+    ("update-popup", |s| popup(s, Update::Available { version: "0.2.0".into(), installs: true })),
+    #[cfg(any(windows, target_os = "macos", test))]
+    ("update-popup-release", |s| popup(s, Update::Available { version: "0.2.0".into(), installs: false })),
+    #[cfg(any(windows, target_os = "macos", test))]
+    ("update-popup-progress", |s| popup(s, Update::Downloading { version: "0.2.0".into(), fraction: Some(0.42) })),
+    #[cfg(any(windows, target_os = "macos", test))]
+    ("update-popup-ready", |s| popup(s, Update::Ready { version: "0.2.0".into() })),
+    #[cfg(any(windows, target_os = "macos", test))]
+    ("update-popup-failed", |s| popup(s, Update::Failed { version: Some("0.2.0".into()), error: "checksum mismatch".into() })),
+    #[cfg(any(windows, target_os = "macos", test))]
+    ("update-help", |s| updates(s, Tab::Help, Update::Available { version: "0.2.0".into(), installs: true })),
+    #[cfg(any(windows, target_os = "macos", test))]
+    ("update-preferences", |s| updates(s, Tab::Preferences, Update::UpToDate)),
     // Shared places
     ("location-ask", |s| places(s, false)),
     ("location", |s| places(s, true)),
@@ -1758,6 +1776,18 @@ pub fn home(s: &mut State) {
         switcher: None,
         features: Default::default(),
     }));
+}
+
+#[cfg(any(windows, target_os = "macos", test))]
+fn popup(s: &mut State, status: Update) {
+    home(s);
+    s.updates.status = status;
+}
+
+#[cfg(any(windows, target_os = "macos", test))]
+fn updates(s: &mut State, tab: Tab, status: Update) {
+    settings(s, tab);
+    s.updates.status = status;
 }
 
 /// The settings dialog on `tab`, with what the engine reports for a password account.
