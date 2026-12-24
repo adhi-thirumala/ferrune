@@ -158,13 +158,13 @@ pub const SCENES: &[Scene] = &[
         verification(s, true, VerificationStage::Cancelled("The verification timed out. Start it again when both sides are ready.".into()))
     }),
     ("reset-identity", |s| reset(s, ResetStep::Confirm)),
-    ("reset-password", |s| {
+    ("reset-identity-password", |s| {
         let error = Some("That password isn't right. Try again.".into());
         reset(s, ResetStep::Password { password: TextEdit::default().secure(), error })
     }),
-    ("reset-approve", |s| reset(s, ResetStep::Approve("https://account.example.org/reset".into()))),
-    ("reset-working", |s| reset(s, ResetStep::Working)),
-    ("reset-failed", |s| reset(s, ResetStep::Failed("Your identity couldn't be reset: the server didn't answer in time".into()))),
+    ("reset-identity-approve", |s| reset(s, ResetStep::Approve("https://account.example.org/reset".into()))),
+    ("reset-identity-working", |s| reset(s, ResetStep::Working)),
+    ("reset-identity-failed", |s| reset(s, ResetStep::Failed("Your identity couldn't be reset: the server didn't answer in time".into()))),
     ("identity-changed", |s| identity_changed(s, true)),
     ("identity-reset", |s| identity_changed(s, false)),
     ("receipts", |s| {
