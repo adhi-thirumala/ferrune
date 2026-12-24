@@ -67,14 +67,16 @@ impl Value for Problem {
 
 /// A [`Problem`] in our words, written as the `tr!` that shows it:
 /// `problem!(tr!("{alias} is already in use", alias))`.
+///
+/// The definition doesn't name `tr!`, as the search for messages would take it for a call.
 macro_rules! problem {
-    (tr!($text:literal $(,)?)) => {
-        $crate::problem::Problem::new(::ferrune_l10n::tr!($text), $text)
+    ($translate:ident!($text:literal $(,)?)) => {
+        $crate::problem::Problem::new(::ferrune_l10n::$translate!($text), $text)
     };
-    (tr!($text:literal, $($name:ident $(= $value:expr)?),+ $(,)?)) => {{
+    ($translate:ident!($text:literal, $($name:ident $(= $value:expr)?),+ $(,)?)) => {{
         $(let $name = &$crate::problem::problem!(@value $name $(= $value)?);)+
         $crate::problem::Problem::new(
-            ::ferrune_l10n::tr!($text, $($name = $crate::problem::Value::shown($name)),+),
+            ::ferrune_l10n::$translate!($text, $($name = $crate::problem::Value::shown($name)),+),
             format!($text, $($name = $crate::problem::Value::log($name)),+),
         )
     }};
