@@ -176,8 +176,9 @@ jobs:
         env:
           RUNE_REV: ${{ needs.version.outputs.rune_rev }}
         run: |
-          if ! command -v rune >/dev/null 2>&1; then
-            cargo install --git https://github.com/anomalyco/rune --rev "$RUNE_REV" --locked rune-cli
+          # Run it: a cached binary can be there but built for another CPU.
+          if ! rune bundle --help >/dev/null 2>&1; then
+            cargo install --git https://github.com/anomalyco/rune --rev "$RUNE_REV" --locked --force rune-cli
           fi
 
       - name: Install NASM
