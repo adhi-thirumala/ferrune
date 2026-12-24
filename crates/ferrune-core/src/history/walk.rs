@@ -1,8 +1,9 @@
 //! Walks a room's history from its newest event back to its start.
 //!
-//! Events come from the SDK's event cache as far as it reaches, and from the server for the gaps
-//! in it and everything older. The cache is only read: paginating it instead would load the whole
-//! history into the room's open timeline.
+//! It starts with the server's newest page, as what was just sent may not have synced yet. From
+//! there events come from the SDK's event cache as far as it reaches, and from the server for the
+//! gaps in it and everything older. The cache is only read: paginating it instead would load the
+//! whole history into the room's open timeline.
 
 use std::{
     collections::{HashSet, hash_map::RandomState},
@@ -42,7 +43,7 @@ pub(super) enum Scope {
 
 /// Where the next page comes from.
 enum Next {
-    /// The newest cached chunk.
+    /// The server's newest events, down to the newest cached chunk.
     Newest,
     Cached(Box<Chunk>),
     /// The server, from this token, until it reaches the cached chunk `older`.
@@ -94,7 +95,7 @@ impl Walker {
             let mut exhausted = self.exhausted;
             let (events, next) = match &self.next {
                 Next::End => return Ok(None),
-                Next::Newest => (Vec::new(), after(self.cached(None).await?, &oldest, exhausted)),
+                Next::Newest => (Vec::new(), Next::Server { from: None, older: self.cached(None).await? }),
                 Next::Cached(chunk) => {
                     let older = match chunk.previous {
                         Some(_) => self.cached(Some(chunk.identifier)).await?,
@@ -110,7 +111,16 @@ impl Walker {
                     }
                 }
                 Next::Server { from, older } => {
-                    let page = self.room.messages(self.options(from.as_deref())).await?;
+                    let page = match (self.room.messages(self.options(from.as_deref())).await, older) {
+                        (Ok(page), _) => page,
+                        // Offline, what is cached will do for a start.
+                        (Err(err), Some(older)) if from.is_none() => {
+                            warn!("history starts at the newest cached event: {err}");
+                            self.next = Next::Cached(older.clone());
+                            continue;
+                        }
+                        (Err(err), _) => return Err(err),
+                    };
                     oldest = last(&page.chunk).or(oldest);
                     exhausted = page.end.is_none() || page.end == *from;
                     let bridged = older.as_ref().is_some_and(|chunk| overlaps(chunk, &page.chunk));

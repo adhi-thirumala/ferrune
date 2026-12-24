@@ -132,7 +132,8 @@ fn browse(encrypted: bool) {
     let mut fresh = Device::login("alice again", &alice);
     fresh.wait("the room", |m| m.summary(&room).map(drop));
     fresh.send(Command::OpenRoom(room.clone()));
-    fresh.wait("the newest messages", |m| m.message(&room, "message 36").map(drop));
+    fresh.send(Command::Paginate);
+    fresh.wait("the newest messages", |m| m.events(&room).next().map(drop));
     fresh.send(Command::History(HistoryRequest::OpenFiles(room.clone())));
     let files = all_files(&mut fresh, FileTab::Files);
     assert_eq!((files.media.len(), files.files.len()), (44, 5), "redacted files stay gone");
