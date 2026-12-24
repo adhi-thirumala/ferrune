@@ -30,6 +30,7 @@ fn new_message_raises_a_notification() {
 
     a.send(Command::JoinRoom(Arc::from(room_ref)));
     a.wait("joined DM", |m| m.summary(room_ref).filter(|r| !r.is_invite && r.is_dm).map(drop));
+    b.wait("Bob's own room", |m| m.summary(room_ref).map(drop));
     b.send(Command::OpenRoom(Arc::from(room_ref)));
     b.wait("Alice joined, as Bob sees it", |m| m.room.as_ref().filter(|d| d.joined_members == 2).map(drop));
     b.send(Command::Send { body: "Ping from Bob".into(), reply_to: None, mentions: Box::new([]) });

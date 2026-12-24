@@ -26,6 +26,7 @@ fn privacy_switches_keep_receipts_and_typing_private() {
     a.wait("invite", |m| m.summary(room_ref).filter(|r| r.is_invite).map(drop));
     a.send(Command::JoinRoom(Arc::from(room_ref)));
     a.wait("joined", |m| m.summary(room_ref).filter(|r| !r.is_invite).map(drop));
+    b.wait("Bob's own room", |m| m.summary(room_ref).map(drop));
     b.send(Command::OpenRoom(Arc::from(room_ref)));
     b.wait("Bob sees Alice joined", |m| m.room.as_ref().filter(|d| d.joined_members == 2).map(drop));
 

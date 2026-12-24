@@ -177,6 +177,7 @@ fn contact_verified_by_code_then_changes_identity() {
     a.send(Command::JoinRoom(room.clone()));
     a.wait("joined DM", |m| m.summary(&room).filter(|r| !r.is_invite && r.encrypted).map(drop));
     a.send(Command::OpenRoom(room.clone()));
+    b.wait("Bob's own room", |m| m.summary(&room).map(drop));
     b.send(Command::OpenRoom(room.clone()));
     b.wait("Alice in the room", |m| m.room.as_ref().filter(|d| d.joined_members == 2).map(drop));
 
