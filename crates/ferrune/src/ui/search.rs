@@ -139,7 +139,7 @@ fn start(s: &mut State) {
 fn open(s: &mut State, everywhere: bool, typed: Option<String>, tx: &mut Tx) {
     let Some(session) = s.session_mut() else { return };
     let search = &mut session.features.search;
-    let room = session.room.as_ref().filter(|room| room.details.as_ref().is_some_and(|details| !details.is_invite));
+    let room = session.room.as_ref().filter(|room| room.details.as_ref().is_none_or(|details| !details.is_invite));
     search.dialog = room.is_none();
     search.everywhere = everywhere || search.dialog;
     // What was searched in another room is of no use here.
@@ -509,4 +509,148 @@ fn highlighted(t: &Theme, message: &Highlighted) -> El {
         .map(|range| Span::new(range.start as usize, range.end as usize).color(t.text_on_solid).bg(t.bg_accent, 2.0))
         .collect::<Vec<_>>();
     rich(message.text.as_ref(), spans).font(font::BODY_MD).color(t.text_primary).wrap().max_lines(4)
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{
+        Env, Mods, Runtime,
+        a11y::{Action, ActionData},
+    };
+
+    use super::*;
+    use crate::ui::{self, scenes::SCENES};
+
+    const DESIGN: &str = "!design:example.org";
+    const BOB: &str = "!bob:example.org";
+
+    fn scene(name: &str) -> Runtime<State> {
+        let mut state = State::new(None, crate::desktop::Desktop::new(rune::prefs::Prefs::memory(), "logs".into()));
+        SCENES.iter().find(|(scene, _)| *scene == name).expect("scene").1(&mut state);
+        let mut rt = Runtime::new(state, ui::view, (1280.0, 820.0), Env { system_dark: false, scale: 1.0 });
+        rt.frame(0.0);
+        rt
+    }
+
+    fn search(rt: &Runtime<State>) -> &SearchState {
+        &rt.state.session().expect("session").features.search
+    }
+
+    fn panel_open(rt: &Runtime<State>) -> bool {
+        rt.state.session().and_then(|s| s.room.as_ref()).is_some_and(|room| room.right.open == Panel::Search)
+    }
+
+    fn command_f(rt: &mut Runtime<State>) {
+        let key = KeyEvent { key: Key::Command('f'), mods: Mods { cmd: true, ..Mods::default() } };
+        rt.update(move |s, tx| {
+            ui::on_key(s, &key, tx);
+        });
+        rt.frame(0.0);
+    }
+
+    fn act(rt: &mut Runtime<State>, key: &str, action: Action, data: Option<ActionData>) {
+        assert!(rt.accessibility_action(key, action, data), "{key} is there");
+        rt.frame(0.0);
+    }
+
+    fn typed(rt: &mut Runtime<State>, text: &str) {
+        act(rt, FIELD, Action::SetValue, Some(ActionData::Value(text.into())));
+    }
+
+    fn hit(room: &str, event: &str, ts: i64) -> SearchHit {
+        SearchHit {
+            room: room.into(),
+            room_name: "Room".into(),
+            room_avatar: None,
+            event: event.into(),
+            sender: "@bob:example.org".into(),
+            sender_name: "Bob".into(),
+            sender_avatar: None,
+            ts,
+            text: Highlighted { text: event.into(), matches: Box::new([]) },
+        }
+    }
+
+    fn answer(rt: &mut Runtime<State>, query: SearchQuery, append: bool, hits: Vec<SearchHit>, more: bool) {
+        rt.update(move |s, tx| apply(s, SearchUpdate::Page { query, append, hits, more, server_error: None }, tx));
+        rt.frame(0.0);
+    }
+
+    fn found(rt: &Runtime<State>) -> Vec<&str> {
+        search(rt).hits.iter().map(|hit| &*hit.event).collect()
+    }
+
+    #[test]
+    fn command_f_searches_the_open_room_and_escape_returns() {
+        let mut rt = scene("home");
+        command_f(&mut rt);
+        assert!(panel_open(&rt));
+        typed(&mut rt, "lunch");
+        assert_eq!(search(&rt).query, Some(SearchQuery { room: Some(DESIGN.into()), text: "lunch".into() }));
+        act(&mut rt, "search-scope-all", Action::Click, None);
+        assert_eq!(search(&rt).query, Some(SearchQuery { room: None, text: "lunch".into() }));
+
+        act(&mut rt, FIELD, Action::Focus, None);
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        rt.frame(0.0);
+        assert!(!panel_open(&rt));
+    }
+
+    #[test]
+    fn late_answers_to_a_previous_search_are_ignored() {
+        let mut rt = scene("home");
+        command_f(&mut rt);
+        typed(&mut rt, "lunch");
+        let lunch = search(&rt).query.clone().expect("searching");
+        answer(&mut rt, lunch.clone(), false, vec![hit(DESIGN, "$1", 10), hit(DESIGN, "$2", 5)], true);
+        // Older messages indexed later, and one that belongs between.
+        answer(&mut rt, lunch.clone(), true, vec![hit(DESIGN, "$3", 7)], false);
+        assert_eq!(found(&rt), ["$1", "$3", "$2"]);
+
+        typed(&mut rt, "dinner");
+        answer(&mut rt, lunch.clone(), true, vec![hit(DESIGN, "$4", 1)], false);
+        assert_eq!(found(&rt), ["$1", "$3", "$2"], "kept until dinner is answered");
+        // The same search again: what the run before still sends isn't its first page.
+        typed(&mut rt, "lunch");
+        answer(&mut rt, lunch.clone(), true, vec![hit(DESIGN, "$4", 1)], false);
+        answer(&mut rt, lunch, false, vec![hit(DESIGN, "$1", 10)], false);
+        assert_eq!(found(&rt), ["$1"]);
+    }
+
+    #[test]
+    fn deleted_results_disappear_and_edited_ones_change() {
+        let mut rt = scene("search");
+        let (gone, edited) = (search(&rt).hits[0].event.clone(), search(&rt).hits[1].event.clone());
+        let text = Highlighted { text: "new text".into(), matches: Box::new([]) };
+        let (deleted, changed) = (gone.clone(), edited.clone());
+        rt.update(move |s, tx| {
+            apply(s, SearchUpdate::Changed { event: deleted, text: None }, tx);
+            apply(s, SearchUpdate::Changed { event: changed, text: Some(text) }, tx);
+        });
+        rt.frame(0.0);
+        assert!(!found(&rt).contains(&&*gone));
+        assert_eq!(&*search(&rt).hits.iter().find(|hit| hit.event == edited).expect("still found").text.text, "new text");
+    }
+
+    #[test]
+    fn searching_from_the_room_list_without_a_room_goes_through_results() {
+        let mut rt = scene("search-room-list");
+        rt.update(|s, _| s.session_mut().expect("session").room = None);
+        rt.frame(0.0);
+        act(&mut rt, "room-list-search-messages", Action::Click, None);
+        assert!(search(&rt).dialog);
+        let query = search(&rt).query.clone().expect("searches for what was typed");
+        assert_eq!(query, SearchQuery { room: None, text: "bo".into() });
+        answer(&mut rt, query, false, vec![hit(BOB, "$1", 10), hit(DESIGN, "$2", 5)], false);
+
+        act(&mut rt, "search-hit-$1", Action::Click, None);
+        assert_eq!(rt.state.session().and_then(|s| s.selected.as_deref()), Some(BOB));
+        assert!(!search(&rt).dialog);
+        assert_eq!(found(&rt), ["$1", "$2"]);
+        assert!(panel_open(&rt), "the results stay beside the room");
+
+        // Searching just this room starts afresh.
+        command_f(&mut rt);
+        assert!(!search(&rt).everywhere && search(&rt).hits.is_empty() && search(&rt).field.text.is_empty());
+    }
 }
