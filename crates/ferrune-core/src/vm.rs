@@ -78,6 +78,8 @@ pub struct RoomSummary {
     pub avatar: Option<MediaRef>,
     pub is_dm: bool,
     pub is_invite: bool,
+    /// A join request was sent and is waiting for an admin.
+    pub knocked: bool,
     pub is_space: bool,
     pub encrypted: bool,
     pub favourite: bool,
@@ -168,6 +170,8 @@ pub struct RoomDetails {
     pub can_send: bool,
     pub can_redact_others: bool,
     pub is_invite: bool,
+    /// A join request was sent and is waiting for an admin.
+    pub knocked: bool,
     pub inviter: Option<Arc<str>>,
     /// The room was replaced and nobody should talk in it any more.
     pub tombstoned: bool,
@@ -253,7 +257,7 @@ pub struct EventRow {
 impl EventRow {
     /// State and membership events draw as small centred lines, not message bubbles.
     pub fn is_message(&self) -> bool {
-        !matches!(self.content, Content::State(_))
+        !matches!(self.content, Content::State { .. })
     }
 }
 
@@ -266,10 +270,11 @@ pub enum Content {
     File(Media),
     Sticker(Media),
     Location { body: Arc<str> },
-    Poll { question: Arc<str>, answers: Box<[Arc<str>]> },
+    Poll(Poll),
     Redacted,
     Undecryptable { reason: &'static str },
-    State(Arc<str>),
+    /// A room state change, such as a membership or profile change.
+    State { kind: StateKind, text: Arc<str> },
     Call(Arc<str>),
     Unsupported(Arc<str>),
 }
@@ -286,12 +291,53 @@ impl Content {
             Content::File(m) => caption_or(m, "File"),
             Content::Sticker(m) => caption_or(m, "Sticker"),
             Content::Location { .. } => "Shared location".into(),
-            Content::Poll { question, .. } => format!("Poll: {question}").into(),
+            Content::Poll(poll) => format!("Poll: {}", poll.question).into(),
             Content::Redacted => "Message deleted".into(),
             Content::Undecryptable { .. } => "Unable to decrypt message".into(),
-            Content::State(text) | Content::Call(text) | Content::Unsupported(text) => text.clone(),
+            Content::State { text, .. } | Content::Call(text) | Content::Unsupported(text) => text.clone(),
         }
     }
+}
+
+/// A poll on the timeline, as the card renders it.
+#[derive(Clone, Debug)]
+pub struct Poll {
+    pub question: Arc<str>,
+    pub answers: Box<[PollAnswer]>,
+    /// Selections cast across every answer.
+    pub total_votes: u32,
+    /// Voters see the results before the poll ends.
+    pub disclosed: bool,
+    pub max_selections: u32,
+    pub ended: bool,
+    /// This user may end the poll: it is their own, or they can redact others' events.
+    pub can_end: bool,
+    /// This user may edit the poll: it is their own, still open and nobody has voted.
+    pub can_edit: bool,
+}
+
+/// One answer of a poll, with its current standing.
+#[derive(Clone, Debug)]
+pub struct PollAnswer {
+    /// Identifies the answer in responses; stable across edits.
+    pub id: Arc<str>,
+    pub text: Arc<str>,
+    pub votes: u32,
+    pub mine: bool,
+    /// Among the most-voted answers once the poll has ended.
+    pub winner: bool,
+}
+
+/// What a [`Content::State`] row reports, so the UI can hide membership and profile changes
+/// without reading their text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StateKind {
+    /// Someone joined, left, was invited, removed or banned.
+    Membership,
+    Avatar,
+    DisplayName,
+    /// Any other room state change, always shown.
+    Other,
 }
 
 fn caption_or(media: &Media, fallback: &str) -> Arc<str> {

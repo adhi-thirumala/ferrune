@@ -40,7 +40,6 @@ const POLL: Duration = Duration::from_millis(500);
 pub struct LeaveCheck {
     pub room: Arc<str>,
     pub name: Arc<str>,
-    pub is_space: bool,
     /// Nobody else is in the room.
     pub alone: bool,
     pub rejoin: Rejoin,
@@ -121,7 +120,6 @@ pub(super) async fn check_leave(room: &Room) -> LeaveCheck {
     LeaveCheck {
         room: Arc::from(room.room_id().as_str()),
         name: display_name(room),
-        is_space: room.is_space(),
         alone,
         rejoin,
         last_admin: !alone && last_admin(room, own).await,

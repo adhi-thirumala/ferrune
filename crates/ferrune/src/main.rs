@@ -11,6 +11,7 @@ mod desktop;
 mod icons;
 mod media;
 mod secrets;
+mod sounds;
 mod theme;
 mod ui;
 
@@ -87,7 +88,10 @@ fn main() {
         }
     };
     app = app.init(move || State::new(Some(engine), desktop)).on_ready(move |_| {
-        handle.update(|s: &mut State, _| s.send(Command::Restore));
+        handle.update(|s: &mut State, tx: &mut Tx| {
+            s.desktop.apply_fonts(tx);
+            s.send(Command::Restore);
+        });
     });
     app.run();
 }

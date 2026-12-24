@@ -17,8 +17,8 @@ mod support;
 use std::sync::Arc;
 
 use ferrune_core::{
-    Access, Command, HistoryAccess, NewRoom, Permission, Power, Rejoin, RoomConfig, RoomEdit, RoomSettingsRequest,
-    RoomSettingsUpdate,
+    Access, Command, HistoryAccess, JoinRule, NewRoom, Permission, Power, Rejoin, RoomConfig, RoomEdit, RoomNetworkChoice,
+    RoomSettingsRequest, RoomSettingsUpdate, RoomTypeFilterChoice,
 };
 use matrix_sdk::{
     Client, RoomState,
@@ -42,7 +42,7 @@ fn new_room(name: &str) -> NewRoom {
     NewRoom {
         name: name.into(),
         topic: String::new(),
-        public: false,
+        join_rule: JoinRule::Invite,
         encrypted: false,
         space: false,
         parent: None,
@@ -107,7 +107,7 @@ fn access_history_and_addresses_of_a_room_that_is_not_open() {
     let mut a = Device::login("alice", &alice);
     let mut b = Device::login("bob", &bob);
 
-    let space = create(&mut a, NewRoom { space: true, public: true, ..new_room("Guild") });
+    let space = create(&mut a, NewRoom { space: true, join_rule: JoinRule::Public, ..new_room("Guild") });
     let room = create(&mut a, NewRoom { parent: Some(space.clone()), ..new_room("Workshop") });
     let loaded = open_settings(&mut a, &room);
     assert_eq!((loaded.name.as_deref(), loaded.power), (Some("Workshop"), Power::Creator));
@@ -159,7 +159,13 @@ fn access_history_and_addresses_of_a_room_that_is_not_open() {
 
     edit(&a, &room, RoomEdit::Listed(true));
     config(&mut a, &room, "listed", |c| c.listed == Some(true));
-    b.send(Command::SearchPublicRooms { query: "Workshop".into(), server: None, since: None });
+    b.send(Command::SearchPublicRooms {
+        query: "Workshop".into(),
+        server: None,
+        since: None,
+        network: RoomNetworkChoice::Matrix,
+        room_type: RoomTypeFilterChoice::All,
+    });
     b.wait("the room in the directory", |m| m.public_rooms.as_ref()?.1.iter().find(|r| r.id == room).map(drop));
     edit(&a, &room, RoomEdit::Listed(false));
     config(&mut a, &room, "unlisted", |c| c.listed == Some(false));
@@ -356,7 +362,7 @@ fn leaving_with_a_reason_and_forgetting() {
     let mut b = Device::login("bob", &bob);
     let invite: Box<[Arc<str>]> = Box::new([bob.id.as_str().into()]);
     let kept = create(&mut a, NewRoom { invite: invite.clone(), ..new_room("Kept") });
-    let forgotten = create(&mut a, NewRoom { invite, public: true, ..new_room("Forgotten") });
+    let forgotten = create(&mut a, NewRoom { invite, join_rule: JoinRule::Public, ..new_room("Forgotten") });
     join(&mut b, &kept);
     join(&mut b, &forgotten);
 

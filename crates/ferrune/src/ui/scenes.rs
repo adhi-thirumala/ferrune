@@ -1,14 +1,17 @@
 //! Named states for headless snapshots (`ferrune --snap out.png --scene home`).
 
-use std::sync::Arc;
+use std::{collections::{HashMap, HashSet}, sync::Arc};
 
 use ferrune_core::{
-    AccountInfo, CrossSigning, Device, Moderation, PublicRoom, PushSettings, Role, RoomMember, ServerInfo, SpaceChild,
-    SpaceHome, SpaceSummary, SyncStatus, ThreadReply, ThreadSummary, UserInfo,
+    AccountInfo, Brand, BrowserTask, CrossSigning, Device, DirectoryNetwork, EmailNeed, IdentityProvider, JoinRequest,
+    JoinRule, LinkPreview, Moderation, Policy, PublicRoom, PushSettings, RegisterFailure, RegisterField, ResetTicket,
+    Role, RoomMember, RoomNetworkChoice, RoomPreview, RoomTypeFilterChoice, ServerInfo, SpaceCandidate, SpaceChild,
+    SpaceHome, SpaceLeaveRoom, SpaceSummary, Stage, Sticker, StickerPack, StickerUsage, SyncStatus, ThreadReply,
+    ThreadSummary, UserInfo, UsernameCheck,
     vm::{
-        Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, Member, NotifyMode, Pagination, Reaction,
-        ReplyPreview, RichText,
-        ReadReceipt, RoomDetails, RoomFilter, RoomSummary, Security, SendState, Shield, TextKind, TimelineRow, Typing, Verification,
+        Account, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, MediaSize, Member, NotifyMode, Pagination,
+        Poll, PollAnswer, Reaction, ReplyPreview, RichText,
+        ReadReceipt, RoomDetails, RoomFilter, RoomSummary, Security, SendState, Shield, StateKind, TextKind, TimelineRow, Typing, Verification,
         DeviceTrust, Permissions, Recovery, ThreadInfo,
     },
 };
@@ -27,15 +30,17 @@ use ferrune_core::{
 
 use crate::{
     app::{ComposerMode, Dialog, Login, LoginStep, Phase, RoomView, Session, State},
+    desktop::MessageLayout,
     ui::{
         autocomplete::{Autocomplete, Suggestions},
         call::Picker,
         emoji_picker::{EmojiState, Target},
         lightbox::Lightbox,
-        create_room::{CreateForm, Explore, RoomDialog, UserSearch},
+        create_room::{CreateForm, Explore, ExploreMenu, RoomDialog, UserSearch},
         room_info::{Panel, RightPanel},
         room_settings,
         settings::{Form, SettingsData, SettingsView, Tab},
+        spaces::{AddDialog, LeaveChoice, LeaveDialog},
         switcher::Switcher,
     },
 };
@@ -48,6 +53,68 @@ pub const SCENES: &[Scene] = &[
         s.phase = Phase::RestoreFailed("credential store failed: org.freedesktop.DBus.Error.NoReply: Remote peer disconnected".into())
     }),
     ("credentials", credentials),
+    ("login-sso", |s| {
+        credentials(s);
+        let login = login(s);
+        login.info = Some(ServerInfo { server: "https://matrix.example.org/".into(), password: true, oauth: false, sso: Some(providers()) });
+    }),
+    ("login-sso-only", |s| {
+        credentials(s);
+        login(s).info = Some(ServerInfo { server: "https://matrix.example.org/".into(), password: false, oauth: false, sso: Some(Arc::from([])) });
+    }),
+    ("register-server", |s| {
+        s.phase = Phase::Login(Box::new(Login::new(None)));
+        login(s).creating = true;
+    }),
+    ("register", register),
+    ("register-errors", |s| {
+        register(s);
+        let login = login(s);
+        login.info = Some(ServerInfo { server: "https://matrix.example.org/".into(), password: true, oauth: false, sso: Some(providers()) });
+        login.register.check = Some(UsernameCheck::Taken);
+        login.register.confirm = TextEdit::new("something else").secure();
+        login.register.failure = Some(RegisterFailure {
+            field: Some(RegisterField::Email),
+            message: "That email address already belongs to an account.".into(),
+        });
+    }),
+    ("register-closed", |s| {
+        register(s);
+        login(s).register.allowed = Some(Err(
+            "This server doesn't allow new accounts. Choose another server, or ask its administrator for an account.".into(),
+        ));
+    }),
+    ("register-token", |s| {
+        register_stage(s, Stage::Token);
+        let login = login(s);
+        login.register.token = TextEdit::new("not-the-token");
+        login.error = Some("Invalid registration token.".into());
+    }),
+    ("register-terms", |s| {
+        let policy = |name: &str| Policy { name: name.into(), url: "https://example.org/terms".into() };
+        register_stage(s, Stage::Terms(Box::new([policy("Terms of Service"), policy("Privacy Policy")])));
+        login(s).register.accepted = true;
+    }),
+    ("register-email", |s| register_stage(s, Stage::Email { address: "alice@example.org".into(), sent: 1 })),
+    ("register-browser", |s| {
+        register_stage(s, Stage::Browser { task: BrowserTask::Captcha, url: "https://matrix.example.org/".into() });
+    }),
+    ("reset-email", |s| {
+        credentials(s);
+        let login = login(s);
+        login.step = LoginStep::ResetEmail;
+        login.reset.email = TextEdit::new("alice@example.org");
+    }),
+    ("reset-password", |s| {
+        credentials(s);
+        let login = login(s);
+        login.step = LoginStep::ResetPassword;
+        login.reset.email = TextEdit::new("alice@example.org");
+        login.reset.password = TextEdit::new("correct horse").secure();
+        login.reset.confirm = TextEdit::new("correct horse").secure();
+        login.reset.ticket = Some(ResetTicket::preview());
+        login.error = Some("The server hasn't seen you open the link yet. Open the link in the email, then try again.".into());
+    }),
     ("home", home),
     ("verify", |s| {
         home(s);
@@ -86,6 +153,9 @@ pub const SCENES: &[Scene] = &[
         session.emoji.recent = ["🎉", "👍", "❤️", "😂"].into_iter().filter_map(emojis::get).collect();
         session.emoji.show(Target::Composer);
     }),
+    ("stickers-picker", |s| stickers_picker(s, true)),
+    ("stickers-empty", |s| stickers_picker(s, false)),
+    ("stickers-manage", stickers_manage),
     ("lightbox", |s| {
         home(s);
         session(s).lightbox = Some(Lightbox {
@@ -111,6 +181,18 @@ pub const SCENES: &[Scene] = &[
     ("settings-sessions", |s| settings(s, Tab::Sessions)),
     ("settings-notifications", |s| settings(s, Tab::Notifications)),
     ("settings-appearance", |s| settings(s, Tab::Appearance)),
+    ("settings-appearance-fonts", |s| {
+        settings(s, Tab::Appearance);
+        let family = rune::text::installed_families().first().map(|f| f.name().to_owned()).unwrap_or_default();
+        s.desktop.prefs.use_system_font = true;
+        s.desktop.prefs.system_font = family.clone();
+        s.desktop.prefs.custom_monospace = true;
+        s.desktop.prefs.monospace_font = "DejaVu Sans Mono".into();
+        if let Some(view) = session(s).settings.as_mut() {
+            view.sans_font = TextEdit::new(family.as_str());
+            view.mono_font = TextEdit::new("DejaVu Sans Mono");
+        }
+    }),
     ("settings-preferences", |s| settings(s, Tab::Preferences)),
     ("settings-security", |s| settings(s, Tab::Security)),
     ("settings-help", |s| settings(s, Tab::Help)),
@@ -140,8 +222,89 @@ pub const SCENES: &[Scene] = &[
             ])),
         ));
     }),
+    // Polls
+    ("poll-open", |s| {
+        home(s);
+        add_poll(
+            s,
+            "poll-open",
+            Poll {
+                question: "Where should we eat on Friday?".into(),
+                answers: Box::new([
+                    PollAnswer { id: "a1".into(), text: "Pizza".into(), votes: 2, mine: true, winner: false },
+                    PollAnswer { id: "a2".into(), text: "Tacos".into(), votes: 1, mine: false, winner: false },
+                    PollAnswer { id: "a3".into(), text: "Sushi".into(), votes: 0, mine: false, winner: false },
+                ]),
+                total_votes: 3,
+                disclosed: true,
+                max_selections: 1,
+                ended: false,
+                can_end: true,
+                can_edit: false,
+            },
+        );
+    }),
+    ("poll-ended", |s| {
+        home(s);
+        add_poll(
+            s,
+            "poll-ended",
+            Poll {
+                question: "Which release name do you prefer?".into(),
+                answers: Box::new([
+                    PollAnswer { id: "a1".into(), text: "Ferrune 1.0".into(), votes: 3, mine: true, winner: true },
+                    PollAnswer { id: "a2".into(), text: "Ferrune Aurora".into(), votes: 1, mine: false, winner: false },
+                    PollAnswer { id: "a3".into(), text: "Ferrune Nova".into(), votes: 0, mine: false, winner: false },
+                ]),
+                total_votes: 4,
+                disclosed: true,
+                max_selections: 1,
+                ended: true,
+                can_end: false,
+                can_edit: false,
+            },
+        );
+    }),
+    ("poll-undisclosed", |s| {
+        home(s);
+        add_poll(
+            s,
+            "poll-undisclosed",
+            Poll {
+                question: "Who should present the demo?".into(),
+                answers: Box::new([
+                    PollAnswer { id: "a1".into(), text: "Alice".into(), votes: 2, mine: true, winner: false },
+                    PollAnswer { id: "a2".into(), text: "Bob".into(), votes: 1, mine: false, winner: false },
+                ]),
+                total_votes: 3,
+                disclosed: false,
+                max_selections: 1,
+                ended: false,
+                can_end: true,
+                can_edit: false,
+            },
+        );
+    }),
+    ("poll-create", |s| {
+        home(s);
+        crate::ui::polls::open_create(s, "!design:example.org".into());
+        let dialog = session(s).features.polls.dialog.as_mut().expect("create dialog");
+        dialog.question = TextEdit::new("Where should we eat on Friday?");
+        dialog.answers = vec![
+            crate::ui::polls::AnswerField { id: None, edit: TextEdit::new("Pizza") },
+            crate::ui::polls::AnswerField { id: None, edit: TextEdit::new("Tacos") },
+            crate::ui::polls::AnswerField { id: None, edit: TextEdit::new("Sushi") },
+        ];
+    }),
+    ("url-previews", url_previews),
+    ("url-previews-two", url_previews_two),
     // Threads, spaces and room management
     ("spaces", spaces),
+    ("space-admin", spaces),
+    ("space-add-existing", space_add_existing),
+    ("space-manage", space_manage),
+    ("space-members", space_members),
+    ("space-leave", space_leave),
     ("room-info", |s| right(s, Panel::Info)),
     ("members", |s| {
         right(s, Panel::Members);
@@ -225,7 +388,7 @@ pub const SCENES: &[Scene] = &[
         home(s);
         session(s).features.room_settings.leave = Some(room_settings::LeaveDialog {
             room: "!design:example.org".into(),
-            check: Some(LeaveCheck { room: "!design:example.org".into(), name: "Design".into(), is_space: false, alone: false, rejoin: Rejoin::Invite, last_admin: true }),
+            check: Some(LeaveCheck { room: "!design:example.org".into(), name: "Design".into(), alone: false, rejoin: Rejoin::Invite, last_admin: true }),
             reason: TextEdit::new("Moving to another team"),
             forget: false,
             busy: false,
@@ -272,6 +435,11 @@ pub const SCENES: &[Scene] = &[
         right(s, Panel::Threads);
         session(s).room.as_mut().expect("home opens a room").right.threads = threads();
     }),
+    ("layout-irc", |s| {
+        home(s);
+        s.desktop.prefs.message_layout = MessageLayout::Irc;
+    }),
+    ("layout-bubbles", bubbles),
     ("thread", thread),
     ("compose-menu", |s| {
         home(s);
@@ -285,12 +453,26 @@ pub const SCENES: &[Scene] = &[
         home(s);
         session(s).room_menu = Some("!design:example.org".into());
     }),
+    ("message-menu", |s| {
+        home(s);
+        crate::ui::message_menu::open_menu(s, "!design:example.org", "e5", None);
+    }),
+    ("message-forward", message_forward),
+    ("message-source", message_source),
+    ("message-report", |s| {
+        home(s);
+        crate::ui::message_menu::open_report(s, "!design:example.org", "e5");
+        if let Some(report) = session(s).features.message_menu.report.as_mut() {
+            report.reason = TextEdit::new("Spam or scam");
+            report.ignore = true;
+        }
+    }),
     ("create-room", |s| {
         home(s);
         session(s).room_dialog = Some(RoomDialog::Create(CreateForm {
             name: TextEdit::new("Release planning"),
             topic: TextEdit::new("Shipping Ferrune 1.0"),
-            public: false,
+            join_rule: JoinRule::Knock,
             encrypted: true,
             space: false,
             parent: None,
@@ -310,28 +492,58 @@ pub const SCENES: &[Scene] = &[
     }),
     ("explore", |s| {
         home(s);
-        let room = |id: &str, name: &str, topic: &str, members: u64, is_space: bool, joined: bool| PublicRoom {
-            id: id.into(),
-            name: name.into(),
-            topic: Some(topic.into()),
-            alias: Some(format!("#{}:example.org", name.to_lowercase().replace(' ', "-")).into()),
+        session(s).room_dialog = Some(RoomDialog::Explore(explore(false)));
+    }),
+    ("explore-networks", |s| {
+        home(s);
+        session(s).room_dialog = Some(RoomDialog::Explore(explore(true)));
+    }),
+    // Asking to join rooms
+    ("knocks-preview", |s| {
+        home(s);
+        let session = session(s);
+        session.room = None;
+        session.selected = None;
+        session.space_home = None;
+        session.features.knocks.preview = Some(RoomPreview {
+            id: "!review:example.org".into(),
+            name: "Design Review".into(),
+            topic: Some("Weekly review of the Element-style UI and its open proposals".into()),
             avatar: None,
-            members,
-            is_space,
-            joined,
-        };
-        session(s).room_dialog = Some(RoomDialog::Explore(Explore {
-            query: TextEdit::new("rust"),
-            server: TextEdit::default(),
-            rooms: vec![
-                room("!rust:example.org", "Rust", "Everything Rust", 12_408, false, false),
-                room("!sdk:example.org", "Matrix Rust SDK", "Development of matrix-rust-sdk", 1_204, false, true),
-                room("!rustspace:example.org", "Rust Community", "Rooms of the Rust community", 3_311, true, false),
-            ],
-            next: Some("next".into()),
-            loading: false,
-            busy: false,
-        }));
+            alias: Some("#design-review:example.org".into()),
+            members: 14,
+            is_space: false,
+            join_rule: JoinRule::Knock,
+            via: Box::new(["example.org".into()]),
+            address: "#design-review:example.org".into(),
+            can_join: false,
+            can_knock: true,
+            joined: false,
+            invited: false,
+            knocked: false,
+            banned: false,
+        });
+    }),
+    ("knocks-request-sent", |s| {
+        home(s);
+        let room = session(s).room.as_mut().expect("home opens a room");
+        if let Some(details) = room.details.as_mut() {
+            details.name = "Design Review".into();
+            details.knocked = true;
+        }
+    }),
+    ("knocks-banner", |s| {
+        home(s);
+        let state = &mut session(s).features.knocks;
+        state.room = Some("!design:example.org".into());
+        state.requests = requests();
+    }),
+    ("knocks-requests", |s| {
+        home(s);
+        let state = &mut session(s).features.knocks;
+        state.room = Some("!design:example.org".into());
+        state.requests = requests();
+        state.list_open = true;
     }),
     ("moderate", |s| {
         right(s, Panel::Members);
@@ -397,6 +609,90 @@ pub const SCENES: &[Scene] = &[
         s.toast("Couldn't open the file chooser: no portal available", true);
     }),
 ];
+
+/// Link previews under messages: one with a thumbnail, then one without.
+fn url_previews(s: &mut State) {
+    home(s);
+    let image = MediaRef::preview("mxc://example.org/preview");
+    s.images.loaded(
+        image.key().clone(),
+        MediaSize::Thumbnail(320),
+        Ok(Arc::from(&include_bytes!("../../../../assets/app-icon/ferrune-256.png")[..])),
+    );
+    let session = session(s);
+    session.features.url_previews.seed([
+        LinkPreview {
+            url: "https://example.org/article".into(),
+            site_name: Some("Example".into()),
+            title: Some("A simple site".into()),
+            description: Some("And with a brief description of what sits behind the link.".into()),
+            image: Some(image),
+            image_size: Some((256, 256)),
+            image_bytes: Some(28_288),
+        },
+        LinkPreview {
+            url: "https://rust-lang.org/".into(),
+            site_name: Some("rust-lang.org".into()),
+            title: Some("Rust Programming Language".into()),
+            description: Some(
+                "A language empowering everyone to build reliable and efficient software, with a description long enough that it wraps onto a second line and stops there."
+                    .into(),
+            ),
+            image: None,
+            image_size: None,
+            image_bytes: None,
+        },
+    ]);
+    preview_room(session, &[
+        ("p1", "A page worth reading: https://example.org/article"),
+        ("p2", "The Rust site has everything: https://rust-lang.org/"),
+    ]);
+}
+
+/// Two previews under one message, and a message with more links than cards.
+fn url_previews_two(s: &mut State) {
+    home(s);
+    let session = session(s);
+    session.features.url_previews.seed([
+        LinkPreview {
+            url: "https://rust-lang.org/".into(),
+            site_name: Some("rust-lang.org".into()),
+            title: Some("Rust Programming Language".into()),
+            description: Some("A language empowering everyone to build reliable and efficient software.".into()),
+            image: None,
+            image_size: None,
+            image_bytes: None,
+        },
+        LinkPreview {
+            url: "https://matrix.org/".into(),
+            site_name: Some("Matrix".into()),
+            title: Some("Matrix: an open network for secure, decentralized communication".into()),
+            description: None,
+            image: None,
+            image_size: None,
+            image_bytes: None,
+        },
+    ]);
+    preview_room(session, &[
+        ("p3", "Compare https://rust-lang.org/ with https://matrix.org/"),
+        ("p4", "Three links: https://rust-lang.org/ https://matrix.org/ https://example.org/article"),
+    ]);
+}
+
+/// Replaces the scene room's timeline with preview messages in an unencrypted room.
+fn preview_room(session: &mut Session, messages: &[(&str, &str)]) {
+    let room = session.room.as_mut().expect("home opens a room");
+    if let Some(details) = room.details.as_mut() {
+        details.encrypted = false;
+    }
+    room.items.clear();
+    room.items.push_back(Arc::new(TimelineRow::Start));
+    room.items.push_back(Arc::new(TimelineRow::DateDivider { ts: now() - 10 * 60_000 }));
+    for (id, body) in messages {
+        room.items.push_back(Arc::new(TimelineRow::Event(Box::new(message(id, "@bob:example.org", "Bob", 5, body)))));
+    }
+    room.version += 1;
+}
 
 /// Alice in the Design room's call with three others, one with the camera on; `presenting`
 /// adds Bob's screen share. Video is a synthetic test picture.
@@ -550,6 +846,36 @@ fn session(s: &mut State) -> &mut Session {
     s.session_mut().expect("scene has a session")
 }
 
+fn message_forward(s: &mut State) {
+    home(s);
+    crate::ui::message_menu::open_forward(s, "!design:example.org", "e5");
+    let rooms: Box<[_]> = session(s).rooms.iter().cloned().collect();
+    if let Some(forward) = session(s).features.message_menu.forward.as_mut() {
+        forward.rooms = rooms;
+        forward.loaded = true;
+        forward.status.insert("!bob:example.org".into(), crate::ui::message_menu::ForwardStatus::Sent);
+        forward.status.insert("!rust:example.org".into(), crate::ui::message_menu::ForwardStatus::Sending);
+        forward.status.insert(
+            "!ops:example.org".into(),
+            crate::ui::message_menu::ForwardStatus::Failed("The server rejected the message".into()),
+        );
+    }
+}
+
+fn message_source(s: &mut State) {
+    home(s);
+    crate::ui::message_menu::open_source(s, "!design:example.org", "e5");
+    let original = "{\n  \"type\": \"m.room.encrypted\",\n  \"event_id\": \"$e5\",\n  \"sender\": \"@bob:example.org\",\n  \"content\": {\n    \"algorithm\": \"m.megolm.v1.aes-sha2\",\n    \"ciphertext\": \"AwgAEnB...\"\n  }\n}";
+    let decrypted = "{\n  \"type\": \"m.room.message\",\n  \"event_id\": \"$e5\",\n  \"sender\": \"@bob:example.org\",\n  \"content\": {\n    \"msgtype\": \"m.text\",\n    \"body\": \"Shipped the new room list 🎉\"\n  }\n}";
+    if let Some(source) = session(s).features.message_menu.source.as_mut() {
+        source.loading = false;
+        source.room_id = Some("!design:example.org".into());
+        source.original = Some(original.into());
+        source.decrypted = Some(decrypted.into());
+        source.tab = crate::ui::message_menu::SourceTab::Decrypted;
+    }
+}
+
 fn right(s: &mut State, panel: Panel) {
     home(s);
     session(s).room.as_mut().expect("home opens a room").right.open = panel;
@@ -634,6 +960,8 @@ fn spaces(s: &mut State) {
         rooms,
         unread,
         mentions,
+        can_add_children: true,
+        can_invite: true,
     };
     session.spaces = Arc::new([space("!ferrune:example.org", "Ferrune", 4, 3, 1), space("!rustlang:example.org", "Rust", 12, 5, 0)]);
     session.space = Some("!ferrune:example.org".into());
@@ -648,6 +976,7 @@ fn spaces(s: &mut State) {
         joined,
         is_space,
         suggested,
+        join_rule: JoinRule::Public,
         via: Box::new(["example.org".into()]),
     };
     session.space_home = Some(SpaceHome {
@@ -659,20 +988,152 @@ fn spaces(s: &mut State) {
         children: Box::new([
             child("!design:example.org", "Design", "Element-style UI for Ferrune", 6, true, false, true),
             child("!ops:example.org", "Ops", "Builds and releases", 4, true, false, false),
-            child("!announce:example.org", "Announcements", "News about Ferrune", 40, false, false, true),
+            SpaceChild { join_rule: JoinRule::Knock, ..child("!announce:example.org", "Announcements", "News about Ferrune", 40, false, false, true) },
             child("!contrib:example.org", "Contributors", "Rooms for contributors", 18, false, true, false),
         ]),
         loading: false,
         end_reached: true,
+        can_add_children: true,
+        can_invite: true,
+        can_edit_details: true,
+    });
+}
+
+/// The space home's add-existing dialog with candidates, a selection and a failed room.
+fn space_add_existing(s: &mut State) {
+    spaces(s);
+    let candidate = |id: &str, name: &str, topic: &str, members: u64, is_space: bool| SpaceCandidate {
+        id: id.into(),
+        name: name.into(),
+        topic: Some(topic.into()),
+        avatar: None,
+        members,
+        is_space,
+    };
+    let mut selected = HashSet::new();
+    selected.insert("!random:example.org".into());
+    selected.insert("!books:example.org".into());
+    let mut progress = HashMap::new();
+    progress.insert(
+        "!rustlang:example.org".into(),
+        ferrune_core::SpaceAddState::Failed("You don't have permission to add rooms to this space".into()),
+    );
+    let session = session(s);
+    session.features.spaces.add = Some(AddDialog {
+        space: "!ferrune:example.org".into(),
+        space_name: "Ferrune".into(),
+        query: TextEdit::default(),
+        candidates: Some(Box::new([
+            candidate("!ops:example.org", "Ops", "Builds and releases", 4, false),
+            candidate("!random:example.org", "Random", "Off-topic chat", 9, false),
+            candidate("!rustlang:example.org", "Rust", "Rooms of the Rust community", 12, true),
+            candidate("!books:example.org", "Book club", "Next pick: Piranesi", 7, false),
+        ])),
+        selected,
+        progress,
+        busy: false,
+    });
+}
+
+/// The space home's manage mode with one room selected for removal.
+fn space_manage(s: &mut State) {
+    spaces(s);
+    let state = &mut session(s).features.spaces;
+    state.manage = true;
+    state.selected.insert("!ops:example.org".into());
+}
+
+/// The space members panel served over the space home.
+fn space_members(s: &mut State) {
+    home(s);
+    let base = session(s).room.as_ref().and_then(|room| room.details.clone()).expect("home opens a room");
+    spaces(s);
+    let details = RoomDetails {
+        id: "!ferrune:example.org".into(),
+        name: "Ferrune".into(),
+        topic: Some("A Rust Matrix client in the style of Element".into()),
+        is_space: true,
+        joined_members: 42,
+        ..base
+    };
+    let mut view = RoomView::new("!ferrune:example.org".into(), false);
+    view.details = Some(details);
+    view.right.open = Panel::Members;
+    view.right.members = Some(members());
+    crate::ui::members::refilter(&mut view.right);
+    let session = session(s);
+    session.selected = Some("!ferrune:example.org".into());
+    session.room = Some(view);
+}
+
+/// The leave space dialog listing the space's rooms and last-admin warnings.
+fn space_leave(s: &mut State) {
+    spaces(s);
+    let room = |id: &str, name: &str, is_space: bool, is_last_owner: bool| SpaceLeaveRoom {
+        id: id.into(),
+        name: name.into(),
+        avatar: None,
+        is_space,
+        is_last_owner,
+    };
+    let session = session(s);
+    session.features.spaces.leave = Some(LeaveDialog {
+        space: "!ferrune:example.org".into(),
+        space_name: "Ferrune".into(),
+        rooms: Box::new([
+            room("!design:example.org", "Design", false, false),
+            room("!ops:example.org", "Ops", false, true),
+            room("!announce:example.org", "Announcements", false, false),
+            room("!contrib:example.org", "Contributors", true, false),
+            room("!ferrune:example.org", "Ferrune", true, true),
+        ]),
+        choice: LeaveChoice::All,
+        selected: HashSet::new(),
+        loading: false,
+        busy: false,
     });
 }
 
 fn credentials(s: &mut State) {
     let mut login = Login::new(None);
     login.step = LoginStep::Credentials;
-    login.info = Some(ServerInfo { server: "https://matrix.example.org/".into(), password: true, oauth: true });
+    login.info = Some(ServerInfo { server: "https://matrix.example.org/".into(), password: true, oauth: true, sso: None });
     login.user = TextEdit::new("alice");
     s.phase = Phase::Login(Box::new(login));
+}
+
+fn login(s: &mut State) -> &mut Login {
+    match &mut s.phase {
+        Phase::Login(login) => login,
+        _ => unreachable!("a login scene"),
+    }
+}
+
+fn providers() -> Arc<[IdentityProvider]> {
+    let provider = |name: &str, brand| IdentityProvider { id: name.into(), name: name.into(), brand, icon: None };
+    Arc::from([provider("GitHub", Some(Brand::GitHub)), provider("Google", Some(Brand::Google)), provider("Example Corp", None)])
+}
+
+/// The "Create account" form, filled in.
+fn register(s: &mut State) {
+    credentials(s);
+    let login = login(s);
+    login.info = Some(ServerInfo { server: "https://matrix.example.org/".into(), password: true, oauth: false, sso: None });
+    login.creating = true;
+    login.step = LoginStep::Register;
+    login.register.allowed = Some(Ok(EmailNeed::Optional));
+    login.register.username = TextEdit::new("alice");
+    login.register.check = Some(UsernameCheck::Available);
+    login.register.password = TextEdit::new("correct horse").secure();
+    login.register.confirm = TextEdit::new("correct horse").secure();
+    login.register.email = TextEdit::new("alice@example.org");
+}
+
+fn register_stage(s: &mut State, stage: Stage) {
+    register(s);
+    let login = login(s);
+    login.step = LoginStep::Stage;
+    login.register.stage = Some(stage);
 }
 
 fn summary(id: &str, name: &str, preview: &str, sender: Option<&str>, minutes_ago: i64, unread: u64, mentions: u64) -> Arc<RoomSummary> {
@@ -682,6 +1143,7 @@ fn summary(id: &str, name: &str, preview: &str, sender: Option<&str>, minutes_ag
         avatar: None,
         is_dm: sender.is_none(),
         is_invite: false,
+        knocked: false,
         is_space: false,
         encrypted: true,
         favourite: false,
@@ -696,8 +1158,74 @@ fn summary(id: &str, name: &str, preview: &str, sender: Option<&str>, minutes_ag
     })
 }
 
+/// The explore dialog, with or without its directory dropdown open.
+fn explore(open: bool) -> Explore {
+    let room = |id: &str, name: &str, topic: &str, members: u64, join_rule: JoinRule, is_space: bool, joined: bool| PublicRoom {
+        id: id.into(),
+        name: name.into(),
+        topic: Some(topic.into()),
+        alias: Some(format!("#{}:example.org", name.to_lowercase().replace(' ', "-")).into()),
+        avatar: None,
+        members,
+        join_rule,
+        is_space,
+        joined,
+    };
+    Explore {
+        query: TextEdit::new("rust"),
+        server: None,
+        network: RoomNetworkChoice::Matrix,
+        room_type: RoomTypeFilterChoice::All,
+        servers: vec!["community.example.org".into()],
+        networks: Box::new([DirectoryNetwork {
+            protocol: "irc".into(),
+            instance_id: "irc-freenode".into(),
+            description: "Freenode IRC".into(),
+        }]),
+        menu: open.then_some(ExploreMenu::Server),
+        add_server: None,
+        add_error: None,
+        rooms: vec![
+            room("!rust:example.org", "Rust", "Everything Rust", 12_408, JoinRule::Public, false, false),
+            room("!sdk:example.org", "Matrix Rust SDK", "Development of matrix-rust-sdk", 1_204, JoinRule::Public, false, true),
+            room("!review:example.org", "Design Review", "Weekly review of the UI", 14, JoinRule::Knock, false, false),
+            room("!rustspace:example.org", "Rust Community", "Rooms of the Rust community", 3_311, JoinRule::Public, true, false),
+        ],
+        next: Some("next".into()),
+        loading: false,
+        busy: false,
+    }
+}
+
+fn requests() -> Box<[JoinRequest]> {
+    [
+        ("@bob:example.org", "Bob", Some("I'd like to help with the Element-style UI."), false),
+        ("@carol:example.org", "Carol", Some("Carol from the design team; we met at the meetup."), true),
+        ("@dave:example.org", "Dave", None, false),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (id, name, reason, seen))| JoinRequest {
+        user_id: id.into(),
+        name: name.into(),
+        avatar: None,
+        ts: Some(now() - (i as i64 + 1) * 7 * 60_000),
+        reason: reason.map(Arc::from),
+        seen,
+    })
+    .collect()
+}
+
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+fn add_poll(s: &mut State, id: &str, poll: Poll) {
+    let room = session(s).room.as_mut().expect("home opens a room");
+    let mut row = message(id, "@alice:example.org", "Alice", 1, "");
+    row.content = Content::Poll(poll);
+    room.items.push_back(Arc::new(TimelineRow::Event(Box::new(row))));
+    room.version += 1;
 }
 
 fn message(id: &str, sender: &str, name: &str, minutes_ago: i64, body: &str) -> EventRow {
@@ -721,6 +1249,111 @@ fn message(id: &str, sender: &str, name: &str, minutes_ago: i64, body: &str) -> 
         editable: sender == "@alice:example.org",
         can_reply: true,
     }
+}
+
+fn sticker_packs() -> Box<[StickerPack]> {
+    let sticker = |shortcode: &str, body: &str, name: &str| {
+        let url = format!("mxc://example.org/{name}");
+        Sticker {
+            shortcode: shortcode.into(),
+            body: body.into(),
+            url: url.as_str().into(),
+            media: MediaRef::preview(&url),
+            width: Some(128),
+            height: Some(128),
+            size: Some(24_000),
+            mimetype: Some("image/png".into()),
+        }
+    };
+    let pack = |id: &str,
+                name: &str,
+                room: Option<&str>,
+                room_name: Option<&str>,
+                state_key: Option<&str>,
+                own: bool,
+                enabled: bool,
+                stickers: Vec<Sticker>| StickerPack {
+        id: id.into(),
+        name: name.into(),
+        room: room.map(Arc::from),
+        room_name: room_name.map(Arc::from),
+        state_key: state_key.map(Arc::from),
+        own,
+        enabled,
+        usage: StickerUsage::BOTH,
+        attribution: None,
+        avatar: None,
+        stickers: stickers.into_boxed_slice(),
+    };
+    Box::new([
+        pack(
+            "own",
+            "My stickers",
+            None,
+            None,
+            None,
+            true,
+            true,
+            vec![
+                sticker("cat", "Cat", "cat"),
+                sticker("party", "Party parrot", "party"),
+                sticker("wave", "Wave", "wave"),
+                sticker("coffee", "Coffee", "coffee"),
+                sticker("rocket", "Rocket", "rocket"),
+                sticker("heart", "Heart", "heart"),
+            ],
+        ),
+        pack(
+            "!design:example.org:",
+            "Design stickers",
+            Some("!design:example.org"),
+            Some("Design"),
+            Some(""),
+            false,
+            false,
+            vec![sticker("ship", "Ship it", "ship"), sticker("review", "Needs review", "review"), sticker("lunch", "Lunch", "lunch")],
+        ),
+        pack(
+            "!ferrune:example.org:brand",
+            "Ferrune",
+            Some("!ferrune:example.org"),
+            Some("Ferrune"),
+            Some("brand"),
+            false,
+            true,
+            vec![sticker("ferrune", "Ferrune", "ferrune"), sticker("thanks", "Thank you", "thanks")],
+        ),
+    ])
+}
+
+fn stickers_picker(s: &mut State, with_packs: bool) {
+    home(s);
+    let session = session(s);
+    let state = &mut session.features.stickers;
+    if with_packs {
+        state.preview_packs(sticker_packs());
+        let packs = &state.packs;
+        let find = |pack: &str, shortcode: &str| {
+            packs
+                .iter()
+                .find(|candidate| candidate.id.as_ref() == pack)
+                .and_then(|pack| pack.stickers.iter().find(|sticker| sticker.shortcode.as_ref() == shortcode))
+                .cloned()
+                .expect("scene sticker")
+        };
+        let recent = vec![
+            (Arc::from("own"), find("own", "cat")),
+            (Arc::from("!design:example.org:"), find("!design:example.org:", "ship")),
+        ];
+        state.preview_recent(recent);
+    }
+    state.preview_picker("!design:example.org".into(), "sticker-button".into());
+}
+
+fn stickers_manage(s: &mut State) {
+    home(s);
+    session(s).features.stickers.preview_packs(sticker_packs());
+    crate::ui::stickers::open_manage(s);
 }
 
 fn home(s: &mut State) {
@@ -756,7 +1389,7 @@ fn home(s: &mut State) {
         TimelineRow::Start,
         TimelineRow::DateDivider { ts: now() - 60 * 60_000 },
         TimelineRow::Event(Box::new(EventRow {
-            content: Content::State("Carol joined the room".into()),
+            content: Content::State { kind: StateKind::Membership, text: "Carol joined the room".into() },
             ..message("e1", "@carol:example.org", "Carol", 50, "")
         })),
         TimelineRow::Event(Box::new(message("e3", "@bob:example.org", "Bob", 6, "Can we look at the filter chips together?"))),
@@ -793,6 +1426,7 @@ fn home(s: &mut State) {
                 can_send: true,
                 can_redact_others: false,
                 is_invite: false,
+                knocked: false,
                 inviter: None,
                 tombstoned: false,
                 successor: None,
@@ -852,6 +1486,7 @@ fn home(s: &mut State) {
 /// The settings dialog on `tab`, with what the engine reports for a password account.
 fn settings(s: &mut State, tab: Tab) {
     home(s);
+    let (system_font, monospace_font) = (s.desktop.prefs.system_font.clone(), s.desktop.prefs.monospace_font.clone());
     let session = session(s);
     session.security = Security { trust: DeviceTrust::Verified, recovery: Recovery::Enabled, backup_enabled: true, has_other_devices: true };
     session.settings_data = SettingsData {
@@ -883,8 +1518,39 @@ fn settings(s: &mut State, tab: Tab) {
         tab,
         display_name: TextEdit::new("Alice"),
         keyword: TextEdit::default(),
+        sans_font: TextEdit::new(system_font.as_str()),
+        mono_font: TextEdit::new(monospace_font.as_str()),
         form: None,
         busy: None,
         error: None,
     }));
+}
+
+/// The home room in the bubbles layout, with own and other bubbles, a reply, media,
+/// reactions, a thread summary and receipts.
+fn bubbles(s: &mut State) {
+    home(s);
+    s.desktop.prefs.message_layout = MessageLayout::Bubbles;
+    let room = session(s).room.as_mut().expect("home opens a room");
+    let mut own = message("e6", "@alice:example.org", "Alice", 1, "Sounds great — I'll bring the mockups.");
+    own.receipts = Arc::new([ReadReceipt { user: "@carol:example.org".into(), ts: Some(now() - 30_000) }]);
+    let mut media = message("e7", "@bob:example.org", "Bob", 1, "The new room list");
+    media.content = Content::Image(Media {
+        name: "room-list.png".into(),
+        source: MediaRef::preview("mxc://example.org/room-list"),
+        thumbnail: None,
+        mime: Some("image/png".into()),
+        size: Some(482_133),
+        width: Some(640),
+        height: Some(360),
+        duration_ms: None,
+        caption: Some(RichText::plain_text("The new room list")),
+    });
+    media.reactions = Box::new([Reaction { key: "🎉".into(), count: 2, mine: true, senders: Box::new(["@alice:example.org".into()]) }]);
+    let mut threaded = message("e8", "@carol:example.org", "Carol", 0, "Should we ship the bubble layout too?");
+    threaded.thread = Some(ThreadInfo { replies: 4, latest: Some("Bob: Yes, it looks great".into()) });
+    room.items.push_back(Arc::new(TimelineRow::Event(Box::new(own))));
+    room.items.push_back(Arc::new(TimelineRow::Event(Box::new(media))));
+    room.items.push_back(Arc::new(TimelineRow::Event(Box::new(threaded))));
+    room.hover = Some("e8".into());
 }

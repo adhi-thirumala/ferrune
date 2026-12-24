@@ -82,7 +82,9 @@ pub fn apply(s: &mut State, event: Event) {
 /// Switches the right panel, loading what the new panel shows the first time it opens.
 pub fn show(s: &mut State, panel: Panel) {
     let Some(room) = s.room_mut() else { return };
+    let (id, is_space) = (room.id.clone(), room.details.as_ref().is_some_and(|details| details.is_space));
     let right = &mut room.right;
+    let closing = matches!(panel, Panel::Closed);
     let mut commands = Vec::new();
     match &panel {
         Panel::Closed => {
@@ -102,6 +104,15 @@ pub fn show(s: &mut State, panel: Panel) {
         _ => {}
     }
     room.right.open = panel;
+    // A space is opened as the engine's room only to serve its panels; closing the panel
+    // returns to its home with no room open.
+    if closing && is_space && s.session().is_some_and(|session| session.space.as_deref() == Some(&*id)) {
+        commands.push(Command::CloseRoom);
+        if let Some(session) = s.session_mut() {
+            session.room = None;
+            session.selected = None;
+        }
+    }
     for command in commands {
         s.send(command);
     }
@@ -133,7 +144,7 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> Option<El> {
         Panel::Search => super::search::panel(s, session, t),
         Panel::Threads => threads::list_panel(room, t),
         Panel::Thread => match &room.right.thread {
-            Some(thread) => threads::thread_panel(room, thread, t),
+            Some(thread) => threads::thread_panel(s, room, thread, t),
             None => threads::list_panel(room, t),
         },
     };
@@ -251,8 +262,15 @@ fn info(s: &State, t: &Theme, details: &RoomDetails) -> El {
         }))
         .child(el().h(1.0).mx(16.0).my(8.0).fill(t.separator))
         .child(
+            entry(t, "room-info-report", &icons::WARNING, "Report room", None, true)
+                .on_press(|s: &mut State| super::message_menu::open_report_room(s)),
+        )
+        .child(
             entry(t, "room-info-leave", &icons::LEAVE, if details.is_space { "Leave space" } else { "Leave room" }, None, true)
-                .on_press(move |s: &mut State| room_settings::open_leave(s, room_id.clone())),
+                .on_press({
+                    let (name, is_space) = (details.name.clone(), details.is_space);
+                    move |s: &mut State| room_settings::leave_room_or_space(s, room_id.clone(), name.clone(), is_space)
+                }),
         );
     col()
         .w_full()

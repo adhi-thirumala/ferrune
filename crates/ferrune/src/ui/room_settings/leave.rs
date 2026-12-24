@@ -12,6 +12,7 @@ use crate::{
     theme::{Theme, font},
     ui::{
         settings::{description, form_heading, toggle},
+        spaces,
         widgets::{Kind, avatar, button, button_disabled, field},
     },
 };
@@ -44,7 +45,16 @@ pub enum DeleteStage {
     Failed(String),
 }
 
-/// Asks whether to leave `room`.
+/// Asks how to leave: a space offers its rooms along with it.
+pub fn leave_room_or_space(s: &mut State, id: Arc<str>, name: Arc<str>, is_space: bool) {
+    if is_space {
+        spaces::open_leave(s, id, name);
+    } else {
+        open_leave(s, id);
+    }
+}
+
+/// Asks whether to leave `room`, which isn't a space.
 pub fn open_leave(s: &mut State, room: Arc<str>) {
     let Some(state) = state_mut(s) else { return };
     state.leave = Some(LeaveDialog { room: room.clone(), check: None, reason: TextEdit::default(), forget: false, busy: false });
@@ -140,29 +150,28 @@ pub(super) fn leave_dialog(t: &Theme, dialog: &LeaveDialog, layer: &mut Vec<El>)
         let body = col().gap(16.0).child(form_heading(t, "Leave this room?", "Checking who else is here…"));
         return form_dialog(t, "room-leave", 480.0, body, Some(close_leave), layer);
     };
-    let what = if check.is_space { "space" } else { "room" };
     let rejoin = match check.rejoin {
         _ if check.alone => None,
         Rejoin::Freely => None,
-        Rejoin::Ask => Some(format!("This {what} is not public. You will have to ask to join it again.")),
-        Rejoin::Invite => Some(format!("This {what} is not public. You will not be able to rejoin without an invite.")),
+        Rejoin::Ask => Some("This room is not public. You will have to ask to join it again."),
+        Rejoin::Invite => Some("This room is not public. You will not be able to rejoin without an invite."),
     };
     let alone = match check.rejoin {
-        Rejoin::Freely => format!("You're the only person here. Nobody will look after the {what} once you leave."),
-        _ => "You're the only person here. If you leave, no one will be able to join in the future, including you.".to_owned(),
+        Rejoin::Freely => "You're the only person here. Nobody will look after the room once you leave.",
+        _ => "You're the only person here. If you leave, no one will be able to join in the future, including you.",
     };
-    let last_admin = format!("You're the only administrator of this {what}. If you leave, nobody else will be able to change its settings or to take other important actions.");
+    let last_admin = "You're the only administrator of this room. If you leave, nobody else will be able to change its settings or to take other important actions.";
     let warnings = check.alone.then_some(alone).into_iter().chain(rejoin).chain(check.last_admin.then_some(last_admin));
 
     let submit = if dialog.busy {
         button_disabled(t, "room-leave-submit", "Leaving…", true)
     } else {
-        button(t, "room-leave-submit", &format!("Leave {what}"), Kind::Destructive, true).on_press(submit_leave)
+        button(t, "room-leave-submit", "Leave room", Kind::Destructive, true).on_press(submit_leave)
     };
     let body = col()
         .gap(16.0)
-        .child(form_heading(t, &format!("Leave {}?", check.name), &format!("Are you sure you want to leave the {what}?")))
-        .children(warnings.map(|body| warning(t, &body)))
+        .child(form_heading(t, &format!("Leave {}?", check.name), "Are you sure you want to leave the room?"))
+        .children(warnings.map(|body| warning(t, body)))
         .child(
             field(t, "room-leave-reason", &dialog.reason, "Reason (optional)", font::BODY_MD)
                 .on_edit_opt(|s: &mut State| state_mut(s)?.leave.as_mut().map(|dialog| &mut dialog.reason)),
@@ -170,7 +179,7 @@ pub(super) fn leave_dialog(t: &Theme, dialog: &LeaveDialog, layer: &mut Vec<El>)
         .child(toggle(
             t,
             "room-leave-forget",
-            &format!("Also forget this {what}"),
+            "Also forget this room",
             Some("Its messages are removed from this device and your account."),
             dialog.forget,
             !dialog.busy,

@@ -6,13 +6,14 @@ use ferrune_core::{Command, Permission, RoomConfig, RoomEdit};
 use rune::{El, FileDialogOptions, TextEdit, Tx, col, row, text};
 use rune_kit::{Select, SelectAppearance, SelectOption};
 
-use super::{RoomSettingsState, SettingsView, edit, hint, labelled, locked, maybe_button, open_delete, open_leave, state_mut, view_mut};
+use super::{RoomSettingsState, SettingsView, edit, hint, labelled, leave_room_or_space, locked, maybe_button, open_delete, view_mut};
 use crate::{
     app::State,
     icons,
     theme::{Theme, font},
     ui::{
         settings::{description, section, toggle},
+        url_preview,
         widgets::{Kind, avatar, button, field, icon_button},
     },
 };
@@ -46,6 +47,7 @@ pub(super) fn view(s: &State, state: &RoomSettingsState, view: &SettingsView, co
                     },
                 )),
         )
+        .children((!config.is_space).then(|| section(t, "Link previews").child(url_preview::room_toggle(s, t, &config.id, config.encrypted))))
         .child(ending(config, t))
 }
 
@@ -238,16 +240,14 @@ fn publish(s: &mut State, _: &mut Tx) {
 
 fn ending(config: &RoomConfig, t: &Theme) -> El {
     let (leave, delete) = if config.is_space { ("Leave space", "Delete space") } else { ("Leave room", "Delete room") };
-    let action = |key: &str, label: &str, open: fn(&mut State, Arc<str>)| {
-        button(t, key, label, Kind::Destructive, false).on_press(move |s: &mut State| {
-            if let Some(room) = state_mut(s).and_then(|state| state.view.as_ref()).map(|view| view.room.clone()) {
-                open(s, room);
-            }
-        })
-    };
+    let (id, name, is_space) = (config.id.clone(), config.display_name.clone(), config.is_space);
+    let leave_button = button(t, "room-settings-leave", leave, Kind::Destructive, false)
+        .on_press(move |s: &mut State| leave_room_or_space(s, id.clone(), name.clone(), is_space));
+    let id = config.id.clone();
+    let delete_button = button(t, "room-settings-delete", delete, Kind::Destructive, false).on_press(move |s: &mut State| open_delete(s, id.clone()));
     section(t, leave)
         .border_sides([0.0; 4], t.separator)
-        .child(row().child(action("room-settings-leave", leave, open_leave)))
+        .child(row().child(leave_button))
         .child(description(
             t,
             if config.is_space {
@@ -256,5 +256,5 @@ fn ending(config: &RoomConfig, t: &Theme) -> El {
                 "Deleting removes everyone from the room, takes it out of the directory and leaves it for good."
             },
         ))
-        .child(row().child(action("room-settings-delete", delete, open_delete)))
+        .child(row().child(delete_button))
 }

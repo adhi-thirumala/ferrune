@@ -24,7 +24,7 @@ use rune_kit::{RadioGroup, RadioItem};
 
 pub use self::{
     advanced::UpgradeForm,
-    leave::{DeleteDialog, DeleteStage, LeaveDialog, open_delete, open_leave, open_left},
+    leave::{DeleteDialog, DeleteStage, LeaveDialog, leave_room_or_space, open_delete, open_leave, open_left},
     roles::CustomLevel,
 };
 use crate::{
@@ -521,7 +521,10 @@ pub fn read_only_bar(t: &Theme, session: &Session, view: &RoomView) -> El {
         return bar
             .key("room-left")
             .child(line("You're no longer in this room."))
-            .child(button(t, "room-rejoin", "Rejoin", Kind::Secondary, false).on_press(move |s: &mut State| s.send(Command::JoinRoom(rejoin.clone()))))
+            .child(button(t, "room-rejoin", "Rejoin", Kind::Secondary, false).on_press(move |s: &mut State| {
+                // Where the user can't just walk in, this shows how else to get in.
+                s.send(Command::JoinByAddress { address: rejoin.to_string(), via: Box::new([]) });
+            }))
             .child(button(t, "room-forget", "Forget this room", Kind::Tertiary, false).on_press(move |s: &mut State| leave::forget(s, forget.clone())));
     }
     bar.child(line("You do not have permission to post to this room"))

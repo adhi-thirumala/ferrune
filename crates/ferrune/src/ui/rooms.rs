@@ -3,7 +3,7 @@
 use std::{borrow::Cow, sync::Arc};
 
 use ferrune_core::{
-    Command, SyncStatus,
+    Command, KnockRequest, SyncStatus,
     vm::{DeviceTrust, Recovery, RoomFilter, RoomSummary},
 };
 use rune::{Cursor, El, ScrollPos, Tx, col, el, icon, row, text};
@@ -271,13 +271,14 @@ fn room_row(s: &State, session: &Session, room: &Arc<RoomSummary>, t: &Theme) ->
         .center_y()
         .child(text(room.name.as_ref()).font(name_font).color(t.text_primary).grow(1.0).shrink().truncate())
         .child(text(timestamp).font(font::BODY_XS).color(if unread { t.text_accent } else { t.text_secondary }));
-    let preview: Cow<'_, str> = match (&room.latest, room.is_invite) {
-        (_, true) => Cow::Borrowed("Invitation"),
-        (Some(latest), _) => match &latest.sender {
+    let preview: Cow<'_, str> = match (&room.latest, room.is_invite, room.knocked) {
+        (_, true, _) => Cow::Borrowed("Invitation"),
+        (_, _, true) => Cow::Borrowed("Request to join sent"),
+        (Some(latest), _, _) => match &latest.sender {
             Some(sender) => Cow::Owned(format!("{sender}: {}", latest.text)),
             None => Cow::Borrowed(latest.text.as_ref()),
         },
-        (None, _) => Cow::Borrowed(""),
+        (None, _, _) => Cow::Borrowed(""),
     };
     let mut bottom = row().gap(8.0).center_y().child(
         text(preview).font(font::BODY_SM).color(if room.latest.as_ref().is_some_and(|l| l.failed) { t.text_critical } else { t.text_secondary }).grow(1.0).shrink().truncate(),
@@ -347,6 +348,11 @@ pub fn room_menu(t: &Theme, room: &RoomSummary, layer: &mut Vec<El>) {
         menu = menu
             .item(item("Accept invite", &icons::CHECK).on_select(move |s: &mut State| s.send(Command::JoinRoom(a.clone()))))
             .item(item("Decline invite", &icons::CLOSE).danger(true).on_select(move |s: &mut State| s.send(Command::LeaveRoom(b.clone()))));
+    } else if room.knocked {
+        menu = menu.item(
+            item("Cancel request", &icons::LEAVE)
+                .on_select(move |s: &mut State| s.send(Command::Knock(KnockRequest::Cancel { room: id.clone() }))),
+        );
     } else {
         let unread = room.is_unread();
         let favourite = room.favourite;
@@ -363,6 +369,14 @@ pub fn room_menu(t: &Theme, room: &RoomSummary, layer: &mut Vec<El>) {
                 )
                 .on_select(move |s: &mut State| s.send(Command::SetFavourite { room: b.clone(), favourite: !favourite })),
             )
+            .item({
+                let (id, name) = (room.id.clone(), room.name.clone());
+                item("Add to space…", &icons::SPACE).on_select(move |s: &mut State| spaces::open_add_to_space(s, id.clone(), name.clone()))
+            })
+            .item({
+                let (id, name) = (room.id.clone(), room.name.clone());
+                item("Remove from space", &icons::MINUS).on_select(move |s: &mut State| spaces::open_remove_from_space(s, id.clone(), name.clone()))
+            })
             .item(item("Settings", &icons::SETTINGS).on_select(move |s: &mut State| crate::ui::room_settings::open(s, d.clone())))
             .item(item("Leave room", &icons::LEAVE).danger(true).on_select(move |s: &mut State| crate::ui::room_settings::open_leave(s, c.clone())));
     }

@@ -25,7 +25,6 @@ use matrix_sdk::{
 use matrix_sdk_base::RoomInfo;
 use serde_json::{Map, Value};
 use tokio::sync::{Notify, broadcast::error::RecvError, mpsc};
-use tracing::warn;
 
 pub use self::{
     config::{
@@ -40,7 +39,7 @@ use self::config::ServerFacts;
 use crate::{
     Event,
     engine::{Ctx, Task},
-    members,
+    knocks, members,
     vm::{Member, RoomLink},
 };
 
@@ -216,10 +215,7 @@ impl RoomSettings {
             RoomSettingsRequest::LoadLeft => emit(&ctx, RoomSettingsUpdate::LeftRooms(leave::left_rooms(&client))),
             RoomSettingsRequest::Visit(link) => {
                 ctx.tasks().spawn(async move {
-                    match visit(&client, &link).await {
-                        Ok(room) => ctx.emit(Event::Navigate(Arc::from(room.as_str()))),
-                        Err(err) => ctx.error("Couldn't join the room", err),
-                    }
+                    visit(&ctx, &client, &link).await;
                     emit(&ctx, RoomSettingsUpdate::Visited(link.id));
                 });
             }
@@ -373,23 +369,19 @@ fn link(room: &RoomId, via: Option<&ServerName>) -> RoomLink {
     RoomLink { id: Arc::from(room.as_str()), via: via.into_iter().map(|server| Arc::from(server.as_str())).collect() }
 }
 
-/// Makes sure the room behind `link` can be shown: joins it, unless the user is in it or it is
-/// an archived version they left, which there's no use in joining again.
-async fn visit(client: &Client, link: &RoomLink) -> Result<OwnedRoomId, String> {
-    let id = RoomId::parse(&*link.id).map_err(|err| err.to_string())?;
-    if let Some(room) = client.get_room(&id) {
-        let archived = matches!(room.state(), RoomState::Left | RoomState::Banned) && room.is_tombstoned();
-        if room.state() == RoomState::Joined || archived {
-            return Ok(id);
-        }
-    }
-    let via: Vec<_> = link.via.iter().filter_map(|server| ServerName::parse(&**server).ok()).collect();
-    let target: &RoomId = &id;
-    match client.join_room_by_id_or_alias(target.into(), &via).await {
-        Ok(room) => Ok(room.room_id().to_owned()),
-        Err(err) => {
-            warn!("couldn't join {id}: {err}");
-            Err(err.to_string())
-        }
+/// Shows the room behind `link`, joining it unless the user is in it or it is an archived
+/// version they left, which there's no use in joining again. One that can't just be joined
+/// shows its preview.
+async fn visit(ctx: &Arc<Ctx>, client: &Client, link: &RoomLink) {
+    let known = RoomId::parse(&*link.id).ok().and_then(|id| client.get_room(&id));
+    let shown = known.is_some_and(|room| match room.state() {
+        RoomState::Joined => true,
+        RoomState::Left | RoomState::Banned => room.is_tombstoned(),
+        _ => false,
+    });
+    if shown {
+        ctx.emit(Event::Navigate(link.id.clone()));
+    } else {
+        knocks::join_address(ctx.clone(), client.clone(), link.id.to_string(), link.via.clone()).await;
     }
 }

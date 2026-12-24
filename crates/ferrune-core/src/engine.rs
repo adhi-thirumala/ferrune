@@ -3,7 +3,13 @@
 //! Slow work (logins, network requests, pagination) runs in spawned tasks so the actor keeps
 //! answering; results that change the session come back through the internal channel.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use matrix_sdk::{
     Client,
@@ -18,7 +24,7 @@ use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tracing::{error, warn};
 
 use crate::{
-    Command, Config, Event, Sink, SyncStatus, auth, crypto::Crypto, media, rooms::RoomList, secrets::Paths,
+    AuthRequest, AuthUpdate, Command, Config, Event, Privacy, Sink, SyncStatus, auth, crypto::Crypto, media, rooms::RoomList, secrets::Paths,
     settings::Settings, timeline::OpenRoom, vm::Account,
     directory, room_admin,
     history::History,
@@ -28,6 +34,7 @@ use crate::{
     url_previews::UrlPreviews,
     spaces::{SpaceRooms, Spaces},
     call::Calls,
+    stickers::Stickers,
 };
 
 /// How long ending a session waits for its tasks, a call's hang-up included.
@@ -40,6 +47,8 @@ pub(crate) struct Ctx {
     pub paths: Arc<Paths>,
     internal: mpsc::UnboundedSender<Internal>,
     tasks: Tasks,
+    /// Shared by every session of this engine, so a re-login keeps the person's choice.
+    privacy: Arc<PrivacyState>,
 }
 
 impl Ctx {
@@ -51,7 +60,17 @@ impl Ctx {
             paths: self.paths.clone(),
             internal: self.internal.clone(),
             tasks: Tasks::default(),
+            privacy: self.privacy.clone(),
         })
+    }
+
+    /// What this account sends about its activity.
+    pub fn privacy(&self) -> Privacy {
+        self.privacy.get()
+    }
+
+    fn set_privacy(&self, privacy: Privacy) {
+        self.privacy.set(privacy);
     }
 
     /// Where to spawn work. Returns an owned handle, so the spawned future can take `ctx`.
@@ -73,10 +92,37 @@ impl Ctx {
     }
 }
 
+/// The account's privacy switches, readable from every task of the engine.
+pub(crate) struct PrivacyState {
+    read_receipts: AtomicBool,
+    typing_notifications: AtomicBool,
+}
+
+impl PrivacyState {
+    fn new() -> Self {
+        Self { read_receipts: AtomicBool::new(true), typing_notifications: AtomicBool::new(true) }
+    }
+
+    pub fn get(&self) -> Privacy {
+        Privacy {
+            read_receipts: self.read_receipts.load(Ordering::Relaxed),
+            typing_notifications: self.typing_notifications.load(Ordering::Relaxed),
+        }
+    }
+
+    fn set(&self, privacy: Privacy) {
+        self.read_receipts.store(privacy.read_receipts, Ordering::Relaxed);
+        self.typing_notifications.store(privacy.typing_notifications, Ordering::Relaxed);
+    }
+}
+
 /// Results of spawned work that change what the actor owns.
 pub(crate) enum Internal {
-    /// A login or restore produced a ready client whose session is persisted.
-    SessionReady(Client),
+    /// A login or restore produced a ready client; a login's session is yet to be saved, along
+    /// with its new store.
+    SessionReady { attempt: u64, client: Client, store: Option<auth::NewStore> },
+    /// Something to tell the login screen, unless it gave up on this attempt.
+    Auth { attempt: u64, event: Event },
     /// The server revoked the session.
     SessionRevoked(String),
     /// The selected space's rooms changed; `None` lifts the room list's space narrowing.
@@ -148,6 +194,7 @@ struct Features {
     url_previews: UrlPreviews,
     room_settings: RoomSettings,
     knocks: Knocks,
+    stickers: Stickers,
 }
 
 impl Features {
@@ -158,6 +205,7 @@ impl Features {
             url_previews: UrlPreviews::start(ctx.clone(), client.clone()),
             room_settings: RoomSettings::start(ctx.clone(), client.clone()),
             knocks: Knocks::start(ctx.clone(), client.clone()),
+            stickers: Stickers::start(ctx.clone(), client.clone()),
         }
     }
 }
@@ -177,24 +225,68 @@ impl Session {
 
 enum Phase {
     LoggedOut,
-    /// A login or restore task is running.
-    Pending { _login: Task },
+    /// A login, registration or restore task is running.
+    Pending {
+        attempt: u64,
+        /// Passes the user's answers to a registration.
+        stages: Option<mpsc::UnboundedSender<auth::StageReply>>,
+        _login: Task,
+    },
     Active(Box<Session>),
+}
+
+impl Phase {
+    fn is_pending(&self, id: u64) -> bool {
+        matches!(self, Self::Pending { attempt, .. } if *attempt == id)
+    }
+
+    /// Runs a login, replacing one still pending; does nothing during a session.
+    fn log_in<F>(&mut self, ctx: &Arc<Ctx>, login: impl FnOnce(auth::Attempt) -> F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        if !matches!(self, Self::Active(_)) {
+            let attempt = auth::Attempt::new(ctx);
+            *self = Self::Pending { attempt: attempt.id, stages: None, _login: ctx.tasks().task(login(attempt)) };
+        }
+    }
 }
 
 pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedReceiver<Command>) {
     let (internal, mut internal_rx) = mpsc::unbounded_channel();
     let paths = Arc::new(Paths { data: config.data_dir.clone(), cache: config.cache_dir.clone() });
-    let ctx = Arc::new(Ctx { sink, config: Arc::new(config), paths, internal, tasks: Tasks::default() });
+    let ctx = Arc::new(Ctx {
+        sink,
+        config: Arc::new(config),
+        paths,
+        internal,
+        tasks: Tasks::default(),
+        privacy: Arc::new(PrivacyState::new()),
+    });
     let mut phase = Phase::LoggedOut;
+    let mut lookups = auth::Lookups::default();
     loop {
         tokio::select! {
             command = inbox.recv() => match command {
-                Some(command) => handle(&ctx, &mut phase, command).await,
+                Some(command) => handle(&ctx, &mut phase, &mut lookups, command).await,
                 None => break,
             },
             Some(message) = internal_rx.recv() => match message {
-                Internal::SessionReady(client) => {
+                Internal::Auth { attempt, event } => {
+                    if phase.is_pending(attempt) || lookups.is_pending(attempt) {
+                        ctx.emit(event);
+                    }
+                }
+                Internal::SessionReady { attempt, client, store } => {
+                    if !phase.is_pending(attempt) {
+                        auth::discard(&ctx, client, store);
+                        continue;
+                    }
+                    let Some(client) = auth::accept(&ctx, client, store).await else {
+                        phase = Phase::LoggedOut;
+                        continue;
+                    };
+                    lookups.cancel();
                     phase = match start_session(&ctx, client).await {
                         Ok(session) => Phase::Active(Box::new(session)),
                         Err(err) => {
@@ -223,46 +315,60 @@ pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedRe
     }
 }
 
-async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, command: Command) {
+async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, lookups: &mut auth::Lookups, command: Command) {
     match command {
         Command::Restore => {
             if !matches!(phase, Phase::Active(_)) {
                 ctx.emit(Event::Restoring);
-                *phase = Phase::Pending { _login: ctx.tasks().task(auth::restore(ctx.clone())) };
+                phase.log_in(ctx, auth::restore);
             }
         }
-        Command::ResolveServer(server) => {
-            let ctx = ctx.clone();
-            ctx.tasks().spawn(async move {
-                let result = auth::resolve_server(&server).await;
-                ctx.emit(Event::Server(result));
-            });
-        }
+        Command::ResolveServer(server) => lookups.resolve_server(ctx, server),
         Command::LoginPassword { server, user, password } => {
-            if !matches!(phase, Phase::Active(_)) {
-                *phase = Phase::Pending { _login: ctx.tasks().task(auth::login_password(ctx.clone(), server, user, password)) };
-            }
+            phase.log_in(ctx, |attempt| auth::login_password(attempt, server, user, password));
         }
-        Command::LoginOAuth { server } => {
-            if !matches!(phase, Phase::Active(_)) {
-                *phase = Phase::Pending { _login: ctx.tasks().task(auth::login_oauth(ctx.clone(), server)) };
+        Command::LoginOAuth { server } => phase.log_in(ctx, |attempt| auth::login_oauth(attempt, server, false)),
+        Command::Auth(request) => match request {
+            AuthRequest::Sso { server, provider } => {
+                phase.log_in(ctx, |attempt| auth::login_sso(attempt, server, provider));
             }
-        }
-        Command::Auth(request) => {
-            if !matches!(phase, Phase::Active(_)) {
-                *phase = Phase::Pending { _login: ctx.tasks().task(auth::handle(ctx.clone(), request)) };
+            AuthRequest::RegisterOAuth { server } => {
+                phase.log_in(ctx, |attempt| auth::login_oauth(attempt, server.to_string(), true));
             }
-        }
+            AuthRequest::Register(account) => {
+                let (replies, inbox) = mpsc::unbounded_channel();
+                phase.log_in(ctx, |attempt| auth::register(attempt, account, inbox));
+                if let Phase::Pending { stages, .. } = phase {
+                    *stages = Some(replies);
+                }
+            }
+            AuthRequest::Stage(reply) => {
+                if let Phase::Pending { stages: Some(stages), .. } = phase {
+                    stages.send(reply).ok();
+                }
+            }
+            request => lookups.handle(ctx, request),
+        },
         Command::CancelLogin => {
             if matches!(phase, Phase::Pending { .. }) {
                 *phase = Phase::LoggedOut;
             }
+            lookups.cancel();
+            ctx.emit(Event::Auth(AuthUpdate::Cancelled));
         }
         Command::Logout => {
             if let Phase::Active(session) = std::mem::replace(phase, Phase::LoggedOut) {
                 let client = session.end().await;
                 auth::logout(ctx, &client).await;
                 ctx.emit(Event::LoggedOut { reason: None });
+            }
+        }
+        Command::SetPrivacy(privacy) => {
+            ctx.set_privacy(privacy);
+            if let Phase::Active(session) = phase
+                && let Some(open) = &mut session.open
+            {
+                open.privacy_changed();
             }
         }
         command => {
@@ -291,16 +397,25 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         Command::VisibleRooms(ids) => session.rooms.set_visible(&session.sync, ids),
         Command::OpenRoom(id) => {
             session.open = None;
+            session.features.stickers.set_room(None);
             match session.client.get_room(&room_id(&id)) {
                 Some(room) => {
+                    session.features.knocks.watch_room(&room);
                     session.rooms.set_open(&session.sync, Some(id));
-                    session.open = Some(OpenRoom::open(ctx.clone(), room).await);
+                    let room = room.clone();
+                    session.open = Some(OpenRoom::open(ctx.clone(), room.clone()).await);
+                    session.features.stickers.set_room(Some(room));
                 }
-                None => ctx.error("Couldn't open room", "unknown room"),
+                None => {
+                    session.features.knocks.unwatch();
+                    ctx.error("Couldn't open room", "unknown room");
+                }
             }
         }
         Command::CloseRoom => {
             session.open = None;
+            session.features.stickers.set_room(None);
+            session.features.knocks.unwatch();
             session.rooms.set_open(&session.sync, None);
             ctx.emit(Event::Room(None));
         }
@@ -321,8 +436,10 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         }
         Command::LeaveRoom(id) => {
             let room = session.client.get_room(&room_id(&id)).expect("checked above");
+            session.features.knocks.forget(&id);
             if session.open.as_ref().is_some_and(|open| open.id() == &*id) {
                 session.open = None;
+                session.features.stickers.set_room(None);
                 ctx.emit(Event::Room(None));
             }
             let ctx = ctx.clone();
@@ -375,6 +492,9 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
             session.features.room_settings.handle(request)
         }
         Command::Knock(request) => session.features.knocks.handle(request),
+        Command::Sticker(request) if !matches!(&request, crate::StickerRequest::Send { .. }) => {
+            session.features.stickers.handle(request);
+        }
         Command::OpenLink(link) => session.settings.open_link(link),
         Command::SelectSpace(space) => session.spaces.select(space.as_deref().map(room_id)).await,
         Command::PaginateSpace => session.spaces.paginate(),
@@ -467,6 +587,41 @@ pub(crate) async fn load_profile(ctx: Arc<Ctx>, client: Client, mut account: Acc
         }
         Err(err) => warn!("couldn't load own profile: {err}"),
     }
+}
+
+/// A context with no session behind it, for unit tests of the self-contained features.
+#[cfg(test)]
+pub(crate) fn test_ctx(sink: Sink) -> Arc<Ctx> {
+    struct NoSecrets;
+    impl crate::SecretStore for NoSecrets {
+        fn read(&self, _account: &str) -> Result<Option<crate::Zeroizing<Vec<u8>>>, String> {
+            Ok(None)
+        }
+        fn write(&self, _account: &str, _secret: &[u8]) -> Result<(), String> {
+            Ok(())
+        }
+        fn delete(&self, _account: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let (internal, _rx) = mpsc::unbounded_channel();
+    let dir = std::env::temp_dir();
+    let paths = Arc::new(Paths { data: dir.clone(), cache: dir.clone() });
+    Arc::new(Ctx {
+        sink,
+        config: Arc::new(Config {
+            data_dir: dir.clone(),
+            cache_dir: dir,
+            device_name: "Ferrune test".into(),
+            client_name: "Ferrune test".into(),
+            client_uri: "https://ferrune.invalid".into(),
+            secrets: Arc::new(NoSecrets),
+        }),
+        paths,
+        internal,
+        tasks: Tasks::default(),
+        privacy: Arc::new(PrivacyState::new()),
+    })
 }
 
 #[cfg(test)]
