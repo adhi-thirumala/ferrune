@@ -14,6 +14,7 @@ mod updates;
 use std::{path::PathBuf, sync::Arc};
 
 use ferrune_core::{AccountInfo, Command, Device, PushSettings, SettingsOp, SettingsRequest, SettingsUpdate};
+use ferrune_l10n::{Msg, msg, tr};
 use rune::{Color, Cursor, El, Icon, ScrollSpec, TextEdit, Tx, col, icon, row, text};
 use rune_kit::Switch;
 
@@ -41,15 +42,15 @@ impl Tab {
     const ALL: [Tab; 7] =
         [Tab::Account, Tab::Sessions, Tab::Notifications, Tab::Appearance, Tab::Preferences, Tab::Security, Tab::Help];
 
-    fn title(self) -> &'static str {
+    fn title(self) -> Msg {
         match self {
-            Tab::Account => "Account",
-            Tab::Sessions => "Sessions",
-            Tab::Notifications => "Notifications",
-            Tab::Appearance => "Appearance",
-            Tab::Preferences => "Preferences",
-            Tab::Security => "Security & Privacy",
-            Tab::Help => "Help & About",
+            Tab::Account => msg!("Account"),
+            Tab::Sessions => msg!("Sessions"),
+            Tab::Notifications => msg!("Notifications"),
+            Tab::Appearance => msg!("Appearance"),
+            Tab::Preferences => msg!("Preferences"),
+            Tab::Security => msg!("Security & Privacy"),
+            Tab::Help => msg!("Help & About"),
         }
     }
 
@@ -153,7 +154,7 @@ pub fn apply(s: &mut State, update: SettingsUpdate) {
                 Some(Form::SignOut { password, .. }) if op == SettingsOp::SignOut => {
                     *password = Some(TextEdit::default().secure());
                 }
-                _ => view.error = Some("Enter your password to continue".into()),
+                _ => view.error = Some(tr!("Enter your password to continue").into()),
             }
         }
         SettingsUpdate::Done { op, result } => {
@@ -208,7 +209,7 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
         .padding(16.0)
         .gap(4.0)
         .fill(t.bg_subtle_secondary)
-        .child(text("Settings").font(font::HEADING_SM).color(t.text_primary).px(12.0).py(12.0))
+        .child(text(tr!("Settings")).font(font::HEADING_SM).color(t.text_primary).px(12.0).py(12.0))
         .children(Tab::ALL.into_iter().map(|tab| {
             let selected = tab == view.tab;
             row()
@@ -225,7 +226,7 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
                 .fill(if selected { t.bg_tertiary_selected } else { Color::TRANSPARENT })
                 .hover_fill(if selected { t.bg_tertiary_selected } else { t.bg_tertiary_hovered })
                 .child(icon(tab.icon(), 20.0).color(if selected { t.icon_primary } else { t.icon_secondary }))
-                .child(text(tab.title()).font(if selected { font::BODY_MD_SEMI } else { font::BODY_MD_MEDIUM }).color(t.text_primary))
+                .child(text(tab.title().tr()).font(if selected { font::BODY_MD_SEMI } else { font::BODY_MD_MEDIUM }).color(t.text_primary))
                 .on_press(move |s: &mut State| {
                     if let Some(view) = view_mut(s) {
                         view.tab = tab;
@@ -264,8 +265,8 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
                 .pr(16.0)
                 .center_y()
                 .justify_between()
-                .child(text(view.tab.title()).font(font::HEADING_MD).color(t.text_primary))
-                .child(icon_button(t, "settings-close", &icons::CLOSE, "Close settings", 36.0).on_press(close)),
+                .child(text(view.tab.title().tr()).font(font::HEADING_MD).color(t.text_primary))
+                .child(icon_button(t, "settings-close", &icons::CLOSE, tr!("Close settings"), 36.0).on_press(close)),
         )
         .child(
             col()
@@ -278,7 +279,7 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
                 .child(body.w_full().max_w(640.0)),
         );
     let kit = t.kit();
-    rune_kit::Dialog::new("settings", "Settings")
+    rune_kit::Dialog::new("settings", tr!("Settings"))
         .open(true)
         .header(false)
         .body_padded(false)
@@ -345,12 +346,12 @@ pub(super) fn form_heading(t: &Theme, title: &str, body: &str) -> El {
 pub(super) fn form_actions(t: &Theme, label: &str, kind: Kind, busy: bool, submit: Option<fn(&mut State, &mut Tx)>) -> El {
     let confirm = match submit {
         Some(submit) if !busy => button(t, "settings-form-submit", label, kind, true).on_press(submit),
-        _ => button_disabled(t, "settings-form-submit", if busy { "Working…" } else { label }, true),
+        _ => button_disabled(t, "settings-form-submit", if busy { tr!("Working…") } else { label }, true),
     };
     col()
         .gap(8.0)
         .child(confirm.w_full())
-        .child(button(t, "settings-form-cancel", "Cancel", Kind::Tertiary, true).w_full().on_press(|s: &mut State| set_form(s, None)))
+        .child(button(t, "settings-form-cancel", tr!("Cancel"), Kind::Tertiary, true).w_full().on_press(|s: &mut State| set_form(s, None)))
 }
 
 /// A titled group of settings, as Element's settings sections.

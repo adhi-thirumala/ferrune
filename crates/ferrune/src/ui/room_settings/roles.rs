@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use ferrune_core::{Permission, Power, RoomConfig, RoomEdit, RoomSettingsRequest, UserInfo};
+use ferrune_l10n::{Msg, msg, tr};
 use rune::{El, TextEdit, Tx, col, row, text};
 use rune_kit::{Select, SelectAppearance, SelectOption};
 
@@ -60,20 +61,20 @@ struct Role {
 
 fn role_name(level: i64) -> String {
     match level {
-        OWNER => "Owner".to_owned(),
-        ADMIN => "Admin".to_owned(),
-        MODERATOR => "Moderator".to_owned(),
-        0 => "Default".to_owned(),
-        level => format!("Custom ({level})"),
+        OWNER => tr!(ctx: "role", "Owner").to_owned(),
+        ADMIN => tr!(ctx: "role", "Admin").to_owned(),
+        MODERATOR => tr!(ctx: "role", "Moderator").to_owned(),
+        0 => tr!(ctx: "role", "Default").to_owned(),
+        level => tr!(ctx: "role", "Custom ({level})", level),
     }
 }
 
 /// Who may use a control that asks for `level`.
 pub fn needs(level: i64) -> String {
     match level {
-        ADMIN => "Only admins can change this.".to_owned(),
-        MODERATOR => "Only moderators and admins can change this.".to_owned(),
-        level => format!("You need a power level of {level} to change this."),
+        ADMIN => tr!("Only admins can change this.").to_owned(),
+        MODERATOR => tr!("Only moderators and admins can change this.").to_owned(),
+        level => tr!("You need a power level of {level} to change this.", level),
     }
 }
 
@@ -102,10 +103,10 @@ impl Role {
         let options = levels
             .into_iter()
             .map(|level| {
-                let name = if level == default { "Default".to_owned() } else { role_name(level) };
+                let name = if level == default { tr!(ctx: "role", "Default").to_owned() } else { role_name(level) };
                 SelectOption::new(level.to_string(), name).disabled(!own.reaches(level))
             })
-            .chain([SelectOption::new(CUSTOM, "Custom level…")]);
+            .chain([SelectOption::new(CUSTOM, tr!(ctx: "role", "Custom level…"))]);
         let id = current.to_string();
         let mut select = Select::options(key.clone(), options)
             .label(label)
@@ -148,11 +149,11 @@ fn set_level(s: &mut State, target: &Target, level: i64, current: i64, default: 
     };
     let edit = RoomEdit::Role { user: id, level: (level != default).then_some(level) };
     if is_self {
-        let body = "You will not be able to undo this change as you are demoting yourself. If you are the last privileged user in the room, it will be impossible to regain privileges.";
-        confirm(s, Some(Confirm { title: "Demote yourself?".into(), body: body.into(), action: "Demote", room, edit }));
+        let body = tr!("You will not be able to undo this change as you are demoting yourself. If you are the last privileged user in the room, it will be impossible to regain privileges.");
+        confirm(s, Some(Confirm { title: tr!("Demote yourself?").into(), body: body.into(), action: tr!("Demote"), room, edit }));
     } else if own == Power::Level(level) {
-        let body = format!("You will not be able to undo this change as you are promoting {name} to have the same power level as yourself.");
-        confirm(s, Some(Confirm { title: format!("Promote {name}?"), body, action: "Promote", room, edit }));
+        let body = tr!("You will not be able to undo this change as you are promoting {name} to have the same power level as yourself.", name = name.as_ref());
+        confirm(s, Some(Confirm { title: tr!("Promote {name}?", name = name.as_ref()), body, action: tr!("Promote"), room, edit }));
     } else {
         edit_room(s, room, edit);
     }
@@ -164,23 +165,23 @@ fn custom_level(t: &Theme, state: &RoomSettingsState, key: &str) -> Option<El> {
     let level = custom.level.text.trim().parse::<i64>().ok();
     let allowed = level.is_some_and(|level| custom.own.reaches(level));
     let submit = if allowed {
-        button(t, "room-custom-level-set", "Set", Kind::Primary, false).on_press(submit_custom)
+        button(t, "room-custom-level-set", tr!("Set"), Kind::Primary, false).on_press(submit_custom)
     } else {
-        button_disabled(t, "room-custom-level-set", "Set", false)
+        button_disabled(t, "room-custom-level-set", tr!("Set"), false)
     };
-    let input = field(t, "room-custom-level", &custom.level, "Power level", font::BODY_MD)
+    let input = field(t, "room-custom-level", &custom.level, tr!("Power level"), font::BODY_MD)
         .w(120.0)
         .invalid(!allowed)
         .on_edit_opt(|s: &mut State| state_mut(s)?.custom.as_mut().map(|custom| &mut custom.level))
         .on_submit(submit_custom);
-    let cancel = button(t, "room-custom-level-cancel", "Cancel", Kind::Tertiary, false).on_press(|s: &mut State| {
+    let cancel = button(t, "room-custom-level-cancel", tr!("Cancel"), Kind::Tertiary, false).on_press(|s: &mut State| {
         if let Some(state) = state_mut(s) {
             state.custom = None;
         }
     });
     let problem = match level {
-        None => Some("Enter a whole number."),
-        Some(_) if !allowed => Some("You can't set a level higher than your own."),
+        None => Some(tr!("Enter a whole number.")),
+        Some(_) if !allowed => Some(tr!("You can't set a level higher than your own.")),
         Some(_) => None,
     };
     Some(
@@ -208,10 +209,10 @@ pub(super) fn view(s: &State, state: &RoomSettingsState, view: &SettingsView, co
     let mut user_row = |id: &Arc<str>, name: &Arc<str>, media, power: Power, is_self, can_change| {
         let key = format!("room-role-{id}");
         let control = match power {
-            Power::Creator => text("Owner").font(font::BODY_MD).color(t.text_secondary).help("People who created the room have every permission, for good."),
+            Power::Creator => text(tr!(ctx: "role", "Owner")).font(font::BODY_MD).color(t.text_secondary).help(tr!("People who created the room have every permission, for good.")),
             Power::Level(current) => Role {
                 key: key.clone(),
-                label: format!("Role of {name}"),
+                label: tr!("Role of {name}", name = name.as_ref()),
                 target: Target::User { room: config.id.clone(), id: id.clone(), name: name.clone(), is_self },
                 current,
                 default,
@@ -226,13 +227,13 @@ pub(super) fn view(s: &State, state: &RoomSettingsState, view: &SettingsView, co
 
     // Below the default role is what other apps call muted.
     let (privileged, muted): (Vec<_>, Vec<_>) = config.users.iter().partition(|user| user.power > Power::Level(default));
-    let mut people = section(t, "Privileged users").children(reason.as_deref().map(|reason| hint(t, reason)));
+    let mut people = section(t, tr!("Privileged users")).children(reason.as_deref().map(|reason| hint(t, reason)));
     if privileged.is_empty() {
-        people = people.child(description(t, if config.is_space { "No users have specific privileges in this space." } else { "No users have specific privileges in this room." }));
+        people = people.child(description(t, if config.is_space { tr!("No users have specific privileges in this space.") } else { tr!("No users have specific privileges in this room.") }));
     }
     people = people.children(privileged.iter().map(|u| user_row(&u.id, &u.name, u.avatar.as_ref(), u.power, u.is_self, u.can_change)));
     if reason.is_none() {
-        let search = field(t, "room-role-search", &view.member, "Give someone else a role: name or user ID", font::BODY_MD)
+        let search = field(t, "room-role-search", &view.member, tr!("Give someone else a role: name or user ID"), font::BODY_MD)
             .on_edit_opt(|s: &mut State| view_mut(s).map(|view| &mut view.member))
             .on_input_change(|s: &mut State, _: &mut Tx| {
                 let Some(view) = view_mut(s) else { return };
@@ -252,7 +253,7 @@ pub(super) fn view(s: &State, state: &RoomSettingsState, view: &SettingsView, co
     let mut body = col().child(people);
     if !muted.is_empty() {
         body = body.child(
-            section(t, "Muted users").children(muted.iter().map(|u| user_row(&u.id, &u.name, u.avatar.as_ref(), u.power, u.is_self, u.can_change))),
+            section(t, tr!("Muted users")).children(muted.iter().map(|u| user_row(&u.id, &u.name, u.avatar.as_ref(), u.power, u.is_self, u.can_change))),
         );
     }
     body.child(banned(s, config, t)).child(permissions(state, config, t, menus))
@@ -270,9 +271,9 @@ fn person(s: &State, t: &Theme, id: &str, name: &str, media: Option<&ferrune_cor
 }
 
 fn banned(s: &State, config: &RoomConfig, t: &Theme) -> El {
-    let mut list = section(t, "Banned users");
+    let mut list = section(t, tr!("Banned users"));
     if config.banned.is_empty() {
-        return list.child(description(t, "Nobody is banned."));
+        return list.child(description(t, tr!("Nobody is banned.")));
     }
     let level = config.levels.get(Permission::Ban).max(config.levels.get(Permission::Kick));
     if !config.power.reaches(level) {
@@ -281,72 +282,76 @@ fn banned(s: &State, config: &RoomConfig, t: &Theme) -> El {
     list.children(config.banned.iter().map(|user| {
         let id = user.id.clone();
         let detail = match &user.reason {
-            Some(reason) => format!("Banned by {}: {reason}", user.by),
-            None => format!("Banned by {}", user.by),
+            Some(reason) => tr!("Banned by {by}: {reason}", by = user.by.as_ref(), reason = reason.as_ref()),
+            None => tr!("Banned by {by}", by = user.by.as_ref()),
         };
         let unban = format!("room-unban-{}", user.id);
         person(s, t, &user.id, &user.name, user.avatar.as_ref(), &detail).child(if user.can_unban {
-            button(t, &unban, "Unban", Kind::Secondary, false).on_press(move |s: &mut State| edit(s, RoomEdit::Unban(id.clone())))
+            button(t, &unban, tr!("Unban"), Kind::Secondary, false).on_press(move |s: &mut State| edit(s, RoomEdit::Unban(id.clone())))
         } else {
-            button_disabled(t, &unban, "Unban", false)
+            button_disabled(t, &unban, tr!("Unban"), false)
         })
     }))
 }
 
 /// What a permission is called, or `None` where it has no meaning.
-fn permission_label(permission: Permission, space: bool) -> Option<&'static str> {
+fn permission_label(permission: Permission, space: bool) -> Option<Msg> {
     Some(match permission {
-        Permission::DefaultRole => "Default role",
+        Permission::DefaultRole => msg!("Default role"),
         Permission::SendMessages if space => return None,
-        Permission::SendMessages => "Send messages",
+        Permission::SendMessages => msg!("Send messages"),
         Permission::SendReactions if space => return None,
-        Permission::SendReactions => "Send reactions",
+        Permission::SendReactions => msg!("Send reactions"),
         Permission::RedactOwn if space => return None,
-        Permission::RedactOwn => "Remove messages sent by me",
+        Permission::RedactOwn => msg!("Remove messages sent by me"),
         Permission::Redact if space => return None,
-        Permission::Redact => "Remove messages sent by others",
+        Permission::Redact => msg!("Remove messages sent by others"),
         Permission::NotifyRoom if space => return None,
-        Permission::NotifyRoom => "Notify everyone",
+        Permission::NotifyRoom => msg!("Notify everyone"),
         Permission::Calls if space => return None,
-        Permission::Calls => "Start and join calls",
-        Permission::Invite => "Invite users",
-        Permission::Kick => "Remove users",
-        Permission::Ban => "Ban users",
-        Permission::ChangeSettings => "Change settings",
-        Permission::Name if space => "Change space name",
-        Permission::Name => "Change room name",
-        Permission::Avatar if space => "Change space avatar",
-        Permission::Avatar => "Change room avatar",
-        Permission::Topic if space => "Change description",
-        Permission::Topic => "Change topic",
-        Permission::MainAddress if space => "Change main address for the space",
-        Permission::MainAddress => "Change main address for the room",
-        Permission::JoinRule => "Change who can join",
-        Permission::GuestAccess => "Change guest access",
-        Permission::History => "Change history visibility",
+        Permission::Calls => msg!("Start and join calls"),
+        Permission::Invite => msg!("Invite users"),
+        Permission::Kick => msg!("Remove users"),
+        Permission::Ban => msg!("Ban users"),
+        Permission::ChangeSettings => msg!("Change settings"),
+        Permission::Name if space => msg!("Change space name"),
+        Permission::Name => msg!("Change room name"),
+        Permission::Avatar if space => msg!("Change space avatar"),
+        Permission::Avatar => msg!("Change room avatar"),
+        Permission::Topic if space => msg!("Change description"),
+        Permission::Topic => msg!("Change topic"),
+        Permission::MainAddress if space => msg!("Change main address for the space"),
+        Permission::MainAddress => msg!("Change main address for the room"),
+        Permission::JoinRule => msg!("Change who can join"),
+        Permission::GuestAccess => msg!("Change guest access"),
+        Permission::History => msg!("Change history visibility"),
         Permission::Encryption if space => return None,
-        Permission::Encryption => "Enable room encryption",
+        Permission::Encryption => msg!("Enable room encryption"),
         Permission::Pins if space => return None,
-        Permission::Pins => "Manage pinned messages",
+        Permission::Pins => msg!("Manage pinned messages"),
         Permission::Widgets if space => return None,
-        Permission::Widgets => "Modify widgets",
-        Permission::SpaceChild if space => "Manage rooms in this space",
+        Permission::Widgets => msg!("Modify widgets"),
+        Permission::SpaceChild if space => msg!("Manage rooms in this space"),
         Permission::SpaceChild => return None,
-        Permission::PowerLevels => "Change permissions",
-        Permission::ServerAcl => "Change server access rules",
-        Permission::Upgrade if space => "Upgrade the space",
-        Permission::Upgrade => "Upgrade the room",
+        Permission::PowerLevels => msg!("Change permissions"),
+        Permission::ServerAcl => msg!("Change server access rules"),
+        Permission::Upgrade if space => msg!("Upgrade the space"),
+        Permission::Upgrade => msg!("Upgrade the room"),
     })
 }
 
 fn permissions(state: &RoomSettingsState, config: &RoomConfig, t: &Theme, menus: &mut Vec<El>) -> El {
-    let what = if config.is_space { "space" } else { "room" };
-    let mut list = section(t, "Permissions")
+    let mut list = section(t, tr!("Permissions"))
         .border_sides([0.0; 4], t.separator)
-        .child(description(t, &format!("Select the roles required to change various parts of the {what}.")))
+        .child(description(t, if config.is_space {
+            tr!("Select the roles required to change various parts of the space.")
+        } else {
+            tr!("Select the roles required to change various parts of the room.")
+        }))
         .children(locked(config, Permission::PowerLevels).map(|reason| hint(t, &reason)));
     for permission in Permission::ALL {
         let Some(label) = permission_label(permission, config.is_space) else { continue };
+        let label = label.tr();
         let key = format!("room-permission-{permission:?}");
         let current = config.levels.get(permission);
         let control = Role {
@@ -372,7 +377,7 @@ fn permissions(state: &RoomSettingsState, config: &RoomConfig, t: &Theme, menus:
 fn panel_role(user: &UserInfo, current: i64) -> Role {
     Role {
         key: PANEL.to_owned(),
-        label: format!("Role of {}", user.name),
+        label: tr!("Role of {name}", name = user.name.as_ref()),
         target: Target::User { room: user.room.clone(), id: user.user_id.clone(), name: user.name.clone(), is_self: user.is_self },
         current,
         default: user.default_level,
@@ -384,13 +389,13 @@ fn panel_role(user: &UserInfo, current: i64) -> Role {
 /// The user info panel's role line. The dropdown itself is drawn by [`user_panel_overlay`].
 pub fn user_panel_line(t: &Theme, session: &Session, user: &UserInfo) -> El {
     let state = &session.features.room_settings;
-    let line = row().w_full().px(16.0).py(8.0).gap(12.0).center_y().child(text("Role").font(font::BODY_MD_MEDIUM).color(t.text_primary).grow(1.0));
+    let line = row().w_full().px(16.0).py(8.0).gap(12.0).center_y().child(text(tr!("Role")).font(font::BODY_MD_MEDIUM).color(t.text_primary).grow(1.0));
     let Power::Level(current) = user.power else {
-        return line.child(text("Owner").font(font::BODY_MD).color(t.text_secondary)).help("People who created the room have every permission, for good.");
+        return line.child(text(tr!(ctx: "role", "Owner")).font(font::BODY_MD).color(t.text_secondary)).help(tr!("People who created the room have every permission, for good."));
     };
     let mut column = col().w_full().child(line.child(panel_role(user, current).select(state).build_trigger(&t.kit())));
     if !user.can_change_role {
-        column = column.child(hint(t, "You can't change this person's role.").px(16.0));
+        column = column.child(hint(t, tr!("You can't change this person's role.")).px(16.0));
     }
     column.children(custom_level(t, state, PANEL).map(|custom| custom.px(16.0)))
 }

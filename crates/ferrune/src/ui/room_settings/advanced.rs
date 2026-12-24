@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use ferrune_core::{Access, Permission, RoomConfig, RoomSettingsRequest, UpgradeStep, Upgraded};
+use ferrune_l10n::{tr, trn};
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Progress, Select, SelectAppearance, SelectOption};
 
@@ -50,48 +51,48 @@ impl UpgradeForm {
 }
 
 pub(super) fn view(config: &RoomConfig, t: &Theme) -> El {
-    let what = if config.is_space { "space" } else { "room" };
+    let is_space = config.is_space;
     let id = config.id.clone();
-    let mut info = section(t, if config.is_space { "Space information" } else { "Room information" }).child(
+    let mut info = section(t, if is_space { tr!("Space information") } else { tr!("Room information") }).child(
         row()
             .w_full()
             .gap(8.0)
             .center_y()
-            .child(fact(t, "Internal room ID", &config.id).grow(1.0).shrink())
-            .child(icon_button(t, "room-settings-copy-id", &icons::COPY, "Copy the internal room ID", 32.0).on_press(move |s: &mut State, tx: &mut Tx| {
+            .child(fact(t, tr!("Internal room ID"), &config.id).grow(1.0).shrink())
+            .child(icon_button(t, "room-settings-copy-id", &icons::COPY, tr!("Copy the internal room ID"), 32.0).on_press(move |s: &mut State, tx: &mut Tx| {
                 tx.copy(id.to_string());
-                s.toast("Room ID copied", false);
+                s.toast(tr!("Room ID copied"), false);
             })),
     );
     if let Some(predecessor) = config.predecessor.clone() {
-        info = info.child(row().child(button(t, "room-settings-predecessor", &format!("View older version of this {what}"), Kind::Secondary, false).on_press(move |s: &mut State| {
+        info = info.child(row().child(button(t, "room-settings-predecessor", if is_space { tr!("View older version of this space") } else { tr!("View older version of this room") }, Kind::Secondary, false).on_press(move |s: &mut State| {
             close(s);
             visit(s, predecessor.clone());
         })));
     }
 
-    let mut version = section(t, "Room version").border_sides([0.0; 4], t.separator).child(fact(t, "Room version", &config.version));
+    let mut version = section(t, tr!("Room version")).border_sides([0.0; 4], t.separator).child(fact(t, tr!("Room version"), &config.version));
     match &config.versions {
-        None => version = version.child(hint(t, "Checking for newer versions…")),
+        None => version = version.child(hint(t, tr!("Checking for newer versions…"))),
         Some(versions) if versions.recommended == config.version => {
-            version = version.child(description(t, &format!("This {what} has the version your server recommends.")));
+            version = version.child(description(t, if is_space { tr!("This space has the version your server recommends.") } else { tr!("This room has the version your server recommends.") }));
         }
         Some(versions) => {
-            version = version.child(description(t, &format!("Your server recommends version {}.", versions.recommended)));
+            version = version.child(description(t, &tr!("Your server recommends version {version}.", version = versions.recommended)));
         }
     }
     if config.versions.is_some() && !config.tombstoned {
-        let label = format!("Upgrade this {what}");
+        let label = if is_space { tr!("Upgrade this space") } else { tr!("Upgrade this room") };
         let reason = locked(config, Permission::Upgrade);
         version = version
             .child(row().child(if reason.is_none() {
-                button(t, "room-settings-upgrade", &label, Kind::Secondary, false).on_press(|s: &mut State| {
+                button(t, "room-settings-upgrade", label, Kind::Secondary, false).on_press(|s: &mut State| {
                     if let Some(view) = view_mut(s) {
                         view.upgrade = view.config.as_ref().and_then(UpgradeForm::recommended);
                     }
                 })
             } else {
-                button_disabled(t, "room-settings-upgrade", &label, false)
+                button_disabled(t, "room-settings-upgrade", label, false)
             }))
             .children(reason.as_deref().map(|reason| hint(t, reason)));
     }
@@ -105,17 +106,23 @@ fn close_upgrade(s: &mut State) {
 }
 
 pub(super) fn upgrade_dialog(state: &RoomSettingsState, t: &Theme, config: &RoomConfig, form: &UpgradeForm, layer: &mut Vec<El>) {
-    let what = if config.is_space { "space" } else { "room" };
+    let is_space = config.is_space;
     if let Some(step) = form.step {
         let (label, value) = match step {
-            UpgradeStep::Creating => (format!("Upgrading the {what}…"), None),
-            UpgradeStep::Loading => (format!("Loading the new {what}…"), None),
-            UpgradeStep::Inviting { done, total } => (format!("Inviting people: {done} of {total}"), Some(done as f32 / total as f32)),
-            UpgradeStep::Spaces { done, total } => (format!("Updating spaces: {done} of {total}"), Some(done as f32 / total as f32)),
+            UpgradeStep::Creating => (if is_space { tr!("Upgrading the space…") } else { tr!("Upgrading the room…") }.to_owned(), None),
+            UpgradeStep::Loading => (if is_space { tr!("Loading the new space…") } else { tr!("Loading the new room…") }.to_owned(), None),
+            UpgradeStep::Inviting { done, total } => (
+                trn!("Inviting people: {done} of {n}", "Inviting people: {done} of {n}", total, done),
+                Some(done as f32 / total as f32),
+            ),
+            UpgradeStep::Spaces { done, total } => (
+                trn!("Updating spaces: {done} of {n}", "Updating spaces: {done} of {n}", total, done),
+                Some(done as f32 / total as f32),
+            ),
         };
         let body = col()
             .gap(16.0)
-            .child(form_heading(t, &format!("Upgrading {}", config.display_name), "Keep Ferrune open until this is done."))
+            .child(form_heading(t, &tr!("Upgrading {room}", room = config.display_name), tr!("Keep Ferrune open until this is done.")))
             .child(Progress::new(value).label(label).color(t.bg_accent).build(&t.kit()));
         return form_dialog(t, "room-upgrade", 480.0, body, None, layer);
     }
@@ -124,11 +131,11 @@ pub(super) fn upgrade_dialog(state: &RoomSettingsState, t: &Theme, config: &Room
     let (recommended, available) = versions.map_or((None, &[][..]), |(recommended, available)| (Some(recommended), available));
     let options = available.iter().rev().map(|version| {
         let label = if Some(&version.id) == recommended {
-            format!("Version {} (recommended)", version.id)
+            tr!("Version {version} (recommended)", version = version.id)
         } else if version.stable {
-            format!("Version {}", version.id)
+            tr!("Version {version}", version = version.id)
         } else {
-            format!("Version {} (unstable)", version.id)
+            tr!("Version {version} (unstable)", version = version.id)
         };
         let fits = match &form.access {
             Some(Access::Spaces { knock: true, .. }) => version.knock_spaces,
@@ -142,12 +149,12 @@ pub(super) fn upgrade_dialog(state: &RoomSettingsState, t: &Theme, config: &Room
     let offered = available.iter().any(|version| version.id == form.version);
     let mut menu = Vec::new();
     let picker = Select::options(VERSION, options)
-        .label("Room version")
+        .label(tr!("Room version"))
         .appearance(SelectAppearance::Field)
         .width(280.0)
         .menu_width(280.0)
         .current(Some(&form.version))
-        .current_label((!offered).then(|| format!("Version {}", form.version)))
+        .current_label((!offered).then(|| tr!("Version {version}", version = form.version)))
         .open(state.select.as_deref() == Some(VERSION))
         .on_toggle(|s: &mut State| super::roles::toggle_select(s, VERSION))
         .on_close(super::roles::close_select)
@@ -160,28 +167,54 @@ pub(super) fn upgrade_dialog(state: &RoomSettingsState, t: &Theme, config: &Room
         .build(&t.kit(), &mut menu);
 
     let problem = if form.version == config.version {
-        Some(format!("This {what} already has version {}.", form.version))
+        Some(if is_space {
+            tr!("This space already has version {version}.", version = form.version)
+        } else {
+            tr!("This room already has version {version}.", version = form.version)
+        }.to_owned())
     } else if config.versions.is_none() {
-        Some("Checking what your server supports…".to_owned())
+        Some(tr!("Checking what your server supports…").to_owned())
     } else {
-        (!offered).then(|| format!("Your server doesn't support version {}.", form.version))
+        (!offered).then(|| tr!("Your server doesn't support version {version}.", version = form.version))
     };
     let intro = match &form.access {
-        Some(Access::Spaces { .. }) => format!("This upgrade will allow members of selected spaces access to this {what} without an invite."),
-        Some(_) => format!("This upgrade will allow people to ask to join this {what}."),
-        None => format!("Upgrading a {what} is an advanced action and is usually recommended when a {what} is unstable due to bugs, missing features or security vulnerabilities."),
+        Some(Access::Spaces { .. }) => {
+            if is_space {
+                tr!("This upgrade will allow members of selected spaces access to this space without an invite.")
+            } else {
+                tr!("This upgrade will allow members of selected spaces access to this room without an invite.")
+            }
+        }
+        Some(_) => {
+            if is_space {
+                tr!("This upgrade will allow people to ask to join this space.")
+            } else {
+                tr!("This upgrade will allow people to ask to join this room.")
+            }
+        }
+        None => {
+            if is_space {
+                tr!("Upgrading a space is an advanced action and is usually recommended when a space is unstable due to bugs, missing features or security vulnerabilities.")
+            } else {
+                tr!("Upgrading a room is an advanced action and is usually recommended when a room is unstable due to bugs, missing features or security vulnerabilities.")
+            }
+        }
     };
     let submit = if !offered || form.version == config.version {
-        button_disabled(t, "room-upgrade-submit", "Upgrade", true)
+        button_disabled(t, "room-upgrade-submit", tr!("Upgrade"), true)
     } else {
-        button(t, "room-upgrade-submit", "Upgrade", Kind::Primary, true).on_press(start)
+        button(t, "room-upgrade-submit", tr!("Upgrade"), Kind::Primary, true).on_press(start)
     };
     let body = col()
         .gap(16.0)
-        .child(form_heading(t, &format!("Upgrade {}", config.display_name), &intro))
-        .child(note(t, &format!("Upgrading makes a new version of the {what}. All current messages stay in this archived one, and people have to join the new one.")))
-        .child(col().gap(6.0).items_start().child(text("New version").font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(picker).children(problem.map(|problem| hint(t, &problem))))
-        .child(toggle(t, "room-upgrade-invite", &format!("Automatically invite members from this {what} to the new one"), None, form.invite, true, |s, on, _| {
+        .child(form_heading(t, &tr!("Upgrade {room}", room = config.display_name), intro))
+        .child(note(t, if is_space {
+            tr!("Upgrading makes a new version of the space. All current messages stay in this archived one, and people have to join the new one.")
+        } else {
+            tr!("Upgrading makes a new version of the room. All current messages stay in this archived one, and people have to join the new one.")
+        }))
+        .child(col().gap(6.0).items_start().child(text(tr!("New version")).font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(picker).children(problem.map(|problem| hint(t, &problem))))
+        .child(toggle(t, "room-upgrade-invite", if is_space { tr!("Automatically invite members from this space to the new one") } else { tr!("Automatically invite members from this room to the new one") }, None, form.invite, true, |s, on, _| {
             if let Some(form) = view_mut(s).and_then(|view| view.upgrade.as_mut()) {
                 form.invite = on;
             }
@@ -222,7 +255,7 @@ pub(super) fn upgraded(s: &mut State, room: &str, result: Result<Upgraded, Strin
             if let Some(form) = view.and_then(|view| view.upgrade.as_mut()) {
                 form.step = None;
             }
-            s.toast(format!("Couldn't upgrade the room: {err}"), true);
+            s.toast(tr!("Couldn't upgrade the room: {error}", error = err), true);
         }
     }
 }

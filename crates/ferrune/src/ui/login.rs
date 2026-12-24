@@ -8,6 +8,7 @@ mod register;
 mod reset;
 
 use ferrune_core::{AuthRequest, AuthUpdate, Brand, Command, IdentityProvider, PROVIDER_ICON, ServerInfo, Zeroizing};
+use ferrune_l10n::tr;
 use rune::{Color, Cursor, El, Icon, ScrollSpec, SurfaceFit, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
@@ -71,7 +72,7 @@ pub fn apply(s: &mut State, update: AuthUpdate, tx: &mut Tx) {
             login.busy = false;
             match result {
                 Ok(url) => {
-                    login.notice = Some("Reset your password on the page that just opened in your browser, then sign in here.".into());
+                    login.notice = Some(tr!("Reset your password on the page that just opened in your browser, then sign in here.").into());
                     open_url(s, &url, tx);
                 }
                 Err(err) => login.error = Some(err),
@@ -119,7 +120,7 @@ pub fn unwanted_page(s: &mut State) -> bool {
 /// Opens a page that signs in or finishes a step; its address is a secret.
 fn open_url(s: &mut State, url: &str, tx: &mut Tx) {
     if let Err(err) = tx.open_url_redacted(url) {
-        s.toast(format!("Couldn't open your browser ({err:?}). Open this link: {url}"), true);
+        s.toast(tr!("Couldn't open your browser ({error}). Open this link: {url}", error = format!("{err:?}"), url = url), true);
     }
 }
 
@@ -227,19 +228,19 @@ pub fn restore_failed(err: &str, t: &Theme) -> El {
         .radius(16.0)
         .fill(t.bg_canvas)
         .border(1.0, t.separator)
-        .child(text("Couldn't open your session").font(font::HEADING_MD).color(t.text_primary))
+        .child(text(tr!("Couldn't open your session")).font(font::HEADING_MD).color(t.text_primary))
         .child(
-            text("Ferrune couldn't read your saved sign-in from the system keyring. Your messages and keys are still on this device; make sure the keyring is unlocked and try again.")
+            text(tr!("Ferrune couldn't read your saved sign-in from the system keyring. Your messages and keys are still on this device; make sure the keyring is unlocked and try again."))
                 .font(font::BODY_MD)
                 .color(t.text_secondary)
                 .wrap(),
         )
         .child(callout(t, err, true))
-        .child(button(t, "restore-retry", "Try again", Kind::Primary, true).on_press(|s: &mut State| {
+        .child(button(t, "restore-retry", tr!("Try again"), Kind::Primary, true).on_press(|s: &mut State| {
             s.phase = Phase::Starting;
             s.send(Command::Restore);
         }))
-        .child(button(t, "restore-sign-in", "Sign in instead", Kind::Secondary, true).on_press(|s: &mut State| {
+        .child(button(t, "restore-sign-in", tr!("Sign in instead"), Kind::Secondary, true).on_press(|s: &mut State| {
             s.phase = Phase::Login(Box::new(Login::new(None)));
         }));
     col().w_full().h_full().center().child(card)
@@ -294,28 +295,28 @@ fn callout(t: &Theme, message: &str, error: bool) -> El {
 
 fn server_step(login: &Login, t: &Theme) -> El {
     let continue_button = if login.busy || login.server.text.trim().is_empty() {
-        button_disabled(t, "login-continue", if login.busy { "Checking…" } else { "Continue" }, true)
+        button_disabled(t, "login-continue", if login.busy { tr!("Checking…") } else { tr!("Continue") }, true)
     } else {
-        button(t, "login-continue", "Continue", Kind::Primary, true).on_press(resolve)
+        button(t, "login-continue", tr!("Continue"), Kind::Primary, true).on_press(resolve)
     };
     let (title, explanation, other) = if login.creating {
         (
-            "Create account",
-            "Where should your account live? Enter a homeserver, like matrix.org or your organisation's server.",
-            prompt(t, "Already have an account?", link(t, "login-existing", "Sign in").on_press(|s: &mut State| set_creating(s, false))),
+            tr!("Create account"),
+            tr!("Where should your account live? Enter a homeserver, like matrix.org or your organisation's server."),
+            prompt(t, tr!("Already have an account?"), link(t, "login-existing", tr!("Sign in")).on_press(|s: &mut State| set_creating(s, false))),
         )
     } else {
         (
-            "Sign in",
-            "Where does your account live? Enter your homeserver, like matrix.org or your organisation's server.",
-            prompt(t, "New to Matrix?", link(t, "login-create", "Create an account").on_press(|s: &mut State| set_creating(s, true))),
+            tr!("Sign in"),
+            tr!("Where does your account live? Enter your homeserver, like matrix.org or your organisation's server."),
+            prompt(t, tr!("New to Matrix?"), link(t, "login-create", tr!("Create an account")).on_press(|s: &mut State| set_creating(s, true))),
         )
     };
     col()
         .gap(16.0)
         .child(heading(t, title))
         .child(paragraph(t, explanation))
-        .child(label(t, "Homeserver"))
+        .child(label(t, tr!("Homeserver")))
         .child(
             input(t, "login-server", &login.server, "matrix.org", |login| &mut login.server)
                 .on_input_change(|s: &mut State, _: &mut Tx| cancel_if_busy(s))
@@ -342,28 +343,28 @@ fn cancel_if_busy(s: &mut State) {
 fn credentials_step(s: &State, login: &Login, t: &Theme) -> El {
     let Some(info) = &login.info else { return col() };
     let host = url_host(&info.server);
-    let mut column = col().gap(16.0).child(heading(t, "Sign in")).child(change_server(t, format!("to {host}")));
-    let forgot = || link(t, "login-forgot", "Forgot password?").on_press(reset::open);
+    let mut column = col().gap(16.0).child(heading(t, tr!("Sign in"))).child(change_server(t, tr!("to {host}", host)));
+    let forgot = || link(t, "login-forgot", tr!("Forgot password?")).on_press(reset::open);
     if info.oauth {
         column = column.child(
-            button(t, "login-oauth", &format!("Continue with {host}"), Kind::Primary, true).w_full().on_press(sign_in_oauth),
+            button(t, "login-oauth", &tr!("Continue with {host}", host), Kind::Primary, true).w_full().on_press(sign_in_oauth),
         );
     }
     if info.password {
         if info.oauth {
-            column = column.child(text("or sign in with a password").font(font::BODY_SM).color(t.text_secondary).self_center());
+            column = column.child(text(tr!("or sign in with a password")).font(font::BODY_SM).color(t.text_secondary).self_center());
         }
         let ready = !login.busy && !login.user.text.trim().is_empty() && !login.password.text.is_empty();
         let submit = if ready {
-            button(t, "login-submit", "Sign in", if info.oauth { Kind::Secondary } else { Kind::Primary }, true).on_press(sign_in)
+            button(t, "login-submit", tr!("Sign in"), if info.oauth { Kind::Secondary } else { Kind::Primary }, true).on_press(sign_in)
         } else {
-            button_disabled(t, "login-submit", if login.busy { "Signing in…" } else { "Sign in" }, true)
+            button_disabled(t, "login-submit", if login.busy { tr!("Signing in…") } else { tr!("Sign in") }, true)
         };
         column = column
-            .child(label(t, "Username"))
-            .child(input(t, "login-user", &login.user, "Username or @user:server", |login| &mut login.user))
-            .child(label(t, "Password"))
-            .child(input(t, "login-password", &login.password, "Password", |login| &mut login.password).on_submit(sign_in))
+            .child(label(t, tr!("Username")))
+            .child(input(t, "login-user", &login.user, tr!("Username or @user:server"), |login| &mut login.user))
+            .child(label(t, tr!("Password")))
+            .child(input(t, "login-password", &login.password, tr!("Password"), |login| &mut login.password).on_submit(sign_in))
             .child(row().child(forgot()))
             .child(submit.w_full());
     }
@@ -377,7 +378,7 @@ fn credentials_step(s: &State, login: &Login, t: &Theme) -> El {
     if info.oauth && !info.password {
         column = column.child(row().child(forgot()));
     }
-    column.child(prompt(t, "New to Matrix?", link(t, "login-create", "Create an account").on_press(register::open)))
+    column.child(prompt(t, tr!("New to Matrix?"), link(t, "login-create", tr!("Create an account")).on_press(register::open)))
 }
 
 /// A button per identity provider, or one for whatever the server offers.
@@ -385,14 +386,14 @@ fn sso_buttons(s: &State, login: &Login, t: &Theme, primary: bool) -> Vec<El> {
     let providers = login.info.as_ref().and_then(|info| info.sso.as_deref()).unwrap_or_default();
     if providers.is_empty() {
         let kind = if primary { Kind::Primary } else { Kind::Secondary };
-        let button = button(t, "login-sso", "Continue with single sign-on", kind, true);
+        let button = button(t, "login-sso", tr!("Continue with single sign-on"), kind, true);
         return vec![button.w_full().on_press(|s: &mut State| sign_in_sso(s, None))];
     }
     providers.iter().map(|provider| provider_button(s, t, provider)).collect()
 }
 
 fn provider_button(s: &State, t: &Theme, provider: &IdentityProvider) -> El {
-    let title = format!("Continue with {}", provider.name);
+    let title = tr!("Continue with {provider}", provider = provider.name);
     let (fill, border, label_text) = (t.bg_canvas, t.border_interactive_secondary, title.clone());
     let mut button = Button::new(title)
         .control_size(ControlSize::Large)
@@ -426,15 +427,15 @@ fn brand_icon(brand: Brand) -> &'static Icon {
 fn browser_step(login: &Login, t: &Theme) -> El {
     let host = login.info.as_ref().map(|i| url_host(&i.server)).unwrap_or_default();
     let explanation = if login.creating {
-        format!("Create your account on {host} in the browser window that just opened, then come back here.")
+        tr!("Create your account on {host} in the browser window that just opened, then come back here.", host)
     } else {
-        format!("Finish signing in to {host} in the browser window that just opened, then come back here.")
+        tr!("Finish signing in to {host} in the browser window that just opened, then come back here.", host)
     };
     col()
         .gap(16.0)
-        .child(heading(t, "Continue in your browser"))
+        .child(heading(t, tr!("Continue in your browser")))
         .child(paragraph(t, explanation))
-        .child(button(t, "login-cancel", "Cancel", Kind::Secondary, true).w_full().on_press(back))
+        .child(button(t, "login-cancel", tr!("Cancel"), Kind::Secondary, true).w_full().on_press(back))
 }
 
 /// A text field of the login screen; `edit_of` finds its text in the state.
@@ -462,9 +463,9 @@ fn hint(t: &Theme, key: &str, message: &str, color: Color) -> El {
 
 fn password_hint(t: &Theme, key: &str, password: &TextEdit, confirm: &TextEdit) -> El {
     if !confirm.text.is_empty() && password.text != confirm.text {
-        hint(t, key, "The passwords don't match.", t.text_critical)
+        hint(t, key, tr!("The passwords don't match."), t.text_critical)
     } else {
-        hint(t, key, "Use at least 8 characters.", t.text_secondary)
+        hint(t, key, tr!("Use at least 8 characters."), t.text_secondary)
     }
 }
 
@@ -475,7 +476,7 @@ fn prompt(t: &Theme, question: &str, link: El) -> El {
 
 fn or(t: &Theme) -> El {
     let line = || el().h(1.0).grow(1.0).fill(t.separator);
-    row().gap(12.0).center_y().child(line()).child(text("or").font(font::BODY_SM).color(t.text_secondary)).child(line())
+    row().gap(12.0).center_y().child(line()).child(text(tr!(ctx: "separator", "or")).font(font::BODY_SM).color(t.text_secondary)).child(line())
 }
 
 /// Which server the step is about.
@@ -484,7 +485,7 @@ fn change_server(t: &Theme, server: String) -> El {
         .gap(8.0)
         .center_y()
         .child(text(server).font(font::BODY_LG).color(t.text_secondary).grow(1.0).shrink().truncate())
-        .child(link(t, "login-change", "Change").on_press(back))
+        .child(link(t, "login-change", tr!("Change")).on_press(back))
 }
 
 fn link(t: &Theme, key: &str, label: &str) -> El {

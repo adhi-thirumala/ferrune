@@ -82,8 +82,11 @@ pub enum ThemeChoice {
 }
 
 impl ThemeChoice {
-    pub const ALL: [(ThemeChoice, &'static str); 3] =
-        [(ThemeChoice::System, "Match system"), (ThemeChoice::Light, "Light"), (ThemeChoice::Dark, "Dark")];
+    pub const ALL: [(ThemeChoice, &'static str, ferrune_l10n::Msg); 3] = [
+        (ThemeChoice::System, "System", ferrune_l10n::msg!("Match system")),
+        (ThemeChoice::Light, "Light", ferrune_l10n::msg!("Light")),
+        (ThemeChoice::Dark, "Dark", ferrune_l10n::msg!("Dark")),
+    ];
 
     fn name(self) -> &'static str {
         match self {
@@ -119,8 +122,11 @@ pub enum MessageLayout {
 }
 
 impl MessageLayout {
-    pub const ALL: [(MessageLayout, &'static str); 3] =
-        [(Self::Modern, "Modern"), (Self::Irc, "IRC"), (Self::Bubbles, "Message bubbles")];
+    pub const ALL: [(MessageLayout, &'static str, ferrune_l10n::Msg); 3] = [
+        (Self::Modern, "modern", ferrune_l10n::msg!("Modern")),
+        (Self::Irc, "irc", ferrune_l10n::msg!("IRC")),
+        (Self::Bubbles, "message-bubbles", ferrune_l10n::msg!("Message bubbles")),
+    ];
 
     fn name(self) -> &'static str {
         match self {
@@ -140,8 +146,11 @@ pub enum TimeFormatChoice {
 }
 
 impl TimeFormatChoice {
-    pub const ALL: [(TimeFormatChoice, &'static str); 3] =
-        [(Self::System, "Match system"), (Self::Hour12, "12-hour"), (Self::Hour24, "24-hour")];
+    pub const ALL: [(TimeFormatChoice, &'static str, ferrune_l10n::Msg); 3] = [
+        (Self::System, "match-system", ferrune_l10n::msg!("Match system")),
+        (Self::Hour12, "12-hour", ferrune_l10n::msg!("12-hour")),
+        (Self::Hour24, "24-hour", ferrune_l10n::msg!("24-hour")),
+    ];
 
     fn name(self) -> &'static str {
         match self {

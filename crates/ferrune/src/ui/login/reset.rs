@@ -1,6 +1,7 @@
 //! "Forgot password?": an emailed link proves who asks, then a new password is set.
 
 use ferrune_core::{AuthRequest, Command, ResetTicket, Zeroizing};
+use ferrune_l10n::tr;
 use rune::{El, TextEdit, Tx, col};
 
 use super::{
@@ -113,7 +114,7 @@ pub(super) fn done(login: &mut Login, result: Result<(), String>, tx: &mut Tx) {
             login.reset.ticket = None;
             login.step = LoginStep::Credentials;
             login.error = None;
-            login.notice = Some("Your password has been reset. Sign in with the new one.".into());
+            login.notice = Some(tr!("Your password has been reset. Sign in with the new one.").into());
             tx.focus("login-user", false);
         }
         Err(err) => login.error = Some(err),
@@ -123,54 +124,54 @@ pub(super) fn done(login: &mut Login, result: Result<(), String>, tx: &mut Tx) {
 pub(super) fn email_step(login: &Login, t: &Theme) -> El {
     let host = login.info.as_ref().map(|info| url_host(&info.server)).unwrap_or_default();
     let send = if login.busy {
-        button_disabled(t, "reset-send", "Sending…", true)
+        button_disabled(t, "reset-send", tr!("Sending…"), true)
     } else if looks_like_email(login.reset.email.text.trim()) {
-        button(t, "reset-send", "Send email", Kind::Primary, true).on_press(send_email)
+        button(t, "reset-send", tr!("Send email"), Kind::Primary, true).on_press(send_email)
     } else {
-        button_disabled(t, "reset-send", "Send email", true)
+        button_disabled(t, "reset-send", tr!("Send email"), true)
     };
     col()
         .gap(16.0)
-        .child(heading(t, "Reset your password"))
-        .child(paragraph(t, format!("Enter the email address of your account on {host}. The server will send you a link to confirm it's you.")))
-        .child(label(t, "Email address"))
+        .child(heading(t, tr!("Reset your password")))
+        .child(paragraph(t, tr!("Enter the email address of your account on {host}. The server will send you a link to confirm it's you.", host)))
+        .child(label(t, tr!("Email address")))
         .child(
             input(t, "reset-email", &login.reset.email, "you@example.org", |login| &mut login.reset.email)
                 .on_input_change(|s: &mut State, _: &mut Tx| super::cancel_if_busy(s))
                 .on_submit(send_email),
         )
         .child(send.w_full())
-        .child(button(t, "reset-back", "Back to sign in", Kind::Secondary, true).w_full().on_press(super::back))
+        .child(button(t, "reset-back", tr!("Back to sign in"), Kind::Secondary, true).w_full().on_press(super::back))
 }
 
 pub(super) fn password_step(login: &Login, t: &Theme) -> El {
     let reset = &login.reset;
     let email = reset.email.text.trim();
     let explanation = if reset.ticket.as_ref().is_some_and(|ticket| ticket.sent() > 1) {
-        format!("We sent another link to {email}. Open the newest one first, then choose a new password.")
+        tr!("We sent another link to {email}. Open the newest one first, then choose a new password.", email)
     } else {
-        format!("We sent a link to {email}. Open it first, then choose a new password.")
+        tr!("We sent a link to {email}. Open it first, then choose a new password.", email)
     };
     let submit_button = if login.busy {
-        button_disabled(t, "reset-submit", "One moment…", true)
+        button_disabled(t, "reset-submit", tr!("One moment…"), true)
     } else if reset.ready() {
-        button(t, "reset-submit", "Reset password", Kind::Primary, true).on_press(submit)
+        button(t, "reset-submit", tr!("Reset password"), Kind::Primary, true).on_press(submit)
     } else {
-        button_disabled(t, "reset-submit", "Reset password", true)
+        button_disabled(t, "reset-submit", tr!("Reset password"), true)
     };
     col()
         .gap(16.0)
-        .child(heading(t, "Check your email"))
+        .child(heading(t, tr!("Check your email")))
         .child(paragraph(t, explanation))
-        .child(label(t, "New password"))
-        .child(input(t, "reset-password", &reset.password, "New password", |login| &mut login.reset.password).on_submit(submit))
-        .child(input(t, "reset-confirm", &reset.confirm, "Confirm new password", |login| &mut login.reset.confirm).on_submit(submit))
+        .child(label(t, tr!("New password")))
+        .child(input(t, "reset-password", &reset.password, tr!("New password"), |login| &mut login.reset.password).on_submit(submit))
+        .child(input(t, "reset-confirm", &reset.confirm, tr!("Confirm new password"), |login| &mut login.reset.confirm).on_submit(submit))
         .child(password_hint(t, "reset-password-hint", &reset.password, &reset.confirm))
         .child(toggle(
             t,
             "reset-sign-out",
-            "Sign out of all devices",
-            Some("Encrypted messages are lost on devices that are signed out, unless their keys are backed up."),
+            tr!("Sign out of all devices"),
+            Some(tr!("Encrypted messages are lost on devices that are signed out, unless their keys are backed up.")),
             reset.sign_out_devices,
             true,
             |s, on, _| {
@@ -182,11 +183,11 @@ pub(super) fn password_step(login: &Login, t: &Theme) -> El {
         .child(submit_button.w_full())
         .child(super::prompt(
             t,
-            "Nothing arrived?",
-            link(t, "reset-resend", "Send it again").on_press(|s: &mut State| {
+            tr!("Nothing arrived?"),
+            link(t, "reset-resend", tr!("Send it again")).on_press(|s: &mut State| {
                 let ticket = login_mut(s).and_then(|login| login.reset.ticket.clone());
                 request_email(s, ticket);
             }),
         ))
-        .child(button(t, "reset-back", "Use another email address", Kind::Secondary, true).w_full().on_press(super::back))
+        .child(button(t, "reset-back", tr!("Use another email address"), Kind::Secondary, true).w_full().on_press(super::back))
 }

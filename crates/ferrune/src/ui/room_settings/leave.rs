@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use ferrune_core::{DeleteCheck, DeleteStep, LeaveCheck, LeftRoom, Rejoin, RoomSettingsRequest, RoomSettingsUpdate};
+use ferrune_l10n::{tr, trn};
 use rune::{El, ScrollSpec, TextEdit, Tx, col, row, text};
 use rune_kit::Progress;
 
@@ -107,7 +108,7 @@ pub(super) fn apply(s: &mut State, update: RoomSettingsUpdate) {
                 Ok(()) => dismiss(s, &room),
                 Err(err) => {
                     state.leave = dialog.map(|dialog| LeaveDialog { busy: false, ..dialog });
-                    s.toast(format!("Couldn't leave the room: {err}"), true);
+                    s.toast(tr!("Couldn't leave the room: {error}", error = err), true);
                 }
             }
         }
@@ -126,13 +127,13 @@ pub(super) fn apply(s: &mut State, update: RoomSettingsUpdate) {
                 let dialog = state.delete.take_if(|dialog| dialog.room == room);
                 dismiss(s, &room);
                 match dialog.and_then(|dialog| dialog.check) {
-                    Some(check) => s.toast(format!("Deleted {}", check.name), false),
-                    None => s.toast("The room was deleted", false),
+                    Some(check) => s.toast(tr!("Deleted {name}", name = check.name), false),
+                    None => s.toast(tr!("The room was deleted"), false),
                 }
             }
             Err(err) => match state.delete.as_mut().filter(|dialog| dialog.room == room) {
                 Some(dialog) => dialog.stage = DeleteStage::Failed(err),
-                None => s.toast(format!("Couldn't finish deleting the room: {err}. Open its settings to try again."), true),
+                None => s.toast(tr!("Couldn't finish deleting the room: {error}. Open its settings to try again.", error = err), true),
             },
         },
         RoomSettingsUpdate::LeftRooms(rooms) => {
@@ -152,40 +153,40 @@ fn close_leave(s: &mut State) {
 
 pub(super) fn leave_dialog(t: &Theme, dialog: &LeaveDialog, layer: &mut Vec<El>) {
     let Some(check) = &dialog.check else {
-        let body = col().gap(16.0).child(form_heading(t, "Leave this room?", "Checking who else is here…"));
+        let body = col().gap(16.0).child(form_heading(t, tr!("Leave this room?"), tr!("Checking who else is here…")));
         return form_dialog(t, "room-leave", 480.0, body, Some(close_leave), layer);
     };
     let rejoin = match check.rejoin {
         _ if check.alone => None,
         Rejoin::Freely => None,
-        Rejoin::Ask => Some("This room is not public. You will have to ask to join it again."),
-        Rejoin::Invite => Some("This room is not public. You will not be able to rejoin without an invite."),
+        Rejoin::Ask => Some(tr!("This room is not public. You will have to ask to join it again.")),
+        Rejoin::Invite => Some(tr!("This room is not public. You will not be able to rejoin without an invite.")),
     };
     let alone = match check.rejoin {
-        Rejoin::Freely => "You're the only person here. Nobody will look after the room once you leave.",
-        _ => "You're the only person here. If you leave, no one will be able to join in the future, including you.",
+        Rejoin::Freely => tr!("You're the only person here. Nobody will look after the room once you leave."),
+        _ => tr!("You're the only person here. If you leave, no one will be able to join in the future, including you."),
     };
-    let last_admin = "You're the only administrator of this room. If you leave, nobody else will be able to change its settings or to take other important actions.";
+    let last_admin = tr!("You're the only administrator of this room. If you leave, nobody else will be able to change its settings or to take other important actions.");
     let warnings = check.alone.then_some(alone).into_iter().chain(rejoin).chain(check.last_admin.then_some(last_admin));
 
     let submit = if dialog.busy {
-        button_disabled(t, "room-leave-submit", "Leaving…", true)
+        button_disabled(t, "room-leave-submit", tr!("Leaving…"), true)
     } else {
-        button(t, "room-leave-submit", "Leave room", Kind::Destructive, true).on_press(submit_leave)
+        button(t, "room-leave-submit", tr!("Leave room"), Kind::Destructive, true).on_press(submit_leave)
     };
     let body = col()
         .gap(16.0)
-        .child(form_heading(t, &format!("Leave {}?", check.name), "Are you sure you want to leave the room?"))
+        .child(form_heading(t, &tr!("Leave {name}?", name = check.name), tr!("Are you sure you want to leave the room?")))
         .children(warnings.map(|body| warning(t, body)))
         .child(
-            field(t, "room-leave-reason", &dialog.reason, "Reason (optional)", font::BODY_MD)
+            field(t, "room-leave-reason", &dialog.reason, tr!("Reason (optional)"), font::BODY_MD)
                 .on_edit_opt(|s: &mut State| state_mut(s)?.leave.as_mut().map(|dialog| &mut dialog.reason)),
         )
         .child(toggle(
             t,
             "room-leave-forget",
-            "Also forget this room",
-            Some("Its messages are removed from this device and your account."),
+            tr!("Also forget this room"),
+            Some(tr!("Its messages are removed from this device and your account.")),
             dialog.forget,
             !dialog.busy,
             |s, on, _| {
@@ -235,24 +236,25 @@ fn names(typed: &TextEdit, check: &DeleteCheck) -> bool {
 
 pub(super) fn delete_dialog(t: &Theme, dialog: &DeleteDialog, layer: &mut Vec<El>) {
     let Some(check) = &dialog.check else {
-        let body = col().gap(16.0).child(form_heading(t, "Delete this room?", "Checking who is here…"));
+        let body = col().gap(16.0).child(form_heading(t, tr!("Delete this room?"), tr!("Checking who is here…")));
         return form_dialog(t, "room-delete", 520.0, body, Some(close_delete), layer);
     };
-    let what = if check.is_space { "space" } else { "room" };
+    let is_space = check.is_space;
+    let delete_label = if is_space { tr!("Delete space") } else { tr!("Delete room") };
     let body = match &dialog.stage {
-        DeleteStage::Explain => explain(t, dialog, check, what),
+        DeleteStage::Explain => explain(t, dialog, check),
         DeleteStage::Confirm(typed) => {
             let submit = if names(typed, check) {
-                button(t, "room-delete-submit", &format!("Delete {what}"), Kind::Destructive, true).on_press(submit_delete)
+                button(t, "room-delete-submit", delete_label, Kind::Destructive, true).on_press(submit_delete)
             } else {
-                button_disabled(t, "room-delete-submit", &format!("Delete {what}"), true)
+                button_disabled(t, "room-delete-submit", delete_label, true)
             };
             col()
                 .gap(16.0)
-                .child(form_heading(t, &format!("Delete {} for good?", check.name), "This can't be undone. Type the name to confirm:"))
+                .child(form_heading(t, &tr!("Delete {name} for good?", name = check.name), tr!("This can't be undone. Type the name to confirm:")))
                 .child(text(check.name.as_ref()).font(font::BODY_MD_SEMI).color(t.text_primary).wrap())
                 .child(
-                    field(t, "room-delete-name", typed, "Name", font::BODY_MD)
+                    field(t, "room-delete-name", typed, tr!("Name"), font::BODY_MD)
                         .autofocus()
                         .on_edit_opt(|s: &mut State| match &mut state_mut(s)?.delete.as_mut()?.stage {
                             DeleteStage::Confirm(typed) => Some(typed),
@@ -271,39 +273,41 @@ pub(super) fn delete_dialog(t: &Theme, dialog: &DeleteDialog, layer: &mut Vec<El
         }
         DeleteStage::Running(step) => {
             let (label, value) = match *step {
-                DeleteStep::Closing => (format!("Closing the {what}…"), None),
-                DeleteStep::Removing { done, total } => (format!("Removing people: {done} of {total}"), Some(done as f32 / total as f32)),
-                DeleteStep::Erasing => ("Erasing it from the server…".to_owned(), None),
-                DeleteStep::Leaving => (format!("Leaving the {what}…"), None),
+                DeleteStep::Closing => (if is_space { tr!("Closing the space…") } else { tr!("Closing the room…") }.to_owned(), None),
+                DeleteStep::Removing { done, total } => (
+                    trn!("Removing people: {done} of {n}", "Removing people: {done} of {n}", total, done),
+                    Some(done as f32 / total as f32),
+                ),
+                DeleteStep::Erasing => (tr!("Erasing it from the server…").to_owned(), None),
+                DeleteStep::Leaving => (if is_space { tr!("Leaving the space…") } else { tr!("Leaving the room…") }.to_owned(), None),
             };
             col()
                 .gap(16.0)
-                .child(form_heading(t, &format!("Deleting {}", check.name), "You can hide this; deleting goes on while Ferrune is running."))
+                .child(form_heading(t, &tr!("Deleting {name}", name = check.name), tr!("You can hide this; deleting goes on while Ferrune is running.")))
                 .child(Progress::new(value).label(label).color(t.bg_accent).build(&t.kit()))
-                .child(row().justify_end().child(button(t, "room-delete-hide", "Hide", Kind::Secondary, true).on_press(close_delete)))
+                .child(row().justify_end().child(button(t, "room-delete-hide", tr!("Hide"), Kind::Secondary, true).on_press(close_delete)))
         }
         DeleteStage::Failed(err) => col()
             .gap(16.0)
-            .child(form_heading(t, &format!("Couldn't finish deleting {}", check.name), "What was done so far stays done. Trying again does the rest."))
+            .child(form_heading(t, &tr!("Couldn't finish deleting {name}", name = check.name), tr!("What was done so far stays done. Trying again does the rest.")))
             .child(warning(t, err).role("alert"))
-            .child(form_buttons(t, close_delete, button(t, "room-delete-retry", "Try again", Kind::Destructive, true).on_press(submit_delete))),
+            .child(form_buttons(t, close_delete, button(t, "room-delete-retry", tr!("Try again"), Kind::Destructive, true).on_press(submit_delete))),
     };
     form_dialog(t, "room-delete", 520.0, body, Some(close_delete), layer);
 }
 
-fn explain(t: &Theme, dialog: &DeleteDialog, check: &DeleteCheck, what: &str) -> El {
+fn explain(t: &Theme, dialog: &DeleteDialog, check: &DeleteCheck) -> El {
     let people = match check.others {
-        0 => "Nobody else is in it.".to_owned(),
-        1 => "The other person in it is removed.".to_owned(),
-        n => format!("All {n} other people in it are removed."),
+        0 => tr!("Nobody else is in it.").to_owned(),
+        n => trn!("The other person in it is removed.", "All {n} other people in it are removed.", n),
     };
     let steps = [
         people,
-        "It becomes invite only, and its addresses and its place in the public directory go away.".to_owned(),
+        tr!("It becomes invite only, and its addresses and its place in the public directory go away.").to_owned(),
         if check.server {
-            "As an administrator of your server, you erase it there with all its messages.".to_owned()
+            tr!("As an administrator of your server, you erase it there with all its messages.").to_owned()
         } else {
-            "You leave and forget it. Copies of its messages may remain on the servers and devices of people who were in it.".to_owned()
+            tr!("You leave and forget it. Copies of its messages may remain on the servers and devices of people who were in it.").to_owned()
         },
     ];
     let point = |body: &String| {
@@ -316,31 +320,43 @@ fn explain(t: &Theme, dialog: &DeleteDialog, check: &DeleteCheck, what: &str) ->
     let problem = if check.possible() {
         None
     } else if !check.allowed {
-        Some(format!("Your role doesn't let you remove people and change who can join, so you can't delete this {what}."))
+        Some(if check.is_space {
+            tr!("Your role doesn't let you remove people and change who can join, so you can't delete this space.").to_owned()
+        } else {
+            tr!("Your role doesn't let you remove people and change who can join, so you can't delete this room.").to_owned()
+        })
     } else {
         let names = match &*check.blockers {
             [one] => one.to_string(),
-            [one, two] => format!("{one} and {two}"),
-            [one, rest @ ..] => format!("{one} and {} others", rest.len()),
+            [one, two] => tr!("{one} and {two}", one = one.as_ref(), two = two.as_ref()),
+            [one, rest @ ..] => trn!("{one} and {n} other", "{one} and {n} others", rest.len(), one = one.as_ref()),
             [] => String::new(),
         };
-        Some(format!("You can't remove people whose role is as high as yours: {names}. Ask them to leave or to give up their role first."))
+        Some(tr!("You can't remove people whose role is as high as yours: {names}. Ask them to leave or to give up their role first.", names))
     };
     let next = if problem.is_none() {
-        button(t, "room-delete-next", "Continue", Kind::Destructive, true).on_press(|s: &mut State, tx: &mut Tx| {
+        button(t, "room-delete-next", tr!("Continue"), Kind::Destructive, true).on_press(|s: &mut State, tx: &mut Tx| {
             set_stage(s, DeleteStage::Confirm(TextEdit::default()));
             tx.focus("room-delete-name", false);
         })
     } else {
-        button_disabled(t, "room-delete-next", "Continue", true)
+        button_disabled(t, "room-delete-next", tr!("Continue"), true)
     };
     col()
         .gap(16.0)
-        .child(form_heading(t, &format!("Delete {}?", check.name), &format!("Matrix has no delete button for a {what}, so Ferrune takes it apart:")))
+        .child(form_heading(
+            t,
+            &tr!("Delete {name}?", name = check.name),
+            if check.is_space {
+                tr!("Matrix has no delete button for a space, so Ferrune takes it apart:")
+            } else {
+                tr!("Matrix has no delete button for a room, so Ferrune takes it apart:")
+            },
+        ))
         .child(col().gap(8.0).children(steps.iter().map(point)))
         .children(problem.as_deref().map(|problem| warning(t, problem).role("alert")))
         .children(problem.is_none().then(|| {
-            field(t, "room-delete-reason", &dialog.reason, "Reason shown to the people removed (optional)", font::BODY_MD)
+            field(t, "room-delete-reason", &dialog.reason, tr!("Reason shown to the people removed (optional)"), font::BODY_MD)
                 .on_edit_opt(|s: &mut State| state_mut(s)?.delete.as_mut().map(|dialog| &mut dialog.reason))
         }))
         .child(form_buttons(t, close_delete, next))
@@ -354,10 +370,10 @@ fn close_left(s: &mut State) {
 
 /// Rooms the user left, to look at once more or forget.
 pub(super) fn left_dialog(s: &State, t: &Theme, rooms: Option<&[LeftRoom]>, layer: &mut Vec<El>) {
-    let mut list = col().key("left-rooms").role("list").label("Rooms you've left").w_full().max_h(400.0).gap(4.0).scroll(ScrollSpec::default());
+    let mut list = col().key("left-rooms").role("list").label(tr!("Rooms you've left")).w_full().max_h(400.0).gap(4.0).scroll(ScrollSpec::default());
     list = match rooms {
-        None => list.child(description(t, "Loading rooms…")),
-        Some([]) => list.child(note(t, "There are no rooms you've left.")),
+        None => list.child(description(t, tr!("Loading rooms…"))),
+        Some([]) => list.child(note(t, tr!("There are no rooms you've left."))),
         Some(rooms) => list.children(rooms.iter().map(|room| {
             let (view, forgotten) = (room.id.clone(), room.id.clone());
             let mut line = row()
@@ -374,23 +390,23 @@ pub(super) fn left_dialog(s: &State, t: &Theme, rooms: Option<&[LeftRoom]>, laye
                         .grow(1.0)
                         .shrink()
                         .child(text(room.name.as_ref()).font(font::BODY_MD_MEDIUM).color(t.text_primary).truncate())
-                        .children(room.banned.then(|| text("You were banned").font(font::BODY_SM).color(t.text_secondary))),
+                        .children(room.banned.then(|| text(tr!("You were banned")).font(font::BODY_SM).color(t.text_secondary))),
                 );
             if !room.is_space {
-                line = line.child(button(t, &format!("left-room-view-{}", room.id), "View", Kind::Tertiary, false).on_press(move |s: &mut State, tx: &mut Tx| {
+                line = line.child(button(t, &format!("left-room-view-{}", room.id), tr!("View"), Kind::Tertiary, false).on_press(move |s: &mut State, tx: &mut Tx| {
                     close_left(s);
                     s.open_room(view.clone(), tx);
                 }));
             }
             line.child(
-                button(t, &format!("left-room-forget-{}", room.id), "Forget", Kind::Secondary, false).on_press(move |s: &mut State| forget(s, forgotten.clone())),
+                button(t, &format!("left-room-forget-{}", room.id), tr!("Forget"), Kind::Secondary, false).on_press(move |s: &mut State| forget(s, forgotten.clone())),
             )
         })),
     };
     let body = col()
         .gap(16.0)
-        .child(form_heading(t, "Rooms you've left", "Forgetting a room removes its messages from this device and your account."))
+        .child(form_heading(t, tr!("Rooms you've left"), tr!("Forgetting a room removes its messages from this device and your account.")))
         .child(list)
-        .child(row().justify_end().child(button(t, "left-rooms-close", "Close", Kind::Secondary, true).on_press(close_left)));
+        .child(row().justify_end().child(button(t, "left-rooms-close", tr!("Close"), Kind::Secondary, true).on_press(close_left)));
     form_dialog(t, "left-rooms-dialog", 520.0, body, Some(close_left), layer);
 }
