@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use ferrune_core::{Command, Permission, RoomConfig, RoomEdit};
+use ferrune_l10n::tr;
 use rune::{El, FileDialogOptions, TextEdit, Tx, col, row, text};
 use rune_kit::{Select, SelectAppearance, SelectOption};
 
@@ -27,8 +28,8 @@ pub(super) fn view(s: &State, state: &RoomSettingsState, view: &SettingsView, co
         .child(profile(s, view, config, t))
         .child(addresses(state, view, config, t, menus))
         .child(
-            section(t, "Room list")
-                .child(toggle(t, "room-settings-favourite", "Favourite", None, config.favourite, true, |s, on, _| {
+            section(t, tr!("Room list"))
+                .child(toggle(t, "room-settings-favourite", tr!("Favourite"), None, config.favourite, true, |s, on, _| {
                     if let Some(room) = view_mut(s).map(|view| view.room.clone()) {
                         s.send(Command::SetFavourite { room, favourite: on });
                     }
@@ -36,8 +37,8 @@ pub(super) fn view(s: &State, state: &RoomSettingsState, view: &SettingsView, co
                 .child(toggle(
                     t,
                     "room-settings-low-priority",
-                    "Low priority",
-                    Some("Show this room at the bottom of the list, under the Low priority filter."),
+                    tr!("Low priority"),
+                    Some(tr!("Show this room at the bottom of the list, under the Low priority filter.")),
                     config.low_priority,
                     true,
                     |s, on, _| {
@@ -47,7 +48,7 @@ pub(super) fn view(s: &State, state: &RoomSettingsState, view: &SettingsView, co
                     },
                 )),
         )
-        .children((!config.is_space).then(|| section(t, "Link previews").child(url_preview::room_toggle(s, t, &config.id, config.encrypted))))
+        .children((!config.is_space).then(|| section(t, tr!("Link previews")).child(url_preview::room_toggle(s, t, &config.id, config.encrypted))))
         .child(ending(config, t))
 }
 
@@ -68,10 +69,10 @@ fn profile(s: &State, view: &SettingsView, config: &RoomConfig, t: &Theme) -> El
     let mut buttons = row().gap(8.0);
     let avatar_locked = locked(config, Permission::Avatar);
     let editable = avatar_locked.is_none();
-    buttons = buttons.child(maybe_button(t, "room-settings-avatar", "Upload", Kind::Secondary, editable.then_some(choose_avatar as fn(&mut State, &mut Tx))));
+    buttons = buttons.child(maybe_button(t, "room-settings-avatar", tr!("Upload"), Kind::Secondary, editable.then_some(choose_avatar as fn(&mut State, &mut Tx))));
     if config.avatar.is_some() && editable {
         buttons = buttons
-            .child(button(t, "room-settings-avatar-remove", "Remove", Kind::Tertiary, false).on_press(|s: &mut State| edit(s, RoomEdit::RemoveAvatar)));
+            .child(button(t, "room-settings-avatar-remove", tr!("Remove"), Kind::Tertiary, false).on_press(|s: &mut State| edit(s, RoomEdit::RemoveAvatar)));
     }
     let mut beside = col().gap(4.0).items_start().grow(1.0).shrink().child(buttons);
     if let Some(reason) = avatar_locked {
@@ -79,31 +80,31 @@ fn profile(s: &State, view: &SettingsView, config: &RoomConfig, t: &Theme) -> El
     }
 
     let (name_locked, topic_locked) = (locked(config, Permission::Name), locked(config, Permission::Topic));
-    let mut fields = section(t, "Profile")
+    let mut fields = section(t, tr!("Profile"))
         .gap(16.0)
         .child(row().gap(16.0).center_y().child(picture).child(beside))
-        .child(labelled(t, "room-settings-name", if config.is_space { "Space name" } else { "Room name" }, &view.name, name_locked.as_deref(), |view| &mut view.name))
-        .child(labelled(t, "room-settings-topic", if config.is_space { "Description" } else { "Topic" }, &view.topic, topic_locked.as_deref(), |view| &mut view.topic));
+        .child(labelled(t, "room-settings-name", if config.is_space { tr!("Space name") } else { tr!("Room name") }, &view.name, name_locked.as_deref(), |view| &mut view.name))
+        .child(labelled(t, "room-settings-topic", if config.is_space { tr!("Description") } else { tr!("Topic") }, &view.topic, topic_locked.as_deref(), |view| &mut view.topic));
     if name_locked.is_none() || topic_locked.is_none() {
         let changed = changes(view, config) != (None, None);
         fields = fields.child(
             row()
                 .gap(8.0)
                 .justify_end()
-                .children(changed.then(|| button(t, "room-settings-revert", "Cancel", Kind::Tertiary, false).on_press(revert)))
-                .child(maybe_button(t, "room-settings-save", "Save", Kind::Primary, changed.then_some(save as fn(&mut State, &mut Tx)))),
+                .children(changed.then(|| button(t, "room-settings-revert", tr!("Cancel"), Kind::Tertiary, false).on_press(revert)))
+                .child(maybe_button(t, "room-settings-save", tr!("Save"), Kind::Primary, changed.then_some(save as fn(&mut State, &mut Tx)))),
         );
     }
     fields
 }
 
 fn choose_avatar(_: &mut State, tx: &mut Tx) {
-    let options = FileDialogOptions { title: "Choose a room picture".into(), ..FileDialogOptions::default() }
-        .filter("Images", &["png", "jpg", "jpeg", "gif", "webp"]);
+    let options = FileDialogOptions { title: tr!("Choose a room picture").into(), ..FileDialogOptions::default() }
+        .filter(tr!("Images"), &["png", "jpg", "jpeg", "gif", "webp"]);
     tx.open_file(options, |s: &mut State, result, _: &mut Tx| match result {
         Ok(Some(path)) => edit(s, RoomEdit::Avatar(path)),
         Ok(None) => {}
-        Err(err) => s.toast(format!("Couldn't open the file chooser: {err}"), true),
+        Err(err) => s.toast(tr!("Couldn't open the file chooser: {error}", error = err), true),
     });
 }
 
@@ -133,10 +134,10 @@ fn addresses(state: &RoomSettingsState, view: &SettingsView, config: &RoomConfig
     let mut choices: Vec<&Arc<str>> = config.main_address.iter().chain(&config.alt_addresses).chain(local).collect();
     choices.sort_unstable();
     choices.dedup();
-    let options = std::iter::once(SelectOption::new(NO_ADDRESS, "No main address"))
+    let options = std::iter::once(SelectOption::new(NO_ADDRESS, tr!("No main address")))
         .chain(choices.into_iter().map(|address| SelectOption::new(address.as_ref(), address.as_ref())));
     let main = Select::options(MAIN_ADDRESS, options)
-        .label("Main address")
+        .label(tr!("Main address"))
         .appearance(SelectAppearance::Field)
         .width(400.0)
         .menu_width(400.0)
@@ -154,18 +155,27 @@ fn addresses(state: &RoomSettingsState, view: &SettingsView, config: &RoomConfig
         })
         .build(&t.kit(), menus);
 
-    let what = if config.is_space { "space" } else { "room" };
+    let is_space = config.is_space;
+    let listed_label = if is_space {
+        tr!("List this space in the public directory of {server}", server = config.server)
+    } else {
+        tr!("List this room in the public directory of {server}", server = config.server)
+    };
     let mut published = col()
         .gap(12.0)
-        .child(subheading("Published addresses"))
-        .child(description(t, &format!("Anyone on any server can use a published address to join your {what}. To publish an address, add it as a local address first.")))
-        .child(col().gap(6.0).items_start().child(text("Main address").font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(main))
+        .child(subheading(tr!("Published addresses")))
+        .child(description(t, if is_space {
+            tr!("Anyone on any server can use a published address to join your space. To publish an address, add it as a local address first.")
+        } else {
+            tr!("Anyone on any server can use a published address to join your room. To publish an address, add it as a local address first.")
+        }))
+        .child(col().gap(6.0).items_start().child(text(tr!("Main address")).font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(main))
         .children(reason.as_deref().map(|reason| hint(t, reason)))
         .child(toggle(
             t,
             "room-settings-listed",
-            &format!("List this {what} in the public directory of {}", config.server),
-            Some("People can find it by searching there. Who can join doesn't change."),
+            &listed_label,
+            Some(tr!("People can find it by searching there. Who can join doesn't change.")),
             config.listed == Some(true),
             editable && config.listed.is_some(),
             |s, on, _| edit(s, RoomEdit::Listed(on)),
@@ -174,21 +184,26 @@ fn addresses(state: &RoomSettingsState, view: &SettingsView, config: &RoomConfig
             address_row(t, "published", address, editable, RoomEdit::UnpublishAddress(address.clone()))
         }));
     if editable {
-        published = published.child(adder(t, "room-settings-publish", &view.published, "Publish another address, such as #name:example.org", publish, |view| &mut view.published));
+        published = published.child(adder(t, "room-settings-publish", &view.published, tr!("Publish another address, such as #name:example.org"), publish, |view| &mut view.published));
     }
 
+    let local_desc = if is_space {
+        tr!("People on {server} can find the space by these addresses.", server = config.server)
+    } else {
+        tr!("People on {server} can find the room by these addresses.", server = config.server)
+    };
     let mut own = col()
         .gap(12.0)
         .pt(12.0)
-        .child(subheading("Local addresses"))
-        .child(description(t, &format!("People on {} can find the {what} by these addresses.", config.server)));
+        .child(subheading(tr!("Local addresses")))
+        .child(description(t, &local_desc));
     own = match &config.local_addresses {
-        None => own.child(hint(t, "Loading addresses…")),
-        Some(addresses) if addresses.is_empty() => own.child(hint(t, "There are no local addresses.")),
+        None => own.child(hint(t, tr!("Loading addresses…"))),
+        Some(addresses) if addresses.is_empty() => own.child(hint(t, tr!("There are no local addresses."))),
         Some(addresses) => own.children(addresses.iter().map(|address| address_row(t, "local", address, true, RoomEdit::RemoveAddress(address.clone())))),
     };
-    own = own.child(adder(t, "room-settings-address", &view.address, "Add a local address", add_address, |view| &mut view.address));
-    section(t, if config.is_space { "Space addresses" } else { "Room addresses" }).child(published).child(own)
+    own = own.child(adder(t, "room-settings-address", &view.address, tr!("Add a local address"), add_address, |view| &mut view.address));
+    section(t, if is_space { tr!("Space addresses") } else { tr!("Room addresses") }).child(published).child(own)
 }
 
 fn address_row(t: &Theme, kind: &str, address: &Arc<str>, editable: bool, remove: RoomEdit) -> El {
@@ -205,7 +220,7 @@ fn address_row(t: &Theme, kind: &str, address: &Arc<str>, editable: bool, remove
         .child(text(address.as_ref()).font(font::BODY_MD).color(t.text_primary).selectable(true).truncate().grow(1.0).shrink());
     if editable {
         line = line.child(
-            icon_button(t, &format!("room-address-{kind}-remove-{address}"), &icons::CLOSE, &format!("Remove {address}"), 28.0)
+            icon_button(t, &format!("room-address-{kind}-remove-{address}"), &icons::CLOSE, &tr!("Remove {address}", address = address.as_ref()), 28.0)
                 .on_press(move |s: &mut State| edit(s, remove.clone())),
         );
     }
@@ -225,7 +240,7 @@ fn adder(t: &Theme, key: &str, value: &TextEdit, placeholder: &str, submit: fn(&
                 .on_edit_opt(move |s: &mut State| view_mut(s).map(access))
                 .on_submit(submit),
         )
-        .child(maybe_button(t, &format!("{key}-add"), "Add", Kind::Secondary, ready.then_some(submit)))
+        .child(maybe_button(t, &format!("{key}-add"), tr!("Add"), Kind::Secondary, ready.then_some(submit)))
 }
 
 fn add_address(s: &mut State, _: &mut Tx) {
@@ -239,7 +254,7 @@ fn publish(s: &mut State, _: &mut Tx) {
 }
 
 fn ending(config: &RoomConfig, t: &Theme) -> El {
-    let (leave, delete) = if config.is_space { ("Leave space", "Delete space") } else { ("Leave room", "Delete room") };
+    let (leave, delete) = if config.is_space { (tr!("Leave space"), tr!("Delete space")) } else { (tr!("Leave room"), tr!("Delete room")) };
     let (id, name, is_space) = (config.id.clone(), config.display_name.clone(), config.is_space);
     let leave_button = button(t, "room-settings-leave", leave, Kind::Destructive, false)
         .on_press(move |s: &mut State| leave_room_or_space(s, id.clone(), name.clone(), is_space));
@@ -251,9 +266,9 @@ fn ending(config: &RoomConfig, t: &Theme) -> El {
         .child(description(
             t,
             if config.is_space {
-                "Deleting removes everyone from the space, takes it out of the directory and leaves it for good. Its rooms stay."
+                tr!("Deleting removes everyone from the space, takes it out of the directory and leaves it for good. Its rooms stay.")
             } else {
-                "Deleting removes everyone from the room, takes it out of the directory and leaves it for good."
+                tr!("Deleting removes everyone from the room, takes it out of the directory and leaves it for good.")
             },
         ))
         .child(row().child(delete_button))

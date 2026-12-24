@@ -19,6 +19,7 @@ use ferrune_core::{
     Command, Permission, RoomConfig, RoomEdit, RoomSettingsRequest, RoomSettingsUpdate,
     vm::{Member, NotifyMode, RoomLink},
 };
+use ferrune_l10n::{Msg, msg, tr};
 use rune::{Color, Cursor, El, Icon, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{RadioGroup, RadioItem};
 
@@ -50,13 +51,13 @@ pub enum Tab {
 impl Tab {
     const ALL: [Tab; 5] = [Tab::General, Tab::Security, Tab::Roles, Tab::Notifications, Tab::Advanced];
 
-    fn title(self) -> &'static str {
+    fn title(self) -> Msg {
         match self {
-            Tab::General => "General",
-            Tab::Security => "Security & Privacy",
-            Tab::Roles => "Roles & Permissions",
-            Tab::Notifications => "Notifications",
-            Tab::Advanced => "Advanced",
+            Tab::General => msg!("General"),
+            Tab::Security => msg!("Security & Privacy"),
+            Tab::Roles => msg!("Roles & Permissions"),
+            Tab::Notifications => msg!("Notifications"),
+            Tab::Advanced => msg!("Advanced"),
         }
     }
 
@@ -261,7 +262,7 @@ fn gone(s: &mut State, room: &str) {
     let name = view.config.as_ref().map(|config| config.display_name.clone());
     close(s);
     if !expected && let Some(name) = name {
-        s.toast(format!("You're no longer in {name}"), false);
+        s.toast(tr!("You're no longer in {name}", name), false);
     }
 }
 
@@ -292,7 +293,7 @@ fn dialog(s: &State, state: &RoomSettingsState, view: &SettingsView, t: &Theme, 
     let nav = col()
         .key("room-settings-tabs")
         .role("tablist")
-        .label("Room settings")
+        .label(tr!("Room settings"))
         .w(232.0)
         .h_full()
         .padding(16.0)
@@ -303,7 +304,7 @@ fn dialog(s: &State, state: &RoomSettingsState, view: &SettingsView, t: &Theme, 
                 .px(12.0)
                 .py(12.0)
                 .gap(2.0)
-                .child(text(if view.config.as_ref().is_some_and(|c| c.is_space) { "Space settings" } else { "Room settings" }).font(font::HEADING_SM).color(t.text_primary))
+                .child(text(if view.config.as_ref().is_some_and(|c| c.is_space) { tr!("Space settings") } else { tr!("Room settings") }).font(font::HEADING_SM).color(t.text_primary))
                 .child(text(name).font(font::BODY_SM).color(t.text_secondary).truncate()),
         )
         .children(Tab::ALL.into_iter().map(|tab| {
@@ -322,7 +323,7 @@ fn dialog(s: &State, state: &RoomSettingsState, view: &SettingsView, t: &Theme, 
                 .fill(if selected { t.bg_tertiary_selected } else { Color::TRANSPARENT })
                 .hover_fill(if selected { t.bg_tertiary_selected } else { t.bg_tertiary_hovered })
                 .child(icon(tab.icon(), 20.0).color(if selected { t.icon_primary } else { t.icon_secondary }))
-                .child(text(tab.title()).font(if selected { font::BODY_MD_SEMI } else { font::BODY_MD_MEDIUM }).color(t.text_primary))
+                .child(text(tab.title().tr()).font(if selected { font::BODY_MD_SEMI } else { font::BODY_MD_MEDIUM }).color(t.text_primary))
                 .on_press(move |s: &mut State| {
                     let Some(state) = state_mut(s) else { return };
                     state.custom = None;
@@ -334,7 +335,7 @@ fn dialog(s: &State, state: &RoomSettingsState, view: &SettingsView, t: &Theme, 
     // Dropdowns open over the dialog, which goes into the layer first.
     let mut menus = Vec::new();
     let body = match &view.config {
-        None => col().py(24.0).child(text("Loading settings…").role("status").font(font::BODY_MD).color(t.text_secondary)),
+        None => col().py(24.0).child(text(tr!("Loading settings…")).role("status").font(font::BODY_MD).color(t.text_secondary)),
         Some(config) => {
             let body = match view.tab {
                 Tab::General => general::view(s, state, view, config, t, &mut menus),
@@ -344,21 +345,21 @@ fn dialog(s: &State, state: &RoomSettingsState, view: &SettingsView, t: &Theme, 
                 Tab::Advanced => advanced::view(config, t),
             };
             if config.tombstoned {
-                col().child(note(t, "This room has been replaced by a newer version. Changes here don't affect that one.")).child(body)
+                col().child(note(t, tr!("This room has been replaced by a newer version. Changes here don't affect that one."))).child(body)
             } else {
                 body
             }
         }
     };
-    let mut header = row().h(64.0).pl(32.0).pr(16.0).gap(12.0).center_y().child(text(view.tab.title()).role("heading").font(font::HEADING_MD).color(t.text_primary).grow(1.0));
+    let mut header = row().h(64.0).pl(32.0).pr(16.0).gap(12.0).center_y().child(text(view.tab.title().tr()).role("heading").font(font::HEADING_MD).color(t.text_primary).grow(1.0));
     if view.saving > 0 {
-        header = header.child(text("Saving…").role("status").font(font::BODY_SM).color(t.text_secondary));
+        header = header.child(text(tr!("Saving…")).role("status").font(font::BODY_SM).color(t.text_secondary));
     }
     let content = col()
         .grow(1.0)
         .h_full()
         .min_w(0.0)
-        .child(header.child(icon_button(t, "room-settings-close", &icons::CLOSE, "Close settings", 36.0).on_press(close)))
+        .child(header.child(icon_button(t, "room-settings-close", &icons::CLOSE, tr!("Close settings"), 36.0).on_press(close)))
         .child(
             col()
                 .key(format!("room-settings-body-{:?}", view.tab))
@@ -370,7 +371,7 @@ fn dialog(s: &State, state: &RoomSettingsState, view: &SettingsView, t: &Theme, 
                 .child(body.w_full().max_w(640.0)),
         );
     let kit = t.kit();
-    rune_kit::Dialog::new("room-settings", "Room settings")
+    rune_kit::Dialog::new("room-settings", tr!("Room settings"))
         .open(true)
         .header(false)
         .body_padded(false)
@@ -393,19 +394,23 @@ fn dialog(s: &State, state: &RoomSettingsState, view: &SettingsView, t: &Theme, 
 
 fn notifications(config: &RoomConfig, t: &Theme) -> El {
     let modes = [
-        (NotifyMode::Default, "Match your account settings", "Follow what you chose for every room in your own settings."),
-        (NotifyMode::AllMessages, "All messages", "Get notified of every message."),
-        (NotifyMode::MentionsAndKeywords, "Mentions and keywords", "Get notified only when someone mentions you or uses one of your keywords."),
-        (NotifyMode::Mute, "Off", "You won't get any notifications."),
+        (NotifyMode::Default, tr!("Match your account settings"), tr!("Follow what you chose for every room in your own settings.")),
+        (NotifyMode::AllMessages, tr!("All messages"), tr!("Get notified of every message.")),
+        (
+            NotifyMode::MentionsAndKeywords,
+            tr!("Mentions and keywords"),
+            tr!("Get notified only when someone mentions you or uses one of your keywords."),
+        ),
+        (NotifyMode::Mute, tr!("Off"), tr!("You won't get any notifications.")),
     ];
-    let group = modes.into_iter().fold(radio_group("room-notify", "Notifications"), |group, (mode, label, help)| {
+    let group = modes.into_iter().fold(radio_group("room-notify", tr!("Notifications")), |group, (mode, label, help)| {
         group.item(radio(&format!("room-notify-{mode:?}"), label, help, config.notify == mode, true).on_select(move |s: &mut State| {
             if let Some(room) = view_mut(s).map(|view| view.room.clone()) {
                 s.send(Command::SetNotifyMode { room, mode });
             }
         }))
     });
-    col().child(section(t, "Notify me about").child(group.build(&t.kit())))
+    col().child(section(t, tr!("Notify me about")).child(group.build(&t.kit())))
 }
 
 fn radio_group(key: &str, label: &str) -> RadioGroup {
@@ -479,7 +484,7 @@ fn form_dialog(t: &Theme, key: &str, width: f32, body: El, close: Option<fn(&mut
 
 /// A form's buttons, side by side: the way out, then what it does.
 fn form_buttons(t: &Theme, cancel: fn(&mut State), submit: El) -> El {
-    row().gap(12.0).justify_end().pt(8.0).child(button(t, "room-form-cancel", "Cancel", Kind::Secondary, true).on_press(cancel)).child(submit)
+    row().gap(12.0).justify_end().pt(8.0).child(button(t, "room-form-cancel", tr!("Cancel"), Kind::Secondary, true).on_press(cancel)).child(submit)
 }
 
 fn confirm(s: &mut State, confirm: Option<Confirm>) {
@@ -515,12 +520,12 @@ pub fn read_only_bar(t: &Theme, session: &Session, view: &RoomView) -> El {
     let line = |body: &str| text(body).font(font::BODY_MD).color(t.text_secondary);
     let Some(details) = view.details.as_ref() else { return bar };
     if details.tombstoned {
-        let bar = bar.key("room-replaced").child(icon(&icons::INFO, 20.0).color(t.icon_secondary)).child(line("This room has been replaced and is no longer active."));
+        let bar = bar.key("room-replaced").child(icon(&icons::INFO, 20.0).color(t.icon_secondary)).child(line(tr!("This room has been replaced and is no longer active.")));
         return match &details.successor {
-            Some(successor) if session.features.room_settings.visiting.as_ref() == Some(&successor.id) => bar.child(line("Joining the new room…").role("status")),
+            Some(successor) if session.features.room_settings.visiting.as_ref() == Some(&successor.id) => bar.child(line(tr!("Joining the new room…")).role("status")),
             Some(successor) => {
                 let successor = successor.clone();
-                bar.child(link(t, "room-successor", "The conversation continues here.").on_press(move |s: &mut State| visit(s, successor.clone())))
+                bar.child(link(t, "room-successor", tr!("The conversation continues here.")).on_press(move |s: &mut State| visit(s, successor.clone())))
             }
             None => bar,
         };
@@ -529,14 +534,14 @@ pub fn read_only_bar(t: &Theme, session: &Session, view: &RoomView) -> El {
         let (rejoin, forget) = (details.id.clone(), details.id.clone());
         return bar
             .key("room-left")
-            .child(line("You're no longer in this room."))
-            .child(button(t, "room-rejoin", "Rejoin", Kind::Secondary, false).on_press(move |s: &mut State| {
+            .child(line(tr!("You're no longer in this room.")))
+            .child(button(t, "room-rejoin", tr!("Rejoin"), Kind::Secondary, false).on_press(move |s: &mut State| {
                 // Where the user can't just walk in, this shows how else to get in.
                 s.send(Command::JoinByAddress { address: rejoin.to_string(), via: Box::new([]) });
             }))
-            .child(button(t, "room-forget", "Forget this room", Kind::Tertiary, false).on_press(move |s: &mut State| leave::forget(s, forget.clone())));
+            .child(button(t, "room-forget", tr!("Forget this room"), Kind::Tertiary, false).on_press(move |s: &mut State| leave::forget(s, forget.clone())));
     }
-    bar.child(line("You do not have permission to post to this room"))
+    bar.child(line(tr!("You do not have permission to post to this room")))
 }
 
 /// The start of a room's history, leading back to the room it replaced.
@@ -558,8 +563,8 @@ pub fn timeline_start(t: &Theme, view: &RoomView) -> El {
                     .shrink()
                     .items_start()
                     .gap(2.0)
-                    .child(text("This room is a continuation of another conversation.").font(font::BODY_MD).color(t.text_primary).wrap())
-                    .child(link(t, "room-predecessor-link", "Click here to see older messages.").on_press(move |s: &mut State| visit(s, predecessor.clone()))),
+                    .child(text(tr!("This room is a continuation of another conversation.")).font(font::BODY_MD).color(t.text_primary).wrap())
+                    .child(link(t, "room-predecessor-link", tr!("Click here to see older messages.")).on_press(move |s: &mut State| visit(s, predecessor.clone()))),
             ),
     )
 }

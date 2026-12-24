@@ -7,6 +7,7 @@ use ferrune_core::{
     Command, CryptoRequest, CryptoUpdate, IdentityChange, IdentityReset, SettingsRequest, VideoFeed, Zeroizing,
     vm::{DeviceTrust, QrCode, Recovery, ScanCamera, Verification, VerificationPeer, VerificationStage as Stage},
 };
+use ferrune_l10n::tr;
 use rune::{El, FileDialogOptions, ImageFilter, NativeSurface, Pixels, SurfaceFit, TextEdit, Tx, col, el, icon, row, text};
 
 use crate::{
@@ -67,7 +68,7 @@ impl CodeImage {
         let side = (self.code.width() + 2 * QUIET_ZONE) as f32 * module;
         el().key("verification-code")
             .role("img")
-            .label("QR code to verify with")
+            .label(tr!("QR code to verify with"))
             .size(side, side)
             .pixels(&self.pixels)
             .image_filter(ImageFilter::Nearest)
@@ -157,7 +158,7 @@ pub fn verify_this_device(s: &mut State) {
 
 fn open_url(s: &mut State, url: &str, tx: &mut Tx) {
     if let Err(err) = tx.open_url(url) {
-        s.toast(format!("Couldn't open your browser ({err:?}). Open this link: {url}"), true);
+        s.toast(tr!("Couldn't open your browser ({error}). Open this link: {url}", error = format!("{err:?}")), true);
     }
 }
 
@@ -203,7 +204,7 @@ pub fn dialog(t: &Theme, session: &Session, dialog: &Dialog, layer: &mut Vec<El>
             let mut actions = col().gap(12.0);
             if session.security.has_other_devices {
                 actions = actions.child(
-                    button(t, "verify-device", "Use another device", Kind::Primary, true).w_full().on_press(|s: &mut State| {
+                    button(t, "verify-device", tr!("Use another device"), Kind::Primary, true).w_full().on_press(|s: &mut State| {
                         set_dialog(s, None);
                         s.send(Command::VerifyThisDevice);
                     }),
@@ -212,28 +213,28 @@ pub fn dialog(t: &Theme, session: &Session, dialog: &Dialog, layer: &mut Vec<El>
             let recoverable = session.security.recovery != Recovery::Disabled;
             if recoverable {
                 actions = actions.child(
-                    button(t, "verify-recovery", "Use recovery key", Kind::Secondary, true).w_full().on_press(|s: &mut State, tx: &mut Tx| {
+                    button(t, "verify-recovery", tr!("Use recovery key"), Kind::Secondary, true).w_full().on_press(|s: &mut State, tx: &mut Tx| {
                         set_dialog(s, Some(Dialog::EnterRecoveryKey { key: TextEdit::default().secure(), busy: false }));
                         tx.focus("recovery-key", false);
                     }),
                 );
             }
             let confirmable = recoverable || session.security.has_other_devices;
-            let (reset, kind) = if confirmable { ("Can't confirm?", Kind::Tertiary) } else { ("Reset your identity", Kind::Primary) };
+            let (reset, kind) = if confirmable { (tr!("Can't confirm?"), Kind::Tertiary) } else { (tr!("Reset your identity"), Kind::Primary) };
             actions = actions
                 .child(button(t, "verify-reset", reset, kind, true).w_full().on_press(start_reset))
-                .child(button(t, "verify-later", "Skip for now", Kind::Tertiary, true).w_full().on_press(|s: &mut State| set_dialog(s, None)));
+                .child(button(t, "verify-later", tr!("Skip for now"), Kind::Tertiary, true).w_full().on_press(|s: &mut State| set_dialog(s, None)));
             (
                 "confirm-identity",
                 None,
                 col().gap(24.0).child(heading(
                     t,
                     &icons::LOCK_SOLID,
-                    "Confirm your digital identity",
+                    tr!("Confirm your digital identity"),
                     if confirmable {
-                        "Verify this device to set up secure messaging and read your encrypted message history."
+                        tr!("Verify this device to set up secure messaging and read your encrypted message history.")
                     } else {
-                        "You have no other verified device and no recovery key to confirm it with. Reset your identity to use secure messaging on this device."
+                        tr!("You have no other verified device and no recovery key to confirm it with. Reset your identity to use secure messaging on this device.")
                     },
                 ))
                 .child(actions),
@@ -242,18 +243,18 @@ pub fn dialog(t: &Theme, session: &Session, dialog: &Dialog, layer: &mut Vec<El>
         Dialog::EnterRecoveryKey { key, busy } => {
             let ready = !*busy && !key.text.trim().is_empty();
             let submit = if ready {
-                button(t, "recovery-submit", "Continue", Kind::Primary, true).on_press(submit_recovery)
+                button(t, "recovery-submit", tr!("Continue"), Kind::Primary, true).on_press(submit_recovery)
             } else {
-                button_disabled(t, "recovery-submit", if *busy { "Verifying…" } else { "Continue" }, true)
+                button_disabled(t, "recovery-submit", if *busy { tr!("Verifying…") } else { tr!("Continue") }, true)
             };
             (
                 "enter-recovery-key",
                 Some(close),
                 col()
                     .gap(20.0)
-                    .child(heading(t, &icons::KEY, "Enter your recovery key", "Your recovery key was shown when you set up recovery. It starts with E and is 48 characters long."))
+                    .child(heading(t, &icons::KEY, tr!("Enter your recovery key"), tr!("Your recovery key was shown when you set up recovery. It starts with E and is 48 characters long.")))
                     .child(
-                        field(t, "recovery-key", key, "Recovery key", font::BODY_LG)
+                        field(t, "recovery-key", key, tr!("Recovery key"), font::BODY_LG)
                             .on_edit_opt(|s: &mut State| match s.session_mut().and_then(|s| s.dialog.as_mut()) {
                                 Some(Dialog::EnterRecoveryKey { key, .. }) => Some(key),
                                 _ => None,
@@ -261,8 +262,8 @@ pub fn dialog(t: &Theme, session: &Session, dialog: &Dialog, layer: &mut Vec<El>
                             .on_submit(submit_recovery),
                     )
                     .child(submit.w_full())
-                    .child(button(t, "recovery-forgot", "Forgot recovery key?", Kind::Tertiary, true).w_full().on_press(start_reset))
-                    .child(button(t, "recovery-cancel", "Cancel", Kind::Tertiary, true).w_full().on_press(back)),
+                    .child(button(t, "recovery-forgot", tr!("Forgot recovery key?"), Kind::Tertiary, true).w_full().on_press(start_reset))
+                    .child(button(t, "recovery-cancel", tr!("Cancel"), Kind::Tertiary, true).w_full().on_press(back)),
             )
         }
         Dialog::SaveRecoveryKey(key) => {
@@ -275,8 +276,8 @@ pub fn dialog(t: &Theme, session: &Session, dialog: &Dialog, layer: &mut Vec<El>
                     .child(heading(
                         t,
                         &icons::KEY,
-                        "Save your recovery key",
-                        "Store it somewhere safe, like a password manager. You'll need it to read your encrypted history if you lose access to all your devices.",
+                        tr!("Save your recovery key"),
+                        tr!("Store it somewhere safe, like a password manager. You'll need it to read your encrypted history if you lose access to all your devices."),
                     ))
                     .child(
                         text(key.as_str())
@@ -290,12 +291,12 @@ pub fn dialog(t: &Theme, session: &Session, dialog: &Dialog, layer: &mut Vec<El>
                             .fill(t.bg_subtle_secondary),
                     )
                     .child(
-                        button(t, "recovery-copy", "Copy", Kind::Secondary, true).w_full().on_press(move |s: &mut State, tx: &mut Tx| {
+                        button(t, "recovery-copy", tr!("Copy"), Kind::Secondary, true).w_full().on_press(move |s: &mut State, tx: &mut Tx| {
                             tx.copy(copy.to_string());
-                            s.toast("Recovery key copied", false);
+                            s.toast(tr!("Recovery key copied"), false);
                         }),
                     )
-                    .child(button(t, "recovery-done", "I've saved it", Kind::Primary, true).w_full().on_press(|s: &mut State| set_dialog(s, None))),
+                    .child(button(t, "recovery-done", tr!("I've saved it"), Kind::Primary, true).w_full().on_press(|s: &mut State| set_dialog(s, None))),
             )
         }
         Dialog::ConfirmLogout => (
@@ -306,18 +307,18 @@ pub fn dialog(t: &Theme, session: &Session, dialog: &Dialog, layer: &mut Vec<El>
                 .child(heading(
                     t,
                     &icons::SIGN_OUT,
-                    "Sign out?",
+                    tr!("Sign out?"),
                     if session.security.recovery == Recovery::Enabled {
-                        "You can restore your encrypted history on another device with your recovery key."
+                        tr!("You can restore your encrypted history on another device with your recovery key.")
                     } else {
-                        "You haven't set up recovery. If you sign out of your last device you will lose access to your encrypted messages."
+                        tr!("You haven't set up recovery. If you sign out of your last device you will lose access to your encrypted messages.")
                     },
                 ))
-                .child(button(t, "logout-confirm", "Sign out", Kind::Destructive, true).w_full().on_press(|s: &mut State| {
+                .child(button(t, "logout-confirm", tr!("Sign out"), Kind::Destructive, true).w_full().on_press(|s: &mut State| {
                     set_dialog(s, None);
                     s.send(Command::Logout);
                 }))
-                .child(button(t, "logout-cancel", "Cancel", Kind::Tertiary, true).w_full().on_press(|s: &mut State| set_dialog(s, None))),
+                .child(button(t, "logout-cancel", tr!("Cancel"), Kind::Tertiary, true).w_full().on_press(|s: &mut State| set_dialog(s, None))),
         ),
         // Leaving while the server replaces the identity would hide how it went.
         Dialog::ResetIdentity(step) => {
@@ -328,7 +329,7 @@ pub fn dialog(t: &Theme, session: &Session, dialog: &Dialog, layer: &mut Vec<El>
 }
 
 fn reset_view(t: &Theme, step: &ResetStep) -> El {
-    let cancel = || button(t, "reset-cancel", "Cancel", Kind::Tertiary, true).w_full().on_press(cancel_reset);
+    let cancel = || button(t, "reset-cancel", tr!("Cancel"), Kind::Tertiary, true).w_full().on_press(cancel_reset);
     let body = col().gap(20.0);
     match step {
         ResetStep::Confirm => {
@@ -343,33 +344,33 @@ fn reset_view(t: &Theme, step: &ResetStep) -> El {
             body.child(heading(
                 t,
                 &icons::ERROR,
-                "Reset your identity?",
-                "Only do this if you don't have access to another signed-in, verified device and you have lost your recovery key.",
+                tr!("Reset your identity?"),
+                tr!("Only do this if you don't have access to another signed-in, verified device and you have lost your recovery key."),
             ))
             .child(
                 col()
                     .w_full()
                     .radius(12.0)
                     .fill(t.bg_canvas)
-                    .child(point(&icons::CHECK, t.icon_success, "Your account details, contacts, preferences and list of chats will be kept."))
-                    .child(point(&icons::INFO, t.icon_secondary, "You will lose any message history that is stored only on the server."))
-                    .child(point(&icons::INFO, t.icon_secondary, "You will need to verify all your existing devices and contacts again.")),
+                    .child(point(&icons::CHECK, t.icon_success, tr!("Your account details, contacts, preferences and list of chats will be kept.")))
+                    .child(point(&icons::INFO, t.icon_secondary, tr!("You will lose any message history that is stored only on the server.")))
+                    .child(point(&icons::INFO, t.icon_secondary, tr!("You will need to verify all your existing devices and contacts again."))),
             )
-            .child(button(t, "reset-continue", "Continue", Kind::Destructive, true).w_full().on_press(|s: &mut State| {
+            .child(button(t, "reset-continue", tr!("Continue"), Kind::Destructive, true).w_full().on_press(|s: &mut State| {
                 set_dialog(s, Some(Dialog::ResetIdentity(ResetStep::Working)));
                 s.send(Command::Crypto(CryptoRequest::ResetIdentity));
             }))
             .child(cancel())
         }
-        ResetStep::Working => body.child(heading(t, &icons::KEY, "Resetting your identity…", "This takes a moment. Don't close Ferrune.")),
+        ResetStep::Working => body.child(heading(t, &icons::KEY, tr!("Resetting your identity…"), tr!("This takes a moment. Don't close Ferrune."))),
         ResetStep::Password { password, error } => {
             let submit = if password.text.is_empty() {
-                button_disabled(t, "reset-submit", "Reset identity", true)
+                button_disabled(t, "reset-submit", tr!("Reset identity"), true)
             } else {
-                button(t, "reset-submit", "Reset identity", Kind::Destructive, true).on_press(submit_reset)
+                button(t, "reset-submit", tr!("Reset identity"), Kind::Destructive, true).on_press(submit_reset)
             };
             let mut form = col().w_full().gap(8.0).child(
-                field(t, "reset-password", password, "Password", font::BODY_LG)
+                field(t, "reset-password", password, tr!("Password"), font::BODY_LG)
                     .on_edit_opt(|s: &mut State| match s.session_mut().and_then(|s| s.dialog.as_mut()) {
                         Some(Dialog::ResetIdentity(ResetStep::Password { password, .. })) => Some(password),
                         _ => None,
@@ -379,7 +380,7 @@ fn reset_view(t: &Theme, step: &ResetStep) -> El {
             if let Some(error) = error {
                 form = form.child(text(error.as_ref()).key("reset-error").role("alert").font(font::BODY_SM).color(t.text_critical).wrap());
             }
-            body.child(heading(t, &icons::LOCK_SOLID, "Enter your account password", "Confirm that it's you to reset your identity."))
+            body.child(heading(t, &icons::LOCK_SOLID, tr!("Enter your account password"), tr!("Confirm that it's you to reset your identity.")))
                 .child(form)
                 .child(submit.w_full())
                 .child(cancel())
@@ -389,17 +390,17 @@ fn reset_view(t: &Theme, step: &ResetStep) -> El {
             body.child(heading(
                 t,
                 &icons::PUBLIC,
-                "Continue in your browser",
-                "Approve the reset on the page of your account provider. Ferrune goes on by itself once you have.",
+                tr!("Continue in your browser"),
+                tr!("Approve the reset on the page of your account provider. Ferrune goes on by itself once you have."),
             ))
-            .child(text("Waiting for your approval…").role("status").font(font::BODY_MD).color(t.text_secondary).align(rune::Align::Center))
-            .child(button(t, "reset-open", "Open the page again", Kind::Secondary, true).w_full().on_press(move |s: &mut State, tx: &mut Tx| open_url(s, &url, tx)))
+            .child(text(tr!("Waiting for your approval…")).role("status").font(font::BODY_MD).color(t.text_secondary).align(rune::Align::Center))
+            .child(button(t, "reset-open", tr!("Open the page again"), Kind::Secondary, true).w_full().on_press(move |s: &mut State, tx: &mut Tx| open_url(s, &url, tx)))
             .child(cancel())
         }
         ResetStep::Failed(err) => body
-            .child(heading(t, &icons::ERROR, "Something went wrong", err))
-            .child(button(t, "reset-retry", "Try again", Kind::Primary, true).w_full().on_press(start_reset))
-            .child(button(t, "reset-close", "Close", Kind::Tertiary, true).w_full().on_press(back)),
+            .child(heading(t, &icons::ERROR, tr!("Something went wrong"), err))
+            .child(button(t, "reset-retry", tr!("Try again"), Kind::Primary, true).w_full().on_press(start_reset))
+            .child(button(t, "reset-close", tr!("Close"), Kind::Tertiary, true).w_full().on_press(back)),
     }
 }
 
@@ -446,7 +447,7 @@ pub fn verification(s: &State, t: &Theme, session: &Session, verification: &Veri
     let send = |key: &str, label: &str, kind, command: fn() -> Command| {
         button(t, key, label, kind, true).w_full().on_press(move |s: &mut State| s.send(command()))
     };
-    let cancel = || send("verification-cancel", "Cancel", Kind::Tertiary, || Command::CancelVerification);
+    let cancel = || send("verification-cancel", tr!("Cancel"), Kind::Tertiary, || Command::CancelVerification);
     let close = |key: &str, label: &str| button(t, key, label, Kind::Primary, true).w_full().on_press(|s: &mut State| show_verification(s, None));
     let devices: &'static rune::Icon = if own { &icons::DEVICES } else { &icons::USER_PROFILE };
     let shield = || el().size(56.0, 56.0).radius(12.0).fill(t.bg_accent_subtle).center().child(icon(&icons::SHIELD, 32.0).color(t.icon_success));
@@ -454,40 +455,42 @@ pub fn verification(s: &State, t: &Theme, session: &Session, verification: &Veri
     let body = match &verification.stage {
         Stage::Incoming { device, device_name } => {
             let request = match (own, device_name) {
-                (true, Some(device_name)) => format!("Your device \"{device_name}\" ({device}) wants to be verified with this one."),
-                (true, None) => format!("Your device {device} wants to be verified with this one."),
-                (false, _) => format!("{name} ({user}) wants to verify that you are who you say you are, so that you can both trust your messages."),
+                (true, Some(device_name)) => {
+                    tr!("Your device \"{device_name}\" ({device}) wants to be verified with this one.", device_name = device_name.as_ref(), device = device.as_ref())
+                }
+                (true, None) => tr!("Your device {device} wants to be verified with this one.", device = device.as_ref()),
+                (false, _) => tr!("{name} ({user}) wants to verify that you are who you say you are, so that you can both trust your messages.", name = name.as_ref(), user = user.as_ref()),
             };
-            body.child(heading(t, devices, "Verification requested", &request))
-                .child(send("verification-accept", "Start verification", Kind::Primary, || Command::AcceptVerification))
-                .child(send("verification-ignore", "Ignore", Kind::Tertiary, || Command::CancelVerification))
+            body.child(heading(t, devices, tr!("Verification requested"), &request))
+                .child(send("verification-accept", tr!("Start verification"), Kind::Primary, || Command::AcceptVerification))
+                .child(send("verification-ignore", tr!("Ignore"), Kind::Tertiary, || Command::CancelVerification))
         }
         Stage::Waiting if own => body
-            .child(heading(t, devices, "Waiting for your other device", "Open Element or Ferrune on your other device and accept the verification request."))
+            .child(heading(t, devices, tr!("Waiting for your other device"), tr!("Open Element or Ferrune on your other device and accept the verification request.")))
             .child(cancel()),
         Stage::Waiting => body
-            .child(heading(t, devices, &format!("Waiting for {name} to accept…"), "For the best security, be together in person or use another trusted way to talk while you verify."))
+            .child(heading(t, devices, &tr!("Waiting for {name} to accept…", name = name.as_ref()), tr!("For the best security, be together in person or use another trusted way to talk while you verify.")))
             .child(cancel()),
-        Stage::Ready => body.child(heading(t, devices, "Starting verification…", "Emoji to compare will appear in a moment.")).child(cancel()),
+        Stage::Ready => body.child(heading(t, devices, tr!("Starting verification…"), tr!("Emoji to compare will appear in a moment."))).child(cancel()),
         Stage::Choose { code, scan, emoji } => {
             let image = images.code.as_ref().filter(|_| code.is_some());
             let mut choice = match (image, own) {
-                (Some(_), true) => body.child(titled(t, "Verify by scanning", "Scan this code with your other device, or choose another way to verify.")),
+                (Some(_), true) => body.child(titled(t, tr!("Verify by scanning"), tr!("Scan this code with your other device, or choose another way to verify."))),
                 (Some(_), false) => {
-                    body.child(titled(t, &format!("Verify {name} by scanning"), &format!("Ask {name} to scan this code, or choose another way to verify.")))
+                    body.child(titled(t, &tr!("Verify {name} by scanning", name = name.as_ref()), &tr!("Ask {name} to scan this code, or choose another way to verify.", name = name.as_ref())))
                 }
-                (None, _) => body.child(heading(t, &icons::QR_CODE, "Choose how to verify", "Both sides are ready.")),
+                (None, _) => body.child(heading(t, &icons::QR_CODE, tr!("Choose how to verify"), tr!("Both sides are ready."))),
             };
             if let Some(image) = image {
                 choice = choice.child(row().w_full().justify_center().child(image.view(s.scale.get())));
             }
             if *scan {
                 choice = choice.child(
-                    crypto("verification-scan", "Scan their code", if image.is_none() { Kind::Primary } else { Kind::Secondary }, || CryptoRequest::ScanCode),
+                    crypto("verification-scan", tr!("Scan their code"), if image.is_none() { Kind::Primary } else { Kind::Secondary }, || CryptoRequest::ScanCode),
                 );
             }
             if *emoji {
-                let (label, kind) = if image.is_some() || *scan { ("Compare emoji instead", Kind::Secondary) } else { ("Compare emoji", Kind::Primary) };
+                let (label, kind) = if image.is_some() || *scan { (tr!("Compare emoji instead"), Kind::Secondary) } else { (tr!("Compare emoji"), Kind::Primary) };
                 choice = choice.child(crypto("verification-emoji", label, kind, || CryptoRequest::CompareEmoji));
             }
             choice.child(cancel())
@@ -496,7 +499,7 @@ pub fn verification(s: &State, t: &Theme, session: &Session, verification: &Veri
             let view = el().key("verification-camera").w_full().h(324.0).radius(12.0).clip_rounded(12.0);
             let view = match (camera, images.camera_surface()) {
                 (ScanCamera::Live(_), Some(surface)) => {
-                    view.role("img").label("Your camera").fill(rune::Color::BLACK).native_surface(surface, SurfaceFit::Fill)
+                    view.role("img").label(tr!("Your camera")).fill(rune::Color::BLACK).native_surface(surface, SurfaceFit::Fill)
                 }
                 (ScanCamera::Failed(problem), _) => view.fill(t.bg_subtle_primary).center().child(
                     col()
@@ -506,15 +509,15 @@ pub fn verification(s: &State, t: &Theme, session: &Session, verification: &Veri
                         .center_y()
                         .child(icon(&icons::VIDEO_CALL_OFF_SOLID, 32.0).color(t.icon_secondary))
                         .child(text(problem.as_ref()).font(font::BODY_MD).color(t.text_primary).align(rune::Align::Center).wrap())
-                        .child(text("You can choose a picture of the code instead.").font(font::BODY_MD).color(t.text_secondary).align(rune::Align::Center).wrap()),
+                        .child(text(tr!("You can choose a picture of the code instead.")).font(font::BODY_MD).color(t.text_secondary).align(rune::Align::Center).wrap()),
                 ),
-                _ => view.fill(t.bg_subtle_primary).center().child(text("Starting the camera…").role("status").font(font::BODY_MD).color(t.text_secondary)),
+                _ => view.fill(t.bg_subtle_primary).center().child(text(tr!("Starting the camera…")).role("status").font(font::BODY_MD).color(t.text_secondary)),
             };
             let mut scanning = body
                 .child(titled(
                     t,
-                    "Scan their code",
-                    if own { "Point your camera at the code on your other device." } else { "Point your camera at the code on their screen." },
+                    tr!("Scan their code"),
+                    if own { tr!("Point your camera at the code on your other device.") } else { tr!("Point your camera at the code on their screen.") },
                 ))
                 .child(view);
             if let Some(hint) = hint {
@@ -523,39 +526,39 @@ pub fn verification(s: &State, t: &Theme, session: &Session, verification: &Veri
                 );
             }
             if matches!(camera, ScanCamera::Failed(_)) {
-                scanning = scanning.child(crypto("verification-rescan", "Try the camera again", Kind::Secondary, || CryptoRequest::ScanCode));
+                scanning = scanning.child(crypto("verification-rescan", tr!("Try the camera again"), Kind::Secondary, || CryptoRequest::ScanCode));
             }
             scanning
-                .child(button(t, "verification-picture", "Choose a picture…", Kind::Secondary, true).w_full().on_press(choose_picture))
-                .child(crypto("verification-back", "Back", Kind::Tertiary, || CryptoRequest::StopScanning))
+                .child(button(t, "verification-picture", tr!("Choose a picture…"), Kind::Secondary, true).w_full().on_press(choose_picture))
+                .child(crypto("verification-back", tr!("Back"), Kind::Tertiary, || CryptoRequest::StopScanning))
         }
         Stage::Scanned => {
             let question = if own {
-                "Almost there! Does your other device show a green shield too?".to_owned()
+                tr!("Almost there! Does your other device show a green shield too?").to_owned()
             } else {
-                format!("Almost there! Does {name} see a green shield too?")
+                tr!("Almost there! Does {name} see a green shield too?", name = name.as_ref())
             };
-            body.child(illustrated(t, shield(), "Did they see a green shield?", &question))
-                .child(crypto("verification-shield-yes", "Yes", Kind::Primary, || CryptoRequest::ConfirmShield(true)))
-                .child(crypto("verification-shield-no", "No", Kind::Destructive, || CryptoRequest::ConfirmShield(false)))
+            body.child(illustrated(t, shield(), tr!("Did they see a green shield?"), &question))
+                .child(crypto("verification-shield-yes", tr!("Yes"), Kind::Primary, || CryptoRequest::ConfirmShield(true)))
+                .child(crypto("verification-shield-no", tr!("No"), Kind::Destructive, || CryptoRequest::ConfirmShield(false)))
         }
         Stage::Reciprocated => {
             let explanation = if own {
-                "Almost there! Confirm on your other device that you see this green shield.".to_owned()
+                tr!("Almost there! Confirm on your other device that you see this green shield.").to_owned()
             } else {
-                format!("Almost there! Tell {name} that you see this green shield, so that they can confirm.")
+                tr!("Almost there! Tell {name} that you see this green shield, so that they can confirm.", name = name.as_ref())
             };
-            body.child(illustrated(t, shield(), "Code scanned", &explanation)).child(cancel())
+            body.child(illustrated(t, shield(), tr!("Code scanned"), &explanation)).child(cancel())
         }
         Stage::Emoji(emoji) => body
             .child(heading(
                 t,
                 &icons::VERIFIED,
-                "Compare emoji",
+                tr!("Compare emoji"),
                 &if own {
-                    "Confirm the emoji below are displayed on both devices, in the same order.".to_owned()
+                    tr!("Confirm the emoji below are displayed on both devices, in the same order.").to_owned()
                 } else {
-                    format!("Confirm that {name} sees the emoji below, in the same order.")
+                    tr!("Confirm that {name} sees the emoji below, in the same order.", name = name.as_ref())
                 },
             ))
             .child(
@@ -569,27 +572,27 @@ pub fn verification(s: &State, t: &Theme, session: &Session, verification: &Veri
                         .child(text(description.as_ref()).font(font::BODY_XS).color(t.text_secondary).align(rune::Align::Center))
                 })),
             )
-            .child(send("verification-match", "They match", Kind::Primary, || Command::ConfirmEmoji))
-            .child(send("verification-mismatch", "They don't match", Kind::Destructive, || Command::RejectEmoji)),
+            .child(send("verification-match", tr!("They match"), Kind::Primary, || Command::ConfirmEmoji))
+            .child(send("verification-mismatch", tr!("They don't match"), Kind::Destructive, || Command::RejectEmoji)),
         Stage::Confirming if own => body
-            .child(heading(t, &icons::VERIFIED, "Waiting for your other device…", "Finish the verification there too."))
+            .child(heading(t, &icons::VERIFIED, tr!("Waiting for your other device…"), tr!("Finish the verification there too.")))
             .child(cancel()),
         Stage::Confirming => body
-            .child(heading(t, &icons::VERIFIED, &format!("Waiting for {name}…"), "They have to finish the verification too."))
+            .child(heading(t, &icons::VERIFIED, &tr!("Waiting for {name}…", name = name.as_ref()), tr!("They have to finish the verification too.")))
             .child(cancel()),
         Stage::Done => body
             .child(illustrated(
                 t,
                 shield(),
-                "Verified",
+                tr!("Verified"),
                 &if own {
-                    "Both devices now trust each other, and other people see them as yours.".to_owned()
+                    tr!("Both devices now trust each other, and other people see them as yours.").to_owned()
                 } else {
-                    format!("You've verified {name}. Ferrune will warn you should their identity ever change.")
+                    tr!("You've verified {name}. Ferrune will warn you should their identity ever change.", name = name.as_ref())
                 },
             ))
-            .child(close("verification-done", "Done")),
-        Stage::Cancelled(reason) => body.child(heading(t, &icons::ERROR, "Verification cancelled", reason)).child(close("verification-close", "Close")),
+            .child(close("verification-done", tr!("Done"))),
+        Stage::Cancelled(reason) => body.child(heading(t, &icons::ERROR, tr!("Verification cancelled"), reason)).child(close("verification-close", tr!("Close"))),
     };
     frame(t, "verification", None, body, layer);
 }
@@ -604,12 +607,12 @@ fn titled(t: &Theme, title: &str, body: &str) -> El {
 }
 
 fn choose_picture(_: &mut State, tx: &mut Tx) {
-    let options = FileDialogOptions { title: "Choose a picture of the code".into(), ..FileDialogOptions::default() }
-        .filter("Pictures", &["png", "jpg", "jpeg", "webp"]);
+    let options = FileDialogOptions { title: tr!("Choose a picture of the code").into(), ..FileDialogOptions::default() }
+        .filter(tr!("Pictures"), &["png", "jpg", "jpeg", "webp"]);
     tx.open_file(options, |s: &mut State, result, _: &mut Tx| match result {
         Ok(Some(path)) => s.send(Command::Crypto(CryptoRequest::ScanImage(path))),
         Ok(None) => {}
-        Err(err) => s.toast(format!("Couldn't open the file chooser: {err}"), true),
+        Err(err) => s.toast(tr!("Couldn't open the file chooser: {error}", error = err), true),
     });
 }
 
@@ -619,9 +622,9 @@ pub fn identity_notice(t: &Theme, session: &Session, view: &RoomView) -> Option<
     let change = changes.first().filter(|_| *room == view.id)?;
     let (user, name) = (&change.user, &change.name);
     let message = if change.was_verified {
-        format!("{name}'s ({user}) verified identity was reset. Verify them again to make sure nobody is impersonating them.")
+        tr!("{name}'s ({user}) verified identity was reset. Verify them again to make sure nobody is impersonating them.", name = name.as_ref(), user = user.as_ref())
     } else {
-        format!("{name}'s ({user}) identity was reset. This happens when someone loses all their devices.")
+        tr!("{name}'s ({user}) identity was reset. This happens when someone loses all their devices.", name = name.as_ref(), user = user.as_ref())
     };
     let accept = |key: &str, label: &str, request: fn(Arc<str>) -> CryptoRequest| {
         let user = user.clone();
@@ -631,10 +634,10 @@ pub fn identity_notice(t: &Theme, session: &Session, view: &RoomView) -> Option<
     if change.was_verified {
         let user = user.clone();
         actions = actions
-            .child(accept("identity-withdraw", "Withdraw verification", CryptoRequest::WithdrawVerification))
-            .child(button(t, "identity-verify", "Verify again", Kind::Primary, false).on_press(move |s: &mut State| s.send(Command::VerifyUser(user.clone()))));
+            .child(accept("identity-withdraw", tr!("Withdraw verification"), CryptoRequest::WithdrawVerification))
+            .child(button(t, "identity-verify", tr!("Verify again"), Kind::Primary, false).on_press(move |s: &mut State| s.send(Command::VerifyUser(user.clone()))));
     } else {
-        actions = actions.child(accept("identity-accept", "OK", CryptoRequest::AcceptIdentity));
+        actions = actions.child(accept("identity-accept", tr!("OK"), CryptoRequest::AcceptIdentity));
     }
     let (fill, glyph, ink) = if change.was_verified {
         (t.bg_critical_subtle, &icons::ERROR_SOLID, t.icon_critical)

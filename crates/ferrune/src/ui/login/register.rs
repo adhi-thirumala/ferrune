@@ -4,6 +4,7 @@ use ferrune_core::{
     AuthRequest, BrowserTask, Command, EmailNeed, NewAccount, Policy, RegisterFailure, RegisterField, Stage, StageReply,
     UsernameCheck, Zeroizing,
 };
+use ferrune_l10n::tr;
 use rune::{El, TextEdit, Tx, col, icon, row, text};
 
 use super::{
@@ -205,11 +206,11 @@ pub(super) fn form(s: &State, login: &Login, t: &Theme) -> El {
     let Some(info) = &login.info else { return col() };
     let host = url_host(&info.server);
     let form = &login.register;
-    let mut column = col().gap(16.0).child(heading(t, "Create account")).child(change_server(t, format!("on {host}")));
+    let mut column = col().gap(16.0).child(heading(t, tr!("Create account"))).child(change_server(t, tr!("on {host}", host)));
     let need = match &form.allowed {
         None => {
             return column.child(
-                paragraph(t, format!("Checking whether {host} allows new accounts…")).key("register-loading").role("status"),
+                paragraph(t, tr!("Checking whether {host} allows new accounts…", host)).key("register-loading").role("status"),
             );
         }
         // Single sign-on creates accounts of its own.
@@ -218,7 +219,7 @@ pub(super) fn form(s: &State, login: &Login, t: &Theme) -> El {
             return column
                 .child(super::callout(t, error, true))
                 .child(
-                    button(t, "register-other-server", "Choose another server", Kind::Primary, true)
+                    button(t, "register-other-server", tr!("Choose another server"), Kind::Primary, true)
                         .w_full()
                         .on_press(super::back),
                 )
@@ -229,31 +230,31 @@ pub(super) fn form(s: &State, login: &Login, t: &Theme) -> El {
     let username = form.username.text.trim();
     let (message, color) = match (form.failed(RegisterField::Username), &form.check) {
         (Some(failure), _) => (failure.to_owned(), t.text_critical),
-        _ if username.is_empty() => ("Others find you by it. It can't be changed later.".to_owned(), t.text_secondary),
+        _ if username.is_empty() => (tr!("Others find you by it. It can't be changed later.").to_owned(), t.text_secondary),
         _ if !valid_username(username) => {
-            ("Use only lowercase letters, digits and the characters . _ = - / +".to_owned(), t.text_critical)
+            (tr!("Use only lowercase letters, digits and the characters . _ = - / +").to_owned(), t.text_critical)
         }
-        (None, None) => ("Checking…".to_owned(), t.text_secondary),
-        (None, Some(UsernameCheck::Available)) => (format!("{username} is available."), t.text_success),
-        (None, Some(UsernameCheck::Taken)) => ("Someone already has that username. Try another.".to_owned(), t.text_critical),
+        (None, None) => (tr!("Checking…").to_owned(), t.text_secondary),
+        (None, Some(UsernameCheck::Available)) => (tr!("{username} is available.", username), t.text_success),
+        (None, Some(UsernameCheck::Taken)) => (tr!("Someone already has that username. Try another.").to_owned(), t.text_critical),
         (None, Some(UsernameCheck::Invalid(reason))) => (reason.clone(), t.text_critical),
         (None, Some(UsernameCheck::Unknown)) => {
-            ("The server couldn't say whether it's free. You can still try it.".to_owned(), t.text_secondary)
+            (tr!("The server couldn't say whether it's free. You can still try it.").to_owned(), t.text_secondary)
         }
     };
     column = column
-        .child(label(t, "Username"))
+        .child(label(t, tr!("Username")))
         .child(
-            input(t, "register-username", &form.username, "Username", |login| &mut login.register.username)
+            input(t, "register-username", &form.username, tr!("Username"), |login| &mut login.register.username)
                 .invalid(color == t.text_critical)
                 .described_by("register-username-hint")
                 .on_input_change(username_changed)
                 .on_submit(submit),
         )
         .child(hint(t, "register-username-hint", &message, color))
-        .child(label(t, "Password"))
+        .child(label(t, tr!("Password")))
         .child(
-            input(t, "register-password", &form.password, "Password", |login| &mut login.register.password)
+            input(t, "register-password", &form.password, tr!("Password"), |login| &mut login.register.password)
                 .on_input_change(|s: &mut State, _: &mut Tx| {
                     if let Some(login) = login_mut(s) {
                         login.register.edited(RegisterField::Password);
@@ -262,7 +263,7 @@ pub(super) fn form(s: &State, login: &Login, t: &Theme) -> El {
                 .on_submit(submit),
         )
         .child(
-            input(t, "register-confirm", &form.confirm, "Confirm password", |login| &mut login.register.confirm).on_submit(submit),
+            input(t, "register-confirm", &form.confirm, tr!("Confirm password"), |login| &mut login.register.confirm).on_submit(submit),
         )
         .child(match form.failed(RegisterField::Password) {
             Some(failure) => hint(t, "register-password-hint", failure, t.text_critical),
@@ -270,11 +271,11 @@ pub(super) fn form(s: &State, login: &Login, t: &Theme) -> El {
         });
     if need != EmailNeed::None {
         let explanation = match need {
-            EmailNeed::Required => "The server sends a link to it to confirm it's yours.",
-            _ => "It lets you reset your password. The server sends a link to it to confirm it's yours.",
+            EmailNeed::Required => tr!("The server sends a link to it to confirm it's yours."),
+            _ => tr!("It lets you reset your password. The server sends a link to it to confirm it's yours."),
         };
         column = column
-            .child(label(t, if need == EmailNeed::Required { "Email address" } else { "Email address (optional)" }))
+            .child(label(t, if need == EmailNeed::Required { tr!("Email address") } else { tr!("Email address (optional)") }))
             .child(
                 input(t, "register-email", &form.email, "you@example.org", |login| &mut login.register.email)
                     .on_input_change(|s: &mut State, _: &mut Tx| {
@@ -291,9 +292,9 @@ pub(super) fn form(s: &State, login: &Login, t: &Theme) -> El {
     }
     column = column.child(
         match (login.busy, form.ready()) {
-            (false, true) => button(t, "register-submit", "Create account", Kind::Primary, true).on_press(submit),
-            (true, _) => button_disabled(t, "register-submit", "Creating your account…", true),
-            (false, false) => button_disabled(t, "register-submit", "Create account", true),
+            (false, true) => button(t, "register-submit", tr!("Create account"), Kind::Primary, true).on_press(submit),
+            (true, _) => button_disabled(t, "register-submit", tr!("Creating your account…"), true),
+            (false, false) => button_disabled(t, "register-submit", tr!("Create account"), true),
         }
         .w_full(),
     );
@@ -304,7 +305,7 @@ pub(super) fn form(s: &State, login: &Login, t: &Theme) -> El {
 }
 
 fn sign_in_instead(t: &Theme) -> El {
-    super::prompt(t, "Already have an account?", link(t, "register-sign-in", "Sign in").on_press(credentials))
+    super::prompt(t, tr!("Already have an account?"), link(t, "register-sign-in", tr!("Sign in")).on_press(credentials))
 }
 
 pub(super) fn stage(login: &Login, t: &Theme) -> El {
@@ -320,63 +321,63 @@ pub(super) fn stage(login: &Login, t: &Theme) -> El {
     let column = col().gap(16.0);
     let column = match stage {
         Stage::Token => column
-            .child(heading(t, "Enter your registration token"))
-            .child(paragraph(t, format!("{host} only lets people with a registration token create an account. Its administrator can give you one.")))
-            .child(label(t, "Registration token"))
+            .child(heading(t, tr!("Enter your registration token")))
+            .child(paragraph(t, tr!("{host} only lets people with a registration token create an account. Its administrator can give you one.", host)))
+            .child(label(t, tr!("Registration token")))
             .child(
-                input(t, "register-token", &login.register.token, "Registration token", |login| &mut login.register.token)
+                input(t, "register-token", &login.register.token, tr!("Registration token"), |login| &mut login.register.token)
                     .on_submit(send_token),
             )
-            .child(next("Continue", !login.register.token.text.trim().is_empty(), send_token)),
+            .child(next(tr!("Continue"), !login.register.token.text.trim().is_empty(), send_token)),
         Stage::Terms(policies) => column
-            .child(heading(t, "Review the terms"))
-            .child(paragraph(t, format!("To create an account on {host}, read and accept its policies.")))
+            .child(heading(t, tr!("Review the terms")))
+            .child(paragraph(t, tr!("To create an account on {host}, read and accept its policies.", host)))
             .child(col().role("list").gap(8.0).children(policies.iter().enumerate().map(|(i, policy)| policy_link(t, i, policy))))
-            .child(toggle(t, "register-accept", "I have read and accept these policies", None, login.register.accepted, true, |s, on, _| {
+            .child(toggle(t, "register-accept", tr!("I have read and accept these policies"), None, login.register.accepted, true, |s, on, _| {
                 if let Some(login) = login_mut(s) {
                     login.register.accepted = on;
                 }
             }))
-            .child(next("Continue", login.register.accepted, proceed)),
+            .child(next(tr!("Continue"), login.register.accepted, proceed)),
         Stage::Email { address, sent } => column
-            .child(heading(t, "Check your email"))
+            .child(heading(t, tr!("Check your email")))
             .child(paragraph(
                 t,
                 if *sent > 1 {
-                    format!("We sent another link to {address}. Open the newest one, then come back here.")
+                    tr!("We sent another link to {address}. Open the newest one, then come back here.", address = address.as_ref())
                 } else {
-                    format!("We sent a link to {address}. Open it to confirm the address is yours, then come back here.")
+                    tr!("We sent a link to {address}. Open it to confirm the address is yours, then come back here.", address = address.as_ref())
                 },
             ))
-            .child(next("I've opened the link", true, proceed))
+            .child(next(tr!("I've opened the link"), true, proceed))
             .child(super::prompt(
                 t,
-                "Nothing arrived?",
-                link(t, "register-resend", "Send it again").on_press(|s: &mut State| reply(s, StageReply::ResendEmail)),
+                tr!("Nothing arrived?"),
+                link(t, "register-resend", tr!("Send it again")).on_press(|s: &mut State| reply(s, StageReply::ResendEmail)),
             )),
         Stage::Browser { task, url } => {
             let url = url.clone();
             let (title, explanation) = match task {
-                BrowserTask::Captcha => ("Show that you're human", "Complete the check on the page that just opened in your browser, then come back here."),
+                BrowserTask::Captcha => (tr!("Show that you're human"), tr!("Complete the check on the page that just opened in your browser, then come back here.")),
                 BrowserTask::PhoneNumber => {
-                    ("Confirm your phone number", "Confirm your number on the page that just opened in your browser, then come back here.")
+                    (tr!("Confirm your phone number"), tr!("Confirm your number on the page that just opened in your browser, then come back here."))
                 }
                 BrowserTask::Other => {
-                    ("Continue in your browser", "The server needs one more step. Finish it on the page that just opened in your browser, then come back here.")
+                    (tr!("Continue in your browser"), tr!("The server needs one more step. Finish it on the page that just opened in your browser, then come back here."))
                 }
             };
             column
                 .child(heading(t, title))
                 .child(paragraph(t, explanation))
-                .child(next("I've finished", true, proceed))
+                .child(next(tr!("I've finished"), true, proceed))
                 .child(super::prompt(
                     t,
-                    "No page opened?",
-                    link(t, "register-open-again", "Open it again").on_press(move |s: &mut State, tx: &mut Tx| super::open_url(s, &url, tx)),
+                    tr!("No page opened?"),
+                    link(t, "register-open-again", tr!("Open it again")).on_press(move |s: &mut State, tx: &mut Tx| super::open_url(s, &url, tx)),
                 ))
         }
     };
-    column.child(button(t, "register-back", "Back", Kind::Secondary, true).w_full().on_press(super::back))
+    column.child(button(t, "register-back", tr!("Back"), Kind::Secondary, true).w_full().on_press(super::back))
 }
 
 fn policy_link(t: &Theme, index: usize, policy: &Policy) -> El {
