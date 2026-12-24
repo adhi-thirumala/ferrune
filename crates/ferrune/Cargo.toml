@@ -20,6 +20,16 @@ jiff.workspace = true
 url.workspace = true
 emojis.workspace = true
 ruma.workspace = true
+rune-update.workspace = true
+base64.workspace = true
+
+# The Windows installer is Ferrune itself with a payload attached (`rune bundle --format win-setup`).
+[target.'cfg(windows)'.dependencies]
+rune-update = { workspace = true, features = ["win-install"] }
+
+[dev-dependencies]
+rune-update = { workspace = true, features = ["packaging"] }
+tempfile.workspace = true
 
 [lints]
 workspace = true

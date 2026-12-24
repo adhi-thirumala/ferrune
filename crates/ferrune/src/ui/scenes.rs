@@ -33,6 +33,7 @@ use crate::{
         settings::{Form, SettingsData, SettingsView, Tab},
         switcher::Switcher,
     },
+    update::Status,
 };
 
 type Scene = (&'static str, fn(&mut State));
@@ -297,6 +298,21 @@ pub const SCENES: &[Scene] = &[
             avatar: None,
             video: true,
         });
+    }),
+    // Updates
+    ("update-downloading", |s| updates(s, Tab::Help, Status::Downloading { version: "0.2.0".into(), fraction: Some(0.42) })),
+    ("update-ready", |s| updates(s, Tab::Help, Status::Ready { version: "0.2.0".into() })),
+    ("update-available", |s| updates(s, Tab::Help, Status::Available { version: "0.2.0".into() })),
+    ("update-current", |s| updates(s, Tab::Help, Status::UpToDate)),
+    ("update-failed", |s| updates(s, Tab::Help, Status::Failed("Ed25519 signature verification failed against all trusted public keys".into()))),
+    ("update-preferences", |s| updates(s, Tab::Preferences, Status::UpToDate)),
+    ("update-toast", |s| {
+        home(s);
+        s.updates.status = Status::Ready { version: "0.2.0".into() };
+    }),
+    ("update-toast-available", |s| {
+        home(s);
+        s.updates.status = Status::Available { version: "0.2.0".into() };
     }),
     ("toasts", |s| {
         home(s);
@@ -645,6 +661,14 @@ fn home(s: &mut State) {
         switcher: None,
         features: Default::default(),
     }));
+}
+
+/// The settings dialog on `tab` of a Ferrune that installs its own updates; the toast is put off.
+fn updates(s: &mut State, tab: Tab, status: Status) {
+    settings(s, tab);
+    s.updates.status = status;
+    s.updates.installs = true;
+    s.desktop.prefs.deferred_update = Some(("0.2.0".into(), i64::MAX));
 }
 
 /// The settings dialog on `tab`, with what the engine reports for a password account.

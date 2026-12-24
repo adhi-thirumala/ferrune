@@ -8,6 +8,7 @@ mod notifications;
 mod preferences;
 mod security;
 mod sessions;
+mod updates;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -218,6 +219,9 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
                         view.form = None;
                         view.error = None;
                     }
+                    if tab == Tab::Help {
+                        s.updates.watch();
+                    }
                 })
         }));
     let data = &session.settings_data;
@@ -228,7 +232,7 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
         Tab::Appearance => appearance::view(s, t),
         Tab::Preferences => preferences::view(s, t),
         Tab::Security => security::view(session, view, t),
-        Tab::Help => help::view(session, t),
+        Tab::Help => help::view(s, session, t),
     };
     let content = col()
         .grow(1.0)

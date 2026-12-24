@@ -29,6 +29,7 @@ pub mod stickers;
 pub mod switcher;
 pub mod threads;
 mod time;
+pub mod update;
 pub mod url_preview;
 pub mod voice;
 mod widgets;
@@ -75,6 +76,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if !s.toasts.is_empty() {
         layer.push(toasts(s, t));
     }
+    layer.extend(update::toast(s, t));
     rune_kit::root(el().key("root").w_full().h_full().fill(t.bg_canvas).child(body), layer)
 }
 

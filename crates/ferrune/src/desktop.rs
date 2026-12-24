@@ -36,6 +36,9 @@ const SOUND: &str = "notifications.sound";
 const PREVIEWS: &str = "notifications.previews";
 const CLOSE_TO_TRAY: &str = "window.close_to_tray";
 const PLACEMENT: &str = "window.placement";
+const AUTO_UPDATE: &str = "updates.automatic";
+const UPDATE_ON_QUIT: &str = "updates.on_quit";
+const DEFERRED_UPDATE: &str = "updates.deferred";
 
 /// [`WindowPlacement`] as a plain tuple `Prefs` can store.
 type SavedPlacement = ((i32, i32), (u32, u32), f64, bool, bool, Option<((i32, i32), (u32, u32))>);
@@ -88,6 +91,12 @@ pub struct Preferences {
     pub previews: bool,
     /// Closing the window keeps Ferrune running in the tray.
     pub close_to_tray: bool,
+    /// Look for new versions in the background.
+    pub auto_update: bool,
+    /// Quitting installs an update that has been downloaded.
+    pub update_on_quit: bool,
+    /// The version the person put off, and until when (Unix seconds).
+    pub deferred_update: Option<(String, i64)>,
 }
 
 impl Default for Preferences {
@@ -99,6 +108,9 @@ impl Default for Preferences {
             sound: true,
             previews: true,
             close_to_tray: false,
+            auto_update: true,
+            update_on_quit: true,
+            deferred_update: None,
         }
     }
 }
@@ -133,6 +145,9 @@ impl Desktop {
             sound: store.get(SOUND).unwrap_or(defaults.sound),
             previews: store.get(PREVIEWS).unwrap_or(defaults.previews),
             close_to_tray: store.get(CLOSE_TO_TRAY).unwrap_or(defaults.close_to_tray),
+            auto_update: store.get(AUTO_UPDATE).unwrap_or(defaults.auto_update),
+            update_on_quit: store.get(UPDATE_ON_QUIT).unwrap_or(defaults.update_on_quit),
+            deferred_update: store.get(DEFERRED_UPDATE),
         };
         let placement = store.get::<SavedPlacement>(PLACEMENT).map(|p| WindowPlacement {
             position: p.0,
@@ -186,14 +201,27 @@ impl Desktop {
             (SOUND, old.sound, new.sound),
             (PREVIEWS, old.previews, new.previews),
             (CLOSE_TO_TRAY, old.close_to_tray, new.close_to_tray),
+            (AUTO_UPDATE, old.auto_update, new.auto_update),
+            (UPDATE_ON_QUIT, old.update_on_quit, new.update_on_quit),
         ] {
             if old != new {
                 writes.push((key, Saved::Flag(new)));
             }
         }
-        if writes.is_empty() {
-            return;
+        if !writes.is_empty() {
+            self.save(writes);
         }
+    }
+
+    /// Stops offering `version` until then (Unix seconds).
+    pub fn defer_update(&mut self, version: String, until: i64) {
+        let deferred = (version, until);
+        self.prefs.deferred_update = Some(deferred.clone());
+        self.save(vec![(DEFERRED_UPDATE, Saved::Deferred(deferred))]);
+    }
+
+    /// Writes preferences off the UI thread.
+    fn save(&self, writes: Vec<(&'static str, Saved)>) {
         let store = self.store.clone();
         let spawned = rune::task::spawn("ferrune save preferences", move || {
             let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
@@ -202,6 +230,7 @@ impl Desktop {
                     Saved::Text(text) => store.set(key, text),
                     Saved::Size(size) => store.set(key, &size),
                     Saved::Flag(flag) => store.set(key, &flag),
+                    Saved::Deferred(deferred) => store.set(key, &deferred),
                 };
                 if let Err(err) = saved {
                     warn!("couldn't save the {key} preference: {err}");
@@ -306,6 +335,7 @@ enum Saved {
     Text(&'static str),
     Size(u8),
     Flag(bool),
+    Deferred((String, i64)),
 }
 
 /// Gives the process its notification identity; call before any window opens.
@@ -349,6 +379,7 @@ pub fn on_window(s: &mut State, window: WindowHandle) {
 
 pub fn on_focus(s: &mut State, focused: bool, _: &mut Tx) {
     s.desktop.focused = focused;
+    s.updates.set_focused(focused);
 }
 
 /// Closing the window quits, unless the person keeps Ferrune in the tray.
@@ -364,8 +395,10 @@ pub fn on_placement(s: &mut State, placement: WindowPlacement, _: &mut Tx) -> bo
     false
 }
 
-/// Saves where the window is, so the next launch reopens it there.
+/// Saves where the window is, so the next launch reopens it there, and lets a downloaded update
+/// install.
 pub fn on_quit(s: &mut State, _: &mut Tx) {
+    s.updates.quit();
     let Some(p) = s.desktop.placement else { return };
     let saved: SavedPlacement = (p.position, p.content_size, p.scale, p.maximized, p.full_screen, p.restore);
     let mut store = s.desktop.store.lock().unwrap_or_else(|e| e.into_inner());

@@ -13,17 +13,19 @@ mod media;
 mod secrets;
 mod theme;
 mod ui;
+mod update;
 
 use std::sync::Arc;
 
 use ferrune_core::{Command, Config, Engine};
 use rune::{App, AppSpec, Tx, WindowHandle, dirs::AppDirs, prefs::Prefs};
 
-use crate::{app::State, desktop::Desktop};
+use crate::{app::State, desktop::Desktop, update::Updates};
 
 const APP_ID: &str = "im.ferrune.Ferrune";
 
 fn main() {
+    update::startup();
     let headless = rune::is_headless();
     rune::set_app_id(APP_ID);
     if !headless {
@@ -86,7 +88,8 @@ fn main() {
             return;
         }
     };
-    app = app.init(move || State::new(Some(engine), desktop)).on_ready(move |_| {
+    let updates = Updates::start(handle.clone(), &dirs, &desktop.prefs);
+    app = app.init(move || State::new(Some(engine), desktop).with_updates(updates)).on_ready(move |_| {
         handle.update(|s: &mut State, _| s.send(Command::Restore));
     });
     app.run();

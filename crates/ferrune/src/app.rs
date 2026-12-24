@@ -42,6 +42,7 @@ pub struct State {
     next_toast: u64,
     pub desktop: Desktop,
     pub calls: crate::ui::call::Calls,
+    pub updates: crate::update::Updates,
 }
 
 pub enum Phase {
@@ -213,7 +214,12 @@ impl State {
             next_toast: 0,
             desktop,
             calls: crate::ui::call::Calls::default(),
+            updates: crate::update::Updates::off(),
         }
+    }
+
+    pub fn with_updates(self, updates: crate::update::Updates) -> Self {
+        Self { updates, ..self }
     }
 
     pub fn setup(&mut self, waker: Waker) {

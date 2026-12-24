@@ -1,8 +1,8 @@
-//! Help & About: versions, the homeserver and this session, and the logs folder.
+//! Help & About: versions and updates, the homeserver and this session, and the logs folder.
 
 use rune::{El, Tx, col, icon};
 
-use super::{description, fact, section};
+use super::{description, fact, section, updates};
 use crate::{
     app::{Session, State},
     icons,
@@ -10,10 +10,10 @@ use crate::{
     ui::widgets::{Kind, button},
 };
 
-pub(super) fn view(session: &Session, t: &Theme) -> El {
+pub(super) fn view(s: &State, session: &Session, t: &Theme) -> El {
     let homeserver = session.settings_data.account.as_ref().map_or("Loading…", |info| &info.homeserver);
     let about = section(t, "About")
-        .child(fact(t, "Ferrune version", env!("CARGO_PKG_VERSION")))
+        .child(fact(t, "Ferrune version", crate::update::VERSION))
         .child(fact(t, "Homeserver", homeserver))
         .child(fact(t, "User ID", &session.account.user_id))
         .child(fact(t, "Session ID", &session.account.device_id));
@@ -28,5 +28,5 @@ pub(super) fn view(session: &Session, t: &Theme) -> El {
                     }
                 }),
         );
-    col().child(about).child(logs)
+    col().child(about).child(updates::about(s, t)).child(logs)
 }

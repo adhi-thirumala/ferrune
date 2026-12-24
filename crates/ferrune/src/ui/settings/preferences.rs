@@ -2,7 +2,7 @@
 
 use rune::{El, LoginItemStatus, col};
 
-use super::{section, toggle};
+use super::{section, toggle, updates};
 use crate::{app::State, theme::Theme};
 
 pub(super) fn view(s: &State, t: &Theme) -> El {
@@ -33,5 +33,5 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
             tray,
             |s, on, tx| s.desktop.update(|p| p.close_to_tray = on, tx),
         ));
-    col().child(startup)
+    col().child(startup).child(updates::preferences(s, t))
 }
