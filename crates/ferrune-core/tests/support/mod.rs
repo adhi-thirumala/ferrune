@@ -156,6 +156,19 @@ impl SecretStore for MemorySecrets {
     }
 }
 
+/// The timeline in the open room's message list.
+#[derive(Default)]
+#[allow(dead_code)] // Only tests/timeline.rs looks at all of it.
+pub struct Shown {
+    pub generation: u64,
+    pub live: bool,
+    pub landing: Option<ferrune_core::Landing>,
+    pub read_marker: Option<Arc<str>>,
+    pub newer: Pagination,
+    /// Pages of older and newer messages that weren't the last.
+    pub pages: [usize; 2],
+}
+
 /// Everything the engine reported so far, folded like the UI folds it.
 #[derive(Default)]
 pub struct Model {
@@ -173,6 +186,9 @@ pub struct Model {
     pub room: Option<RoomDetails>,
     pub timelines: HashMap<Arc<str>, imbl::Vector<Arc<TimelineRow>>>,
     pub pagination: HashMap<Arc<str>, Pagination>,
+    pub shown: Shown,
+    pub jumps: Vec<ferrune_core::Jump>,
+    pub event_links: Vec<(Arc<str>, Arc<str>)>,
     pub typing: HashMap<Arc<str>, Typing>,
     pub media: HashMap<Arc<str>, Result<Arc<[u8]>, String>>,
     pub sticker_packs: Option<Box<[ferrune_core::StickerPack]>>,
@@ -240,13 +256,31 @@ impl Model {
             Event::RoomList(diffs) => diffs.into_iter().for_each(|d| d.apply(&mut self.rooms)),
             Event::RoomCount(_) => {}
             Event::Room(details) => self.room = details,
-            Event::Timeline { room, diffs } => {
+            Event::TimelineOpened { room, generation, live, landing, read_marker, rows } => {
+                assert!(generation > self.shown.generation, "generations only grow");
+                self.pagination.remove(&room);
+                self.timelines.insert(room, rows);
+                self.shown = Shown { generation, live, landing: Some(landing), read_marker, newer: Pagination::Idle, pages: [0; 2] };
+            }
+            // Late events of an earlier timeline are void.
+            Event::Timeline { generation, .. }
+            | Event::Pagination { generation, .. }
+            | Event::PaginationNewer { generation, .. }
+            | Event::PageLoaded { generation, .. }
+            | Event::ReadMarker { generation, .. }
+                if generation != self.shown.generation => {}
+            Event::Timeline { room, diffs, .. } => {
                 let rows = self.timelines.entry(room).or_default();
                 diffs.into_iter().for_each(|d| d.apply(rows));
             }
-            Event::Pagination { room, state } => {
+            Event::ReadMarker { event, .. } => self.shown.read_marker = event,
+            Event::Pagination { room, state, .. } => {
                 self.pagination.insert(room, state);
             }
+            Event::PaginationNewer { state, .. } => self.shown.newer = state,
+            Event::PageLoaded { newer, .. } => self.shown.pages[usize::from(newer)] += 1,
+            Event::Jumped { jump, .. } => self.jumps.push(jump),
+            Event::NavigateToEvent { room, event } => self.event_links.push((room, event)),
             Event::Typing { room, typing } => {
                 self.typing.insert(room, typing);
             }

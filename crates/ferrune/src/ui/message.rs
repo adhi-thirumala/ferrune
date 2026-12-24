@@ -15,12 +15,12 @@ use rune_kit::Dialog;
 
 use crate::{
     app::{ComposerMode, RoomView, State},
-    desktop::MessageLayout,
+    desktop::{MessageLayout, Preferences},
     icons,
     theme::{Theme, font},
     ui::{
         emoji_picker::{self, Target},
-        lightbox, location, message_menu, player, polls, stickers, threads, time, url_preview,
+        lightbox, location, message_menu, navigate, player, polls, stickers, threads, time, url_preview,
         widgets::avatar,
     },
 };
@@ -151,12 +151,27 @@ pub fn row_key(row: &TimelineRow) -> std::borrow::Cow<'_, str> {
 
 pub fn timeline_row(s: &State, view: &RoomView, index: usize, t: &Theme) -> El {
     let Some(item) = view.items.get(index) else { return el() };
+    let row = item_row(s, view, item, index, t);
+    let starts_unread = navigate::starts_unread(view, index);
+    let highlight = navigate::highlight(t, view, crate::app::event(item).and_then(|event| event.event_id.as_deref()));
+    if !starts_unread && highlight.is_none() {
+        return row;
+    }
+    let mut column = col().w_full();
+    if starts_unread {
+        column = column.child(divider("New messages", t.text_accent, t.border_accent_subtle));
+    }
+    column.child(col().w_full().children(highlight).child(row))
+}
+
+fn item_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, index: usize, t: &Theme) -> El {
     match &**item {
-        TimelineRow::DateDivider { ts } => divider(t, &time::divider(*ts)),
-        TimelineRow::ReadMarker => el().h(1.0).mx(16.0).my(4.0).fill(t.border_accent_subtle).label("New messages"),
+        TimelineRow::DateDivider { ts } => divider(&time::divider(*ts), t.text_secondary, t.separator),
+        // The account's marker moves while the room is open; the view keeps its own divider.
+        TimelineRow::ReadMarker => el(),
         TimelineRow::Start => el().h(24.0),
         TimelineRow::Event(event) if !event.is_message() => {
-            if state_visible(s, event) { state_row(s, t, event) } else { el() }
+            if state_visible(&s.desktop.prefs, event) { state_row(s, t, event) } else { el() }
         }
         TimelineRow::Event(event) => {
             let grouped = grouped(s, view, index, event);
@@ -166,8 +181,7 @@ pub fn timeline_row(s: &State, view: &RoomView, index: usize, t: &Theme) -> El {
 }
 
 /// Whether a state row is shown under the person's visibility toggles.
-fn state_visible(s: &State, event: &EventRow) -> bool {
-    let prefs = &s.desktop.prefs;
+pub(super) fn state_visible(prefs: &Preferences, event: &EventRow) -> bool {
     match &event.content {
         Content::State { kind: StateKind::Membership, .. } => prefs.show_join_leave,
         Content::State { kind: StateKind::Avatar, .. } => prefs.show_avatar_changes,
@@ -176,13 +190,17 @@ fn state_visible(s: &State, event: &EventRow) -> bool {
     }
 }
 
-/// Groups a message with the sender's previous visible message within five minutes.
+/// Groups a message with the sender's previous visible message within five minutes, unless the
+/// "New messages" divider is between them.
 fn grouped(s: &State, view: &RoomView, index: usize, event: &EventRow) -> bool {
     let mut at = index;
-    while let Some(prev) = at.checked_sub(1).and_then(|i| view.items.get(i)) {
+    while !navigate::starts_unread(view, at)
+        && let Some(prev) = at.checked_sub(1).and_then(|i| view.items.get(i))
+    {
         at -= 1;
         match &**prev {
-            TimelineRow::Event(prev) if !prev.is_message() && !state_visible(s, prev) => {}
+            TimelineRow::ReadMarker => {}
+            TimelineRow::Event(prev) if !prev.is_message() && !state_visible(&s.desktop.prefs, prev) => {}
             TimelineRow::Event(prev) => {
                 return prev.is_message() && prev.sender == event.sender && event.ts - prev.ts < GROUP_MS;
             }
@@ -192,7 +210,7 @@ fn grouped(s: &State, view: &RoomView, index: usize, event: &EventRow) -> bool {
     false
 }
 
-fn divider(t: &Theme, label: &str) -> El {
+fn divider(label: &str, ink: Color, line: Color) -> El {
     row()
         .role("separator")
         .label(label)
@@ -200,9 +218,9 @@ fn divider(t: &Theme, label: &str) -> El {
         .py(12.0)
         .gap(12.0)
         .center_y()
-        .child(el().h(1.0).grow(1.0).fill(t.separator))
-        .child(text(label).font(font::BODY_SM_SEMI).color(t.text_secondary))
-        .child(el().h(1.0).grow(1.0).fill(t.separator))
+        .child(el().h(1.0).grow(1.0).fill(line))
+        .child(text(label).font(font::BODY_SM_SEMI).color(ink))
+        .child(el().h(1.0).grow(1.0).fill(line))
 }
 
 fn state_row(s: &State, t: &Theme, event: &EventRow) -> El {
@@ -308,7 +326,7 @@ fn modern_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Event
         body = body.child(header(t, event, ink));
     }
     if let Some(reply) = &event.reply {
-        body = body.child(reply_quote(s, t, reply, style, ink));
+        body = body.child(reply_quote(s, t, view, event, reply, style, ink));
     }
     body = body.child(content(s, t, view, event, style, ink)).children(url_preview::below(s, t, view, event));
     if event.edited {
@@ -349,7 +367,7 @@ fn irc_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow
     };
     let mut body = col().grow(1.0).shrink().min_w(0.0).gap(style.layout.gap());
     if let Some(reply) = &event.reply {
-        body = body.child(reply_quote(s, t, reply, style, ink));
+        body = body.child(reply_quote(s, t, view, event, reply, style, ink));
     }
     body = body.child(content(s, t, view, event, style, ink)).children(url_preview::below(s, t, view, event));
     if event.edited {
@@ -387,7 +405,7 @@ fn bubble_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Event
         .fill(if accent { t.bg_accent } else { t.bg_subtle_secondary })
         .max_w(560.0);
     if let Some(reply) = &event.reply {
-        bubble = bubble.child(reply_quote(s, t, reply, style, ink));
+        bubble = bubble.child(reply_quote(s, t, view, event, reply, style, ink));
     }
     bubble = bubble.child(content(s, t, view, event, style, ink));
     if event.edited {
@@ -645,13 +663,22 @@ pub fn receipts_layer(s: &State, t: &Theme, room: &RoomView, layer: &mut Vec<El>
     }
 }
 
-fn reply_quote(s: &State, t: &Theme, reply: &ReplyPreview, style: &RowStyle, ink: Ink) -> El {
+/// The message a reply answers; pressing it goes there.
+fn reply_quote(s: &State, t: &Theme, view: &RoomView, event: &EventRow, reply: &ReplyPreview, style: &RowStyle, ink: Ink) -> El {
     let name = reply.sender_name.as_deref().unwrap_or("…");
     let in_bubble = style.layout == Layout::Bubbles;
     let own_bubble = in_bubble && style.own;
     let (name_color, _) = if own_bubble { (ink.text, Color::TRANSPARENT) } else { t.id_color(name) };
     let fill = if own_bubble { t.bg_canvas.alpha(0.18) } else if in_bubble { t.bg_canvas } else { t.bg_subtle_secondary };
+    let (view_id, target) = (view.id.clone(), reply.event_id.clone());
     let mut quote = row()
+        .key(format!("{}-quote", event.id))
+        .role("button")
+        .label(format!("Go to the message by {name} this replies to"))
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .hover_fill(if own_bubble { t.bg_canvas.alpha(0.28) } else { t.bg_tertiary_hovered })
+        .on_press(move |s: &mut State, tx: &mut Tx| navigate::to_reply(s, &view_id, target.clone(), tx))
         .gap(8.0)
         .pl(10.0)
         .py(4.0)

@@ -4,7 +4,7 @@
 use std::{borrow::Cow, sync::Arc};
 
 use ferrune_core::{Command, Event, ThreadSummary, vm::Pagination};
-use rune::{Color, Cursor, El, ScrollPos, ScrollSpec, Tx, col, el, icon, row, text, text_input};
+use rune::{Color, Cursor, El, ScrollPos, ScrollSpec, Tx, VisibleRows, col, el, icon, row, text, text_input};
 
 use crate::{
     app::{ComposerMode, RoomView, State, event},
@@ -13,6 +13,7 @@ use crate::{
     ui::{
         autocomplete,
         message::{row_key, timeline_row},
+        navigate,
         polls,
         room_info::{Panel, panel_header, show},
         stickers, time,
@@ -23,7 +24,7 @@ use crate::{
 /// Thread list rows, in points.
 const THREAD_ROW_H: f32 = 88.0;
 
-pub fn apply(s: &mut State, event: Event) {
+pub fn apply(s: &mut State, event: Event, tx: &mut Tx) {
     let Some(room) = s.room_mut() else { return };
     match event {
         Event::ThreadTimeline { root, diffs } => {
@@ -31,11 +32,13 @@ pub fn apply(s: &mut State, event: Event) {
                 diffs.into_iter().for_each(|diff| diff.apply(&mut thread.items));
                 thread.version += 1;
             }
+            navigate::settle_thread(s, tx);
         }
         Event::ThreadPagination { root, state } => {
             if let Some(thread) = room.right.thread.as_mut().filter(|thread| thread.id == root) {
                 thread.pagination = state;
             }
+            navigate::settle_thread(s, tx);
         }
         Event::Threads { room: id, diffs } if id == room.id => {
             diffs.into_iter().for_each(|diff| diff.apply(&mut room.right.threads));
@@ -187,7 +190,8 @@ pub fn thread_panel(s: &State, room: &RoomView, thread: &RoomView, t: &Theme) ->
                 }
             },
         )
-        .virtual_rows_version((thread.version, thread.hover.clone(), t.dark, s.desktop.revision));
+        .virtual_rows_version((thread.version, thread.hover.clone(), t.dark, s.desktop.revision))
+        .on_visible_rows_detail(|s: &mut State, rows: VisibleRows| navigate::on_visible_thread_rows(s, &rows));
     let mut header = col().w_full();
     if thread.pagination == Pagination::Loading {
         header = header.child(row().h(40.0).center().child(text("Loading…").font(font::BODY_SM).color(t.text_secondary)));

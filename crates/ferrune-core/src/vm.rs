@@ -181,6 +181,9 @@ pub struct RoomDetails {
     pub favourite: bool,
     pub low_priority: bool,
     pub notify: NotifyMode,
+    /// Messages since the user's read receipt, and those of them that mention the user.
+    pub unread_messages: u64,
+    pub unread_mentions: u64,
     /// Pinned event IDs, in pin order.
     pub pinned: Box<[Arc<str>]>,
     pub perms: Permissions,
@@ -211,6 +214,9 @@ impl ItemKey {
 #[derive(Clone, Debug)]
 pub enum TimelineRow {
     DateDivider { ts: i64 },
+    /// The SDK's own read marker, not to be drawn: it moves as soon as messages are marked, and
+    /// lands too late where messages were missing and get filled in. The unread messages begin
+    /// after the event [`Event::ReadMarker`](crate::Event::ReadMarker) names.
     ReadMarker,
     Start,
     Event(Box<EventRow>),

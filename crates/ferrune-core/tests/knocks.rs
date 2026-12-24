@@ -74,6 +74,13 @@ fn knock_approve_deny_and_cancel() {
     assert!(!preview.can_join, "a knock room can't be joined directly");
     assert_eq!(preview.topic.as_deref(), Some("Ask and see"));
 
+    // So does a link to a message in it.
+    let seen = b.model.knock_previews.len();
+    b.send(Command::OpenLink(format!("https://matrix.to/#/{room}/$message?via=localhost")));
+    let from_message = b.wait("preview from a message link", |m| m.knock_previews.get(seen).cloned());
+    assert_eq!(from_message.id, room);
+    assert!(b.model.event_links.is_empty(), "there is no message to show yet");
+
     // Bob asks to join with a message; the room shows his request.
     b.send(Command::Knock(KnockRequest::Knock {
         room: room.to_string(),

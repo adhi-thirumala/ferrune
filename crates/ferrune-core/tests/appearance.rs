@@ -41,7 +41,9 @@ fn privacy_switches_keep_receipts_and_typing_private() {
 
     // Marking the room read sends a private receipt: Alice's unread count clears, but Bob
     // never learns that she read it.
+    // Neither does marking it as fully read, as the UI does.
     a.send(Command::MarkRead);
+    a.send(Command::MarkFullyRead);
     a.wait("own unread count cleared", |m| m.summary(room_ref).filter(|r| r.unread_messages == 0).map(drop));
     b.settle(Duration::from_secs(2));
     let seen = b.model.message(room_ref, "Secret plan").expect("Bob has his message");
