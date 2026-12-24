@@ -1699,6 +1699,7 @@ dependencies = [
  "emojis",
  "eyeball-im",
  "ferrune-core",
+ "ferrune-l10n",
  "imbl",
  "jiff",
  "robius-location",
@@ -1736,6 +1737,7 @@ dependencies = [
  "eyeball",
  "eyeball-im",
  "ferrune-call",
+ "ferrune-l10n",
  "futures-util",
  "getrandom 0.4.4",
  "hex",
@@ -1762,6 +1764,25 @@ dependencies = [
  "url",
  "wiremock",
  "zeroize",
+]
+
+[[package]]
+name = "ferrune-l10n"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "tracing",
+]
+
+[[package]]
+name = "ferrune-l10n-tool"
+version = "0.1.0"
+dependencies = [
+ "ferrune-l10n",
+ "proc-macro2",
+ "strsim 0.11.1",
+ "syn 2.0.119",
+ "tempfile",
 ]
 
 [[package]]

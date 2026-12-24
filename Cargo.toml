@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/ferrune-core", "crates/ferrune", "crates/ferrune-call"]
+members = ["crates/ferrune-core", "crates/ferrune", "crates/ferrune-call", "crates/ferrune-l10n", "crates/ferrune-l10n-tool"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ rust-version = "1.96"
 [workspace.dependencies]
 ferrune-core = { path = "crates/ferrune-core" }
 ferrune-call = { path = "crates/ferrune-call" }
+ferrune-l10n = { path = "crates/ferrune-l10n" }
 
 rune = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91", features = ["native-file-dialog"] }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91" }
@@ -51,6 +52,9 @@ sha2 = "0.10"
 base64 = "0.22"
 hex = "0.4"
 tempfile = "3"
+proc-macro2 = { version = "1", features = ["span-locations"] }
+strsim = "0.11"
+syn = { version = "2", default-features = false, features = ["parsing"] }
 wiremock = "0.6.5"
 
 [workspace.lints.rust]

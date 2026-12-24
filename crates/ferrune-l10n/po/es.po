@@ -1,0 +1,857 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Ferrune\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Create poll"
+msgstr "Crear encuesta"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "{n} vote"
+msgid_plural "{n} votes"
+msgstr[0] "{n} voto"
+msgstr[1] "{n} votos"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Based on {n} vote"
+msgid_plural "Based on {n} votes"
+msgstr[0] "Basado en {n} voto"
+msgstr[1] "Basado en {n} votos"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Results will be visible when the poll is ended"
+msgstr "Los resultados se verán cuando termine la encuesta"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Edit poll"
+msgstr "Editar encuesta"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "End poll"
+msgstr "Terminar encuesta"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Question"
+msgstr "Pregunta"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Ask a question"
+msgstr "Haz una pregunta"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Options"
+msgstr "Opciones"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Remove option"
+msgstr "Quitar opción"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Option {number}"
+msgstr "Opción {number}"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Add option"
+msgstr "Añadir opción"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Poll type"
+msgstr "Tipo de encuesta"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Open poll"
+msgstr "Encuesta abierta"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "People can see the votes as they come in"
+msgstr "Los votos se ven a medida que llegan"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Closed poll"
+msgstr "Encuesta cerrada"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "People can see the votes once the poll has ended"
+msgstr "Los votos se ven cuando termina la encuesta"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Save changes"
+msgstr "Guardar cambios"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "End poll?"
+msgstr "¿Terminar la encuesta?"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Once you end this poll, no one can vote and the results will be visible to everyone."
+msgstr "Cuando termines esta encuesta, nadie podrá votar y todos verán los resultados."
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Add a question"
+msgstr "Añade una pregunta"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Add at least two options"
+msgstr "Añade al menos dos opciones"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "You can only have up to 20 options"
+msgstr "Solo puede haber hasta 20 opciones"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Poll options can't be empty"
+msgstr "Las opciones no pueden estar vacías"
+
+#: crates/ferrune/src/ui/polls.rs
+msgid "Poll options must be unique"
+msgstr "Las opciones no pueden repetirse"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Checking with the system…"
+msgstr "Consultando al sistema…"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Ferrune opens when you sign in to this computer."
+msgstr "Ferrune se abre al iniciar sesión en este equipo."
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Waiting for your approval in the system's login items settings."
+msgstr "Esperando tu aprobación en los ítems de inicio de los ajustes del sistema."
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Install Ferrune as an app to open it at sign-in."
+msgstr "Instala Ferrune como aplicación para abrirlo al iniciar sesión."
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Not available on this system."
+msgstr "No disponible en este sistema."
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Desktop"
+msgstr "Escritorio"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Start automatically after signing in to the computer"
+msgstr "Iniciar automáticamente al entrar en el equipo"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Keep running in the system tray when the window is closed"
+msgstr "Seguir en la bandeja del sistema al cerrar la ventana"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Use the tray icon to show Ferrune again or quit."
+msgstr "Usa el icono de la bandeja para volver a mostrar Ferrune o salir."
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "No system tray is available."
+msgstr "No hay bandeja del sistema."
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Maps"
+msgstr "Mapas"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Show maps of shared locations"
+msgstr "Mostrar mapas de las ubicaciones compartidas"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Maps come from your homeserver's map server or OpenStreetMap, which can see which places you look at."
+msgstr "Los mapas vienen del servidor de mapas de tu servidor base o de OpenStreetMap, que pueden ver qué lugares miras."
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Timeline"
+msgstr "Cronología"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Enable inline URL previews by default"
+msgstr "Activar por defecto las vistas previas de enlaces"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Show a preview under messages with links in rooms that aren't encrypted. Encrypted rooms are off by default because your homeserver learns every link it previews."
+msgstr "Muestra una vista previa debajo de los mensajes con enlaces en salas sin cifrar. En las salas cifradas está desactivada por defecto porque tu servidor base ve cada enlace que previsualiza."
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "System default"
+msgstr "Predeterminado del sistema"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Language"
+msgstr "Idioma"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Composer"
+msgstr "Editor de mensajes"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Write messages in the rich text editor"
+msgstr "Escribir los mensajes en el editor de texto enriquecido"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Shows formatting as you type instead of Markdown."
+msgstr "Muestra el formato mientras escribes en lugar de Markdown."
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Show the formatting toolbar"
+msgstr "Mostrar la barra de formato"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Spell check"
+msgstr "Corrector ortográfico"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Check spelling while typing"
+msgstr "Revisar la ortografía al escribir"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Right-click a marked word for suggestions."
+msgstr "Haz clic derecho en una palabra marcada para ver sugerencias."
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "No dictionaries are installed. Install Hunspell dictionaries for your languages with your system's package manager."
+msgstr "No hay diccionarios instalados. Instala diccionarios de Hunspell para tus idiomas con el gestor de paquetes del sistema."
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "The system chooses the language of what you type."
+msgstr "El sistema elige el idioma de lo que escribes."
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "Languages"
+msgstr "Idiomas"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Arabic"
+msgstr "Árabe"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Bulgarian"
+msgstr "Búlgaro"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Breton"
+msgstr "Bretón"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Catalan"
+msgstr "Catalán"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Czech"
+msgstr "Checo"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Danish"
+msgstr "Danés"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "German"
+msgstr "Alemán"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Greek"
+msgstr "Griego"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "English"
+msgstr "Inglés"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Spanish"
+msgstr "Español"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Estonian"
+msgstr "Estonio"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Basque"
+msgstr "Euskera"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Persian"
+msgstr "Persa"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "French"
+msgstr "Francés"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Galician"
+msgstr "Gallego"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Hebrew"
+msgstr "Hebreo"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Hindi"
+msgstr "Hindi"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Croatian"
+msgstr "Croata"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Hungarian"
+msgstr "Húngaro"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Indonesian"
+msgstr "Indonesio"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Icelandic"
+msgstr "Islandés"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Italian"
+msgstr "Italiano"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Korean"
+msgstr "Coreano"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Lithuanian"
+msgstr "Lituano"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Latvian"
+msgstr "Letón"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Dutch"
+msgstr "Neerlandés"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Polish"
+msgstr "Polaco"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Portuguese"
+msgstr "Portugués"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Romanian"
+msgstr "Rumano"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Russian"
+msgstr "Ruso"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Slovak"
+msgstr "Eslovaco"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Slovenian"
+msgstr "Esloveno"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Swedish"
+msgstr "Sueco"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Turkish"
+msgstr "Turco"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Ukrainian"
+msgstr "Ucraniano"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgctxt "language"
+msgid "Vietnamese"
+msgstr "Vietnamita"
+
+#: crates/ferrune/src/ui/settings/preferences.rs
+msgid "{language} ({region})"
+msgstr "{language} ({region})"
+
+#: crates/ferrune/src/ui/time.rs
+msgid "Yesterday"
+msgstr "Ayer"
+
+#: crates/ferrune/src/ui/time.rs
+msgid "Yesterday, {time}"
+msgstr "Ayer, {time}"
+
+#: crates/ferrune/src/ui/time.rs
+msgid "{date}, {time}"
+msgstr "{date}, {time}"
+
+#: crates/ferrune/src/ui/time.rs
+msgid "Today"
+msgstr "Hoy"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{who} joined the room"
+msgstr "{who} se ha unido a la sala"
+
+#: crates/ferrune-core/src/convert.rs
+#: crates/ferrune-core/src/language.rs
+msgid "{who} left the room"
+msgstr "{who} ha salido de la sala"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} banned {who}"
+msgstr "{actor} ha vetado a {who}"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} unbanned {who}"
+msgstr "{actor} ha quitado el veto a {who}"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} removed {who}"
+msgstr "{actor} ha expulsado a {who}"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} invited {who}"
+msgstr "{actor} ha invitado a {who}"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{who} rejected the invitation"
+msgstr "{who} ha rechazado la invitación"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} revoked the invitation for {who}"
+msgstr "{actor} ha retirado la invitación a {who}"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{who} requested to join"
+msgstr "{who} ha pedido unirse"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} allowed {who} to join"
+msgstr "{actor} ha permitido que {who} se una"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{who} cancelled their request to join"
+msgstr "{who} ha cancelado su solicitud de unirse"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} rejected {who}'s request to join"
+msgstr "{actor} ha rechazado la solicitud de {who} para unirse"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{who} changed their membership"
+msgstr "{who} ha cambiado su participación en la sala"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{old} changed their display name to {new}"
+msgstr "{old} ha cambiado su nombre visible a {new}"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{who} set their display name to {new}"
+msgstr "{who} ha establecido {new} como nombre visible"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{old} removed their display name"
+msgstr "{old} ha quitado su nombre visible"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{who} changed their display name"
+msgstr "{who} ha cambiado su nombre visible"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{who} changed their profile picture"
+msgstr "{who} ha cambiado su foto de perfil"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{who} updated their profile"
+msgstr "{who} ha actualizado su perfil"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} created the room"
+msgstr "{actor} ha creado la sala"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} changed the room name to {name}"
+msgstr "{actor} ha cambiado el nombre de la sala a {name}"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} changed the topic to \"{topic}\""
+msgstr "{actor} ha cambiado el tema a «{topic}»"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} changed the room avatar"
+msgstr "{actor} ha cambiado la imagen de la sala"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "Messages in this room are end-to-end encrypted"
+msgstr "Los mensajes de esta sala están cifrados de extremo a extremo"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} changed who can join this room"
+msgstr "{actor} ha cambiado quién puede unirse a esta sala"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} changed who can read history"
+msgstr "{actor} ha cambiado quién puede leer el historial"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} changed guest access"
+msgstr "{actor} ha cambiado el acceso de invitados"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} changed the power levels"
+msgstr "{actor} ha cambiado los niveles de poder"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} changed the pinned messages"
+msgstr "{actor} ha cambiado los mensajes fijados"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} changed the room address"
+msgstr "{actor} ha cambiado la dirección de la sala"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "This room has been replaced and is no longer active"
+msgstr "Esta sala ha sido reemplazada y ya no está activa"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} changed the server access list"
+msgstr "{actor} ha cambiado la lista de acceso de servidores"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} sent an invitation"
+msgstr "{actor} ha enviado una invitación"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} changed the space"
+msgstr "{actor} ha cambiado el espacio"
+
+#: crates/ferrune-core/src/convert.rs
+msgid "{actor} changed the room settings"
+msgstr "{actor} ha cambiado los ajustes de la sala"
+
+#: crates/ferrune-l10n/src/date.rs
+msgid "{hour}:{minute} AM"
+msgstr "{hour}:{minute} a. m."
+
+#: crates/ferrune-l10n/src/date.rs
+msgid "{hour}:{minute} PM"
+msgstr "{hour}:{minute} p. m."
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short weekday"
+msgid "Mon"
+msgstr "lun"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short weekday"
+msgid "Tue"
+msgstr "mar"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short weekday"
+msgid "Wed"
+msgstr "mié"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short weekday"
+msgid "Thu"
+msgstr "jue"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short weekday"
+msgid "Fri"
+msgstr "vie"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short weekday"
+msgid "Sat"
+msgstr "sáb"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short weekday"
+msgid "Sun"
+msgstr "dom"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short date"
+msgid "{day} {month}"
+msgstr "{day} {month}"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short date"
+msgid "{day} {month} {year}"
+msgstr "{day} {month} {year}"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "{day} {month} {year}"
+msgstr "{day} de {month} de {year}"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "{weekday}, {day} {month}"
+msgstr "{weekday}, {day} de {month}"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "{weekday}, {day} {month} {year}"
+msgstr "{weekday}, {day} de {month} de {year}"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "month and year"
+msgid "January"
+msgstr "Enero"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "month and year"
+msgid "February"
+msgstr "Febrero"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "month and year"
+msgid "March"
+msgstr "Marzo"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "month and year"
+msgid "April"
+msgstr "Abril"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "month and year"
+msgid "May"
+msgstr "Mayo"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "month and year"
+msgid "June"
+msgstr "Junio"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "month and year"
+msgid "July"
+msgstr "Julio"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "month and year"
+msgid "August"
+msgstr "Agosto"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "month and year"
+msgid "September"
+msgstr "Septiembre"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "month and year"
+msgid "October"
+msgstr "Octubre"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "month and year"
+msgid "November"
+msgstr "Noviembre"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "month and year"
+msgid "December"
+msgstr "Diciembre"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "month and year"
+msgid "{month} {year}"
+msgstr "{month} de {year}"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "Monday"
+msgstr "Lunes"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "Tuesday"
+msgstr "Martes"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "Wednesday"
+msgstr "Miércoles"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "Thursday"
+msgstr "Jueves"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "Friday"
+msgstr "Viernes"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "Saturday"
+msgstr "Sábado"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "Sunday"
+msgstr "Domingo"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "January"
+msgstr "enero"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "February"
+msgstr "febrero"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "March"
+msgstr "marzo"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "April"
+msgstr "abril"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "May"
+msgstr "mayo"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "June"
+msgstr "junio"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "July"
+msgstr "julio"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "August"
+msgstr "agosto"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "September"
+msgstr "septiembre"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "October"
+msgstr "octubre"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "November"
+msgstr "noviembre"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "date"
+msgid "December"
+msgstr "diciembre"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short date"
+msgid "Jan"
+msgstr "ene"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short date"
+msgid "Feb"
+msgstr "feb"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short date"
+msgid "Mar"
+msgstr "mar"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short date"
+msgid "Apr"
+msgstr "abr"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short date"
+msgid "May"
+msgstr "may"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short date"
+msgid "Jun"
+msgstr "jun"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short date"
+msgid "Jul"
+msgstr "jul"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short date"
+msgid "Aug"
+msgstr "ago"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short date"
+msgid "Sep"
+msgstr "sept"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short date"
+msgid "Oct"
+msgstr "oct"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short date"
+msgid "Nov"
+msgstr "nov"
+
+#: crates/ferrune-l10n/src/date.rs
+msgctxt "short date"
+msgid "Dec"
+msgstr "dic"
