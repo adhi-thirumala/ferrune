@@ -194,6 +194,10 @@ fn encrypted_dm_conversation() {
         b.send(Command::Send { body: format!("message {i}").into(), reply_to: None, mentions: Box::new([]) });
     }
     a.wait("last message", |m| m.message(room_ref, "message 29").map(drop));
+    let sent: Vec<_> = (0..30).map(|i| format!("message {i}")).collect();
+    let received: Vec<_> =
+        a.model.events(room_ref).filter_map(text_of).filter(|text| text.starts_with("message ")).collect();
+    assert_eq!(received, sent, "messages arrive in the order they were sent");
     assert!(
         a.model.events(room_ref).all(|e| !matches!(e.content, Content::Undecryptable { .. })),
         "everything decrypts"

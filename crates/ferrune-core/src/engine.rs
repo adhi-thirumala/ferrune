@@ -5,7 +5,7 @@
 
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -19,7 +19,10 @@ use matrix_sdk::{
     },
 };
 use matrix_sdk_ui::sync_service::{self, SyncService};
-use tokio::{sync::mpsc, task::AbortHandle};
+use tokio::{
+    sync::{mpsc, oneshot},
+    task::AbortHandle,
+};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tracing::{error, warn};
 
@@ -140,12 +143,29 @@ pub(crate) enum Internal {
 pub(crate) struct Tasks {
     tracker: TaskTracker,
     cancel: CancellationToken,
+    /// Closes when the last task of [`Self::spawn_in_order`] is over.
+    last: Arc<Mutex<Option<oneshot::Receiver<()>>>>,
 }
 
 impl Tasks {
     /// Runs `future` until it finishes or the session ends.
     pub fn spawn(&self, future: impl Future<Output = ()> + Send + 'static) {
         self.tracker.spawn(self.cancel.clone().run_until_cancelled_owned(future));
+    }
+
+    /// Like [`Self::spawn`], but starts `future` only once the ones given here before it are
+    /// over, so messages are sent in the order they were written.
+    pub fn spawn_in_order(&self, future: impl Future<Output = ()> + Send + 'static) {
+        let (over, next) = oneshot::channel::<()>();
+        let previous = self.last.lock().unwrap().replace(next);
+        self.spawn(async move {
+            let _over = over;
+            if let Some(previous) = previous {
+                // Always an error: the sender is only ever dropped.
+                _ = previous.await;
+            }
+            future.await;
+        });
     }
 
     /// Runs `future` until it finishes, the session ends or the returned [`Task`] drops.
@@ -668,7 +688,7 @@ mod tests {
         let tasks = Tasks::default();
         tasks.spawn(std::future::pending());
         let _watcher = tasks.task(std::future::pending());
-        let (hung_up, hang_up) = tokio::sync::oneshot::channel();
+        let (hung_up, hang_up) = oneshot::channel();
         tasks.spawn_to_end(async move {
             tokio::time::sleep(Duration::from_millis(20)).await;
             hung_up.send(()).ok();

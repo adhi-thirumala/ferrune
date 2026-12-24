@@ -535,7 +535,7 @@ async fn open_pinned(ctx: Arc<Ctx>, room: &Room, id: Arc<str>) -> Option<(Arc<Ti
 pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: Command) -> Option<Command> {
     match command {
         Command::Send { body, reply_to, mentions } => {
-            ctx.tasks().spawn(async move {
+            ctx.tasks().spawn_in_order(async move {
                 let content = body.into_content(&mentions);
                 let result = match reply_to.as_deref().map(EventId::parse) {
                     Some(Ok(event_id)) => timeline.send_reply(content, event_id).await.map(drop),
