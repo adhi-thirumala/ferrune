@@ -182,6 +182,15 @@ pub const SCENES: &[Scene] = &[
         let recording = VoiceMessage { ogg: Arc::new([]), duration: std::time::Duration::from_millis(67_400), waveform: waveform() };
         voice::preview_ready(&mut session(s).features.voice, &"$e3".into(), recording);
     }),
+    ("voice-message-thread", |s| {
+        thread(s);
+        let thread = session(s).room.as_mut().and_then(|room| room.right.thread.as_mut()).expect("an open thread");
+        let voice = Media { voice: Some(waveform()), ..attachment("Voice message", "audio/ogg", 754_000) };
+        for (id, media) in [("tv", voice), ("ta", attachment("Interview with Carol.mp3", "audio/mpeg", 185_000))] {
+            let message = EventRow { content: Content::Audio(media), ..message(id, "@bob:example.org", "Bob", 0, "") };
+            thread.items.push_back(Arc::new(TimelineRow::Event(Box::new(message))));
+        }
+    }),
     ("voice-recording-thread", |s| {
         thread(s);
         let levels = (0..48).map(|i: i32| 0.45 + 0.4 * (i as f32 * 0.7).sin());
@@ -900,11 +909,18 @@ fn audio_files(s: &mut State) {
 
 /// A video open and playing in the viewer, over its message in the timeline.
 fn video(s: &mut State) {
+    let key = open_video(s);
+    player::loaded(s, &key, player::Clip::new(CLIP.into()));
+}
+
+/// The viewer waiting for the video that `player::loaded` takes by the returned key.
+pub fn open_video(s: &mut State) -> Arc<str> {
     home(s);
     let media = Media { width: Some(480), height: Some(270), ..attachment("Demo.mp4", "video/mp4", 3000) };
-    say(s, [EventRow { content: Content::Video(media.clone()), ..message("video", "@bob:example.org", "Bob", 1, "") }]);
+    let key = media.source.key().clone();
+    say(s, [EventRow { content: Content::Video(media), ..message("video", "@bob:example.org", "Bob", 1, "") }]);
     crate::ui::lightbox::open(s, "video");
-    player::loaded(s, media.source.key(), player::Clip::new(CLIP.into()));
+    key
 }
 
 /// A three-second test clip with sound, made with GStreamer's test sources.

@@ -26,9 +26,14 @@ use crate::{
 const TICK: Duration = Duration::from_millis(50);
 /// Bars drawn for a voice message, whatever its waveform's length.
 const BARS: usize = 48;
-const BAR_WIDTH: f32 = 2.0;
-const BAR_GAP: f32 = 2.0;
+const BAR_GAP: f32 = 1.5;
+/// The controls of a message in the thread panel.
+const NARROW_WIDTH: f32 = 176.0;
+/// Four points a bar, where there is room.
+pub const BARS_WIDTH: f32 = BARS as f32 * (2.5 + BAR_GAP);
 const BAR_HEIGHT: f32 = 28.0;
+/// The height of a silent bar.
+const BAR_MIN: f32 = 2.0;
 /// Steps a seek bar visibly moves in.
 const SLIDER_STEPS: f64 = 400.0;
 /// Seeks stop this many seconds short of the end: past a video's last picture, which may come
@@ -517,17 +522,17 @@ pub fn audio(s: &State, t: &Theme, view: &RoomView, event: &EventRow, media: &Me
     let (track, controls) = match &media.voice {
         Some(waveform) => {
             let track = Track::remote(media, Kind::Voice);
-            let controls = voice_controls(&session.features.player, t, &event.id, &track, waveform, place);
+            let controls = voice_controls(&session.features.player, t, &event.id, &track, waveform, place, view.is_thread);
             (track, controls)
         }
         None => {
             let track = Track::remote(media, Kind::Audio);
-            let controls = audio_controls(&session.features.player, t, &event.id, &track, media, place);
+            let controls = audio_controls(&session.features.player, t, &event.id, &track, media, place, view.is_thread);
             (track, controls)
         }
     };
     let mut column = col().gap(4.0).child(
-        controls.padding(12.0).radius(12.0).fill(t.bg_subtle_secondary).self_start(),
+        controls.padding(12.0).max_w_full().radius(12.0).fill(t.bg_subtle_secondary).self_start(),
     );
     if let Some((message, detail)) = session.features.player.status(&track).failure {
         column = column.child(
@@ -545,38 +550,42 @@ pub fn audio(s: &State, t: &Theme, view: &RoomView, event: &EventRow, media: &Me
     column
 }
 
-/// Play or pause, the time, the waveform to seek in and the speed.
-pub fn voice_controls(state: &PlayerState, t: &Theme, id: &str, track: &Track, waveform: &[f32], place: Place) -> El {
+/// Play or pause, the time, the waveform to seek in and the speed; on two lines where it is
+/// `narrow`, as in the thread panel.
+pub fn voice_controls(state: &PlayerState, t: &Theme, id: &str, track: &Track, waveform: &[f32], place: Place, narrow: bool) -> El {
     let status = state.status(track);
-    let speed = format!("{}×", state.speed);
-    row()
-        .key(format!("{id}-voice"))
-        .role("group")
-        .label("Voice message")
-        .gap(12.0)
-        .center_y()
-        .child(play_button(t, id, track, &status, place))
-        .child(clock(t, &status, 76.0))
-        .child(waveform_bar(t, id, track, &status, waveform))
-        .child(
-            el().key(format!("{id}-speed"))
-                .role("button")
-                .label(format!("Playback speed {speed}"))
-                .help("Playback speed")
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .w(40.0)
-                .h(24.0)
-                .radius(12.0)
-                .center()
-                .fill(t.bg_canvas)
-                .hover_fill(t.bg_tertiary_hovered)
-                .child(text(speed).font(font::BODY_XS).color(t.text_secondary))
-                .on_press(next_speed),
-        )
+    let label = format!("{}×", state.speed);
+    let speed = el()
+        .key(format!("{id}-speed"))
+        .role("button")
+        .label(format!("Playback speed {label}"))
+        .help("Playback speed")
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .w(40.0)
+        .h(24.0)
+        .radius(12.0)
+        .center()
+        .fill(t.bg_canvas)
+        .hover_fill(t.bg_tertiary_hovered)
+        .child(text(label).font(font::BODY_XS).color(t.text_secondary))
+        .on_press(next_speed);
+    let play = play_button(t, id, track, &status, place);
+    let bars = waveform_bar(t, id, track, &status, waveform);
+    let controls = if narrow {
+        let line = || row().gap(8.0).center_y();
+        col()
+            .w(NARROW_WIDTH)
+            .gap(4.0)
+            .child(line().child(play).child(bars.grow(1.0).min_w(0.0)))
+            .child(line().child(clock(t, &status, 76.0).grow(1.0)).child(speed))
+    } else {
+        row().gap(12.0).center_y().child(play).child(clock(t, &status, 76.0)).child(bars.w(BARS_WIDTH).shrink().min_w(0.0)).child(speed)
+    };
+    controls.key(format!("{id}-voice")).role("group").label("Voice message")
 }
 
-fn audio_controls(state: &PlayerState, t: &Theme, id: &str, track: &Track, media: &Media, place: Place) -> El {
+fn audio_controls(state: &PlayerState, t: &Theme, id: &str, track: &Track, media: &Media, place: Place, narrow: bool) -> El {
     let status = state.status(track);
     let mut about = col().grow(1.0).shrink().child(text(media.name.as_ref()).font(font::BODY_MD_SEMI).color(t.text_primary).truncate());
     if let Some(size) = media.size {
@@ -586,7 +595,7 @@ fn audio_controls(state: &PlayerState, t: &Theme, id: &str, track: &Track, media
         .key(format!("{id}-audio"))
         .role("group")
         .label(format!("Audio file {}", media.name))
-        .w(360.0)
+        .w(if narrow { NARROW_WIDTH } else { 360.0 })
         .gap(4.0)
         .child(
             row()
@@ -665,12 +674,13 @@ fn waveform_bar(t: &Theme, id: &str, track: &Track, status: &Status, waveform: &
         .a11y_value(clock_text(status))
 }
 
-/// Level bars from the left, highlighted where the flag is set.
+/// Level bars from the left, highlighted where the flag is set, sharing the given width.
 pub fn bars(t: &Theme, levels: impl Iterator<Item = (f32, bool)>) -> El {
-    row().w(BARS as f32 * (BAR_WIDTH + BAR_GAP)).h(BAR_HEIGHT).gap(BAR_GAP).center_y().children(levels.map(|(level, highlighted)| {
-        el().w(BAR_WIDTH)
-            .h(BAR_WIDTH + level.clamp(0.0, 1.0) * (BAR_HEIGHT - BAR_WIDTH))
-            .radius(BAR_WIDTH / 2.0)
+    row().w_full().h(BAR_HEIGHT).gap(BAR_GAP).center_y().children(levels.map(|(level, highlighted)| {
+        el().grow(1.0)
+            .min_w(0.0)
+            .h(BAR_MIN + level.clamp(0.0, 1.0) * (BAR_HEIGHT - BAR_MIN))
+            .radius(1.0)
             .fill(if highlighted { t.icon_accent } else { t.icon_tertiary })
             .a11y_hidden()
     }))
@@ -695,14 +705,12 @@ fn bar_levels(waveform: &[f32], count: usize) -> Vec<f32> {
 mod tests {
     use rune::{App, AppSpec, Env, Key, Runtime, prefs::Prefs};
 
-    // The video tests may, rarely, hang: Rune's decoder for windowless runs pauses GStreamer after
-    // each picture, which can deadlock. The one for windows drops pictures instead.
     use ferrune_core::vm::TimelineRow;
 
     use super::*;
     use crate::{desktop::Desktop, ui::scenes};
 
-    /// The app without a window, on a scene, with playback following the clock given to `frame`.
+    /// The app without a window, on a scene, with playback following the seconds given to `frame`.
     fn app(scene: &str) -> Runtime<State> {
         let spec = AppSpec {
             poll: Some(crate::ui::poll),
@@ -745,7 +753,7 @@ mod tests {
         assert_eq!(playing(&app.state, first), (true, 13));
 
         scenes::play(&mut app.state, second, "$v2", 0.0);
-        app.frame(4.6);
+        app.frame(2.1);
         assert_eq!(playing(&app.state, first), (false, 13));
         assert!(playing(&app.state, second).0);
 
@@ -762,8 +770,8 @@ mod tests {
         app.frame(18.0);
         assert!(playing(&app.state, first).0);
         // Started at 11 of its 30 seconds.
-        app.frame(19.5);
-        app.frame(19.6);
+        app.frame(1.5);
+        app.frame(0.1);
         assert_eq!(playing(&app.state, first), (false, 0));
         assert!(playing(&app.state, second).0);
     }
@@ -784,7 +792,7 @@ mod tests {
             app.frame(1.0);
             assert!(app.state.session().is_some_and(|s| s.features.player.current.is_some()));
             gone(&mut app.state);
-            app.frame(1.1);
+            app.frame(0.1);
             assert!(app.state.session().is_some_and(|s| s.features.player.current.is_none()));
         }
     }
@@ -797,7 +805,7 @@ mod tests {
         toggle(&mut app.state, &second, place("$v2"));
         loaded(&mut app.state, &second.key, Clip::new((*b"not audio").into()));
         app.frame(0.1);
-        app.frame(0.2);
+        app.frame(0.1);
         let status = app.state.session().expect("signed in").features.player.status(&second);
         assert!(status.failure.is_some() && !status.playing);
     }
@@ -818,11 +826,12 @@ mod tests {
         assert_eq!(extension("Voice message", ""), "");
     }
 
+    // Advancing the clock here would decode more pictures, and Rune's decoder for windowless runs
+    // pauses GStreamer after each, which can deadlock. The one for windows drops pictures instead.
     #[test]
     #[ignore = "needs GStreamer"]
     fn a_video_plays_in_the_viewer_until_it_closes() {
         let mut app = app("lightbox-video");
-        app.frame(1.0);
         let state = &app.state.session().expect("signed in").features.player;
         let player = state.current.as_ref().and_then(|c| c.player.as_ref()).expect("a player");
         assert_eq!(player.state(), rune::PlayerState::Playing);
@@ -830,35 +839,47 @@ mod tests {
         assert_eq!(player.has_sound(), Some(true));
 
         app.state.session_mut().expect("signed in").lightbox = None;
-        app.frame(1.1);
+        app.frame(0.0);
         assert!(app.state.session().is_some_and(|s| s.features.player.current.is_none()));
     }
 
     #[test]
-    #[ignore = "needs GStreamer"]
     fn keys_control_the_open_video() {
-        let mut app = app("lightbox-video");
-        let press = |app: &mut Runtime<State>, key: Key, clock: f64| {
+        let mut app = app("home");
+        scenes::open_video(&mut app.state);
+        app.frame(0.1);
+        let mut press = |key: Key| {
             app.key(key.into());
-            app.frame(clock);
+            app.frame(0.1);
+            let session = app.state.session().expect("signed in");
+            let state = &session.features.player;
+            (session.lightbox.as_ref().map(|l| l.full_screen), state.current.as_ref().is_some_and(|c| c.playing), state.muted, state.volume)
         };
-        let playing = |app: &Runtime<State>| {
-            let current = app.state.session().and_then(|s| s.features.player.current.as_ref()).expect("a video");
-            (current.playing, current.position().expect("loaded"))
-        };
-        app.frame(0.5);
-        press(&mut app, Key::Text(" ".into()), 0.6);
-        assert!(!playing(&app).0, "Space pauses");
-        press(&mut app, Key::Right, 0.7);
-        assert!(playing(&app).1 > 2.7, "an arrow skips to the end of this short clip");
-        press(&mut app, Key::Left, 0.8);
-        assert_eq!(playing(&app), (false, 0.0));
-        press(&mut app, Key::Text("m".into()), 0.9);
-        assert!(app.state.session().is_some_and(|s| s.features.player.muted));
-        press(&mut app, Key::Text(" ".into()), 1.0);
-        assert!(playing(&app).0, "Space plays");
-        press(&mut app, Key::Escape, 1.1);
-        assert!(app.state.session().is_some_and(|s| s.lightbox.is_none()));
+        // Opening it plays it.
+        assert_eq!(press(Key::Text(" ".into())), (Some(false), false, false, 1.0));
+        assert_eq!(press(Key::Text(" ".into())), (Some(false), true, false, 1.0));
+        assert_eq!(press(Key::Text("m".into())), (Some(false), true, true, 1.0));
+        assert_eq!(press(Key::Down), (Some(false), true, false, 0.9));
+        assert_eq!(press(Key::Text("f".into())), (Some(true), true, false, 0.9));
+        assert_eq!(press(Key::Escape), (Some(false), true, false, 0.9), "Escape leaves full screen first");
+        assert_eq!(press(Key::Escape), (None, false, false, 0.9));
+    }
+
+    #[test]
+    #[ignore = "needs GStreamer"]
+    fn skipping_stays_within_the_file() {
+        let mut app = app("voice-message");
+        let first = voices(&app.state).remove(0);
+        skip(&mut app.state, SKIP);
+        assert_eq!(playing(&app.state, &first), (true, 16));
+        for _ in 0..4 {
+            skip(&mut app.state, SKIP);
+        }
+        assert_eq!(playing(&app.state, &first), (true, 29), "short of the end, so it still ends by itself");
+        for _ in 0..7 {
+            skip(&mut app.state, -SKIP);
+        }
+        assert_eq!(playing(&app.state, &first), (true, 0));
     }
 
     #[test]
@@ -882,7 +903,7 @@ mod tests {
         let room = app.state.room_mut().expect("an open room");
         room.items.clear();
         room.version += 1;
-        app.frame(4.0);
+        app.frame(1.0);
         assert_eq!(playing(&app.state, &first), (true, 15));
     }
 }

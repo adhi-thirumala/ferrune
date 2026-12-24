@@ -45,9 +45,10 @@ impl MediaProbe for PlatformProbe {
     }
 }
 
-/// How long one attempt at reading a file may take.
+/// How long one attempt at reading a file may take. The first use of GStreamer also looks
+/// through its plugins, which takes seconds.
 #[cfg(target_os = "linux")]
-const PATIENCE: std::time::Duration = std::time::Duration::from_secs(8);
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Rune's thumbnailer and prober have no GStreamer backend, but its player, which does, opens a
 /// file and decodes a picture synchronously when pulled on a virtual clock, as headless runs do.

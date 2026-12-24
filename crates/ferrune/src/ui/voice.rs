@@ -225,6 +225,7 @@ pub fn panel(s: &State, t: &Theme, view: &RoomView) -> Option<El> {
         .role("group")
         .label("Voice message")
         .px(8.0)
+        .py(4.0)
         .gap(8.0)
         .center_y()
         .min_h(44.0)
@@ -261,6 +262,7 @@ pub fn panel(s: &State, t: &Theme, view: &RoomView) -> Option<El> {
                 &track,
                 &voice.waveform,
                 Place::Draft(id.clone()),
+                view.is_thread,
             );
             bar.child(el().grow(1.0).shrink().child(controls))
                 .children(failure.map(|(message, detail)| text(message).font(font::BODY_SM).color(t.text_critical).help(detail)))
@@ -305,7 +307,7 @@ fn live(t: &Theme, recording: &Recording) -> El {
                 .min_w(48.0),
         );
     if !starting {
-        live = live.child(player::bars(t, levels));
+        live = live.child(player::bars(t, levels).max_w(player::BARS_WIDTH).shrink().min_w(0.0));
     }
     live
 }
@@ -356,14 +358,14 @@ mod tests {
         FakeMicrophone::sine(440.0, 0.5).install();
         let mut app = app();
         start(&mut app.state, ROOM.into());
-        for tick in 1..=20 {
-            app.frame(f64::from(tick) * 0.1);
+        for _ in 0..20 {
+            app.frame(0.1);
         }
         let Some(Draft::Recording(recording)) = draft(&app.state) else { panic!("recording") };
         assert!(recording.levels.len() > 10 && recording.levels.back().is_some_and(|l| *l > 0.5));
 
         app.state.session_mut().expect("signed in").room = None;
-        app.frame(2.1);
+        app.frame(0.1);
         assert!(matches!(draft(&app.state), Some(Draft::Encoding)));
         let voice = VoiceMessage { ogg: Arc::new([]), duration: Duration::from_secs(2), waveform: Arc::new([1.0]) };
         encoded(&mut app.state, ROOM, Ok(voice));
@@ -387,7 +389,7 @@ mod tests {
         start(&mut app.state, ROOM.into());
         app.frame(1.0);
         discard(&mut app.state, ROOM);
-        app.frame(1.1);
+        app.frame(0.1);
         assert!(draft(&app.state).is_none() && app.state.toasts.is_empty());
     }
 
@@ -405,7 +407,7 @@ mod tests {
         finished(&mut app.state);
         app.frame(0.1);
         app.click("composer-voice-send");
-        app.frame(0.2);
+        app.frame(0.1);
         assert!(draft(&app.state).is_none());
         let room = app.state.room_mut().expect("an open room");
         assert!(matches!(room.mode, ComposerMode::Normal));
@@ -423,13 +425,14 @@ mod tests {
         let row = room.items[5].clone();
         let item = event(&row).expect("a message").item.clone();
         room.mode = ComposerMode::Edit { item, row };
-        app.frame(1.1);
+        app.frame(0.1);
         assert!(app.find("composer").is_some(), "the message can be edited");
         assert!(matches!(draft(&app.state), Some(Draft::Encoding)), "the microphone is off");
 
         finished(&mut app.state);
         composer::cancel_mode(&mut app.state, ROOM);
-        app.frame(1.2);
+        app.invalidate();
+        app.frame(0.1);
         assert!(app.find("composer-voice-send").is_some(), "the recording is back");
     }
 }
