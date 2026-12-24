@@ -63,6 +63,9 @@ build() {
   export CXX=clang++
   export LIBCLANG_PATH=/usr/lib
   export LK_CUSTOM_WEBRTC="${srcdir}/linux-x64-release"
+  # Fat LTO exceeds the memory available to the CI container.
+  export CARGO_PROFILE_RELEASE_LTO=thin
+  export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
   cargo build --release --locked -p ferrune --bin ferrune
 }
 
