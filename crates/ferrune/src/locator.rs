@@ -8,6 +8,7 @@ use std::sync::{
 };
 
 use ferrune_core::geo::Place;
+use ferrune_l10n::msg;
 use robius_location::{Access, Accuracy, Error, Handler, Location, Manager};
 use rune::AppHandle;
 
@@ -40,13 +41,13 @@ impl Handler for Report {
 fn report(app: &AppHandle<State>, error: Error) {
     let (message, fatal) = match error {
         Error::AuthorizationDenied => {
-            ("Ferrune isn't allowed to use this computer's location. You can allow it in the system's privacy settings.", true)
+            (msg!("Ferrune isn't allowed to use this computer's location. You can allow it in the system's privacy settings."), true)
         }
-        Error::PermanentlyUnavailable => ("This computer can't tell where it is.", true),
-        _ => ("This computer's location isn't known right now. Try again in a moment.", false),
+        Error::PermanentlyUnavailable => (msg!("This computer can't tell where it is."), true),
+        _ => (msg!("This computer's location isn't known right now. Try again in a moment."), false),
     };
     tracing::warn!("no location: {error:?}");
-    app.update(move |s: &mut State, _| location::not_located(s, message, fatal));
+    app.update(move |s: &mut State, _| location::not_located(s, message.tr(), fatal));
 }
 
 fn begin(manager: &mut Manager) -> Result<(), Error> {
