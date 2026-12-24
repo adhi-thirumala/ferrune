@@ -1,4 +1,5 @@
-//! Security & Privacy: recovery, cross-signing, room key files and ignored users.
+//! Security & Privacy: read receipts and typing privacy, recovery, cross-signing, room key
+//! files and ignored users.
 
 use std::path::{Path, PathBuf};
 
@@ -8,7 +9,10 @@ use ferrune_core::{
 };
 use rune::{El, FileDialogOptions, TextEdit, Tx, col, icon, row, text};
 
-use super::{Form, SettingsView, account::take_secret, description, form_actions, form_heading, form_mut, request, section, set_form};
+use super::{
+    Form, SettingsView, account::take_secret, description, form_actions, form_heading, form_mut, request, section, set_form,
+    toggle,
+};
 use crate::{
     app::{Dialog, Session, State},
     icons,
@@ -22,9 +26,36 @@ use crate::{
 /// The extension Element gives exported room key files.
 const KEY_FILE: &str = "txt";
 
-pub(super) fn view(session: &Session, view: &SettingsView, t: &Theme) -> El {
+pub(super) fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme) -> El {
     let security = &session.security;
     let busy = view.busy.is_some();
+    let prefs = &s.desktop.prefs;
+    let privacy = section(t, "Privacy")
+        .child(description(t, "Control what other people can see while you read and type."))
+        .child(toggle(
+            t,
+            "settings-send-read-receipts",
+            "Send read receipts",
+            Some("Other people see when you've read their messages. When this is off, your unread messages still clear for you."),
+            prefs.send_read_receipts,
+            true,
+            |s, on, tx| {
+                s.desktop.update(|p| p.send_read_receipts = on, tx);
+                s.send(Command::SetPrivacy(s.desktop.prefs.privacy()));
+            },
+        ))
+        .child(toggle(
+            t,
+            "settings-send-typing",
+            "Send typing notifications",
+            Some("Let other people see when you're typing."),
+            prefs.send_typing_notifications,
+            true,
+            |s, on, tx| {
+                s.desktop.update(|p| p.send_typing_notifications = on, tx);
+                s.send(Command::SetPrivacy(s.desktop.prefs.privacy()));
+            },
+        ));
 
     let mut recovery = section(t, "Recovery");
     let (status, ok) = match security.recovery {
@@ -126,7 +157,7 @@ pub(super) fn view(session: &Session, view: &SettingsView, t: &Theme) -> El {
                 })),
         );
     }
-    col().child(recovery).child(identity).child(keys).child(ignored_section)
+    col().child(privacy).child(recovery).child(identity).child(keys).child(ignored_section)
 }
 
 fn status_line(t: &Theme, body: &str, ok: bool) -> El {

@@ -215,7 +215,7 @@ fn encrypted_dm_conversation() {
     }
     assert!(a2.model.rows(room_ref).any(|r| matches!(r, TimelineRow::Start)), "timeline start row");
     assert!(
-        a2.model.events(room_ref).any(|e| matches!(&e.content, Content::State(text) if text.contains("created the room"))),
+        a2.model.events(room_ref).any(|e| matches!(&e.content, Content::State { text, .. } if text.contains("created the room"))),
         "room creation reached"
     );
     let messages = a2

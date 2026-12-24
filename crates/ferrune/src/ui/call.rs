@@ -40,6 +40,8 @@ pub struct Calls {
     pub rings: Vec<IncomingCall>,
     /// Show the call in place of its room's timeline.
     pub expanded: bool,
+    /// A direct call we started is still waiting for the other side: they haven't joined yet.
+    pub waiting: bool,
     pub picker: Option<Picker>,
     /// A surface per live video feed, by feed ID.
     surfaces: HashMap<u64, (VideoFeed, NativeSurface)>,
@@ -71,6 +73,7 @@ impl Calls {
         self.rings.clear();
         self.picker = None;
         self.expanded = false;
+        self.waiting = false;
         for (feed, _) in self.surfaces.drain().map(|(_, entry)| entry) {
             feed.detach();
         }
@@ -161,6 +164,12 @@ pub fn apply(s: &mut State, event: Event) {
             if calls.call.is_none() {
                 calls.expanded = true;
             }
+            if calls.call.as_ref().is_some_and(|old| old.room != call.room) {
+                calls.waiting = false;
+            }
+            if calls.waiting && call.participants.iter().any(|p| !p.local) {
+                calls.waiting = false;
+            }
             calls.rings.retain(|ring| ring.room != call.room);
             calls.sync_surfaces(&call);
             calls.call = Some(call);
@@ -197,13 +206,16 @@ pub fn apply(s: &mut State, event: Event) {
         }
         _ => {}
     }
+    crate::sounds::refresh(s);
 }
 
 fn room<'a>(session: &'a Session, id: &str) -> Option<&'a RoomSummary> {
     session.rooms.iter().find(|room| *room.id == *id).map(|room| &**room)
 }
 
-fn join(s: &mut State, room: Arc<str>, camera: bool, tx: &mut Tx) {
+fn join(s: &mut State, room: Arc<str>, camera: bool, tx: &mut Tx, answered: bool) {
+    let ongoing = s.session().and_then(|session| self::room(session, &room)).is_some_and(|summary| summary.has_call);
+    s.calls.waiting = !answered && !ongoing;
     s.send(Command::JoinCall { room: room.clone(), camera });
     s.calls.expanded = true;
     s.open_room(room, tx);
@@ -410,8 +422,8 @@ pub fn header_buttons(s: &State, t: &Theme, details: &RoomDetails) -> Option<El>
     Some(
         row()
             .gap(4.0)
-            .child(icon_button(t, "room-voice-call", &icons::VOICE_CALL_SOLID, "Voice call", 36.0).on_press(move |s: &mut State, tx: &mut Tx| join(s, voice.clone(), false, tx)))
-            .child(icon_button(t, "room-video-call", &icons::VIDEO_CALL_SOLID, "Video call", 36.0).on_press(move |s: &mut State, tx: &mut Tx| join(s, video.clone(), true, tx))),
+            .child(icon_button(t, "room-voice-call", &icons::VOICE_CALL_SOLID, "Voice call", 36.0).on_press(move |s: &mut State, tx: &mut Tx| join(s, voice.clone(), false, tx, false)))
+            .child(icon_button(t, "room-video-call", &icons::VIDEO_CALL_SOLID, "Video call", 36.0).on_press(move |s: &mut State, tx: &mut Tx| join(s, video.clone(), true, tx, false))),
     )
 }
 
@@ -433,7 +445,7 @@ pub fn banner(s: &State, session: &Session, t: &Theme, details: &RoomDetails) ->
             .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
             .child(icon(&icons::VIDEO_CALL_SOLID, 20.0).color(t.icon_accent))
             .child(text("A call is in progress").font(font::BODY_MD_SEMI).color(t.text_primary).grow(1.0).shrink().truncate())
-            .child(button(t, "call-banner-join", "Join", Kind::Primary, false).on_press(move |s: &mut State, tx: &mut Tx| join(s, id.clone(), false, tx))),
+            .child(button(t, "call-banner-join", "Join", Kind::Primary, false).on_press(move |s: &mut State, tx: &mut Tx| join(s, id.clone(), false, tx, false))),
     )
 }
 
@@ -527,12 +539,17 @@ pub fn rings(s: &State, session: &Session, t: &Theme) -> Option<El> {
                                     .on_press(move |s: &mut State| {
                                         s.calls.rings.retain(|r| r.notification != decline.notification);
                                         s.send(Command::DeclineCall { room: decline.room.clone(), notification: decline.notification.clone() });
+                                        crate::sounds::refresh(s);
                                     }),
                             )
                             .child(
                                 button(t, &format!("call-ring-accept-{}", ring.notification), "Accept", Kind::Primary, false)
                                     .grow(1.0)
-                                    .on_press(move |s: &mut State, tx: &mut Tx| join(s, accept.room.clone(), accept.video, tx)),
+                                    .on_press(move |s: &mut State, tx: &mut Tx| {
+                                        s.calls.rings.retain(|r| r.notification != accept.notification);
+                                        join(s, accept.room.clone(), accept.video, tx, true);
+                                        crate::sounds::refresh(s);
+                                    }),
                             ),
                     )
             })),

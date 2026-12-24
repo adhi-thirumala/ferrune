@@ -14,8 +14,9 @@ use std::{
 };
 
 use ferrune_core::{
-    Command, Config, Engine, Event, PublicRoom, RoomMember, SecretStore, SpaceHome, SpaceSummary, SyncStatus,
-    ThreadSummary, UserInfo, Zeroizing,
+    Command, Config, Engine, Event, JoinRequest, KnockUpdate, PublicRoom, RoomMember, RoomNetworkChoice, RoomPreview,
+    RoomTypeFilterChoice, SecretStore, SpaceHome, SpaceSummary, SpaceUpdate, SyncStatus, ThreadSummary, UserInfo,
+    Zeroizing,
     vm::{
         Account, Content, EventRow, Member, Pagination, RoomDetails, RoomSummary, Security, TimelineRow, Typing,
         Verification, VerificationStage,
@@ -163,6 +164,10 @@ pub struct Model {
     pub logged_out: Option<Option<String>>,
     pub restore_failed: Option<String>,
     pub login_failed: Option<String>,
+    // The login screen
+    pub server: Option<Result<ferrune_core::ServerInfo, String>>,
+    pub opened: Vec<String>,
+    pub auth: std::collections::VecDeque<ferrune_core::AuthUpdate>,
     pub sync: Option<SyncStatus>,
     pub rooms: imbl::Vector<Arc<RoomSummary>>,
     pub room: Option<RoomDetails>,
@@ -170,6 +175,7 @@ pub struct Model {
     pub pagination: HashMap<Arc<str>, Pagination>,
     pub typing: HashMap<Arc<str>, Typing>,
     pub media: HashMap<Arc<str>, Result<Arc<[u8]>, String>>,
+    pub sticker_packs: Option<Box<[ferrune_core::StickerPack]>>,
     pub security: Security,
     pub verification: Option<Verification>,
     pub recovery_keys: Vec<Zeroizing<String>>,
@@ -178,6 +184,7 @@ pub struct Model {
     pub navigations: Vec<Arc<str>>,
     pub spaces: Arc<[SpaceSummary]>,
     pub space_home: Option<SpaceHome>,
+    pub space_updates: Vec<SpaceUpdate>,
     pub threads: HashMap<Arc<str>, imbl::Vector<Arc<ThreadSummary>>>,
     pub thread_timelines: HashMap<Arc<str>, imbl::Vector<Arc<TimelineRow>>>,
     pub pinned: HashMap<Arc<str>, imbl::Vector<Arc<TimelineRow>>>,
@@ -185,6 +192,12 @@ pub struct Model {
     pub user_info: Option<UserInfo>,
     pub user_directory: Option<(String, Box<[Member]>)>,
     pub public_rooms: Option<(String, Box<[PublicRoom]>)>,
+    pub public_room_type: Option<RoomTypeFilterChoice>,
+    pub public_network: Option<RoomNetworkChoice>,
+    pub directory_networks: Option<Box<[ferrune_core::DirectoryNetwork]>>,
+    pub knock_previews: Vec<RoomPreview>,
+    pub knock_requests: HashMap<Arc<str>, Box<[JoinRequest]>>,
+    pub knock_answers: Vec<(Arc<str>, bool)>,
     // Settings, notifications and desktop integration
     pub notifications: Vec<ferrune_core::Notify>,
     pub push: Option<ferrune_core::PushSettings>,
@@ -199,6 +212,11 @@ pub struct Model {
     // Encryption
     pub reset: Option<ferrune_core::IdentityReset>,
     pub identities: HashMap<Arc<str>, Arc<[ferrune_core::IdentityChange]>>,
+    // Message actions
+    pub message_actions: Vec<ferrune_core::ActionUpdate>,
+    // Link previews
+    pub previews: HashMap<Arc<str>, Option<ferrune_core::LinkPreview>>,
+    pub preview_rooms: HashMap<Arc<str>, Option<bool>>,
 }
 
 impl Model {
@@ -210,7 +228,9 @@ impl Model {
                 self.logged_out = Some(reason);
             }
             Event::RestoreFailed(err) => self.restore_failed = Some(err),
-            Event::Server(_) | Event::OpenUrl(_) => {}
+            Event::Server(server) => self.server = Some(server),
+            Event::OpenUrl(url) => self.opened.push(url),
+            Event::Auth(update) => self.auth.push_back(update),
             Event::LoginFailed(err) => self.login_failed = Some(err),
             Event::LoggedIn(account) | Event::Profile(account) => {
                 self.logged_out = None;
@@ -241,6 +261,7 @@ impl Model {
             Event::Navigate(room) => self.navigations.push(room),
             Event::Spaces(spaces) => self.spaces = spaces,
             Event::SpaceHome(home) => self.space_home = home,
+            Event::Space(update) => self.space_updates.push(update),
             Event::Threads { room, diffs } => {
                 let threads = self.threads.entry(room).or_default();
                 diffs.into_iter().for_each(|d| d.apply(threads));
@@ -258,7 +279,20 @@ impl Model {
             }
             Event::UserInfo(info) => self.user_info = Some(info),
             Event::UserDirectory { query, users } => self.user_directory = Some((query, users)),
-            Event::PublicRooms { query, rooms, .. } => self.public_rooms = Some((query, rooms)),
+            Event::PublicRooms { query, rooms, room_type, network, .. } => {
+                self.public_rooms = Some((query, rooms));
+                self.public_room_type = Some(room_type);
+                self.public_network = Some(network);
+            }
+            Event::DirectoryNetworks { networks } => self.directory_networks = Some(networks),
+            Event::Knock(update) => match update {
+                KnockUpdate::Preview(preview) => self.knock_previews.push(preview),
+                KnockUpdate::Requests { room, requests } => {
+                    self.knock_requests.insert(room, requests);
+                }
+                KnockUpdate::Answered { room, accepted, .. } => self.knock_answers.push((room, accepted)),
+                KnockUpdate::Knocked { .. } => {}
+            },
             Event::Notify(notify) => self.notifications.push(notify),
             Event::Badge(count) => self.badge = Some(count),
             Event::Call(call) => {
@@ -278,6 +312,21 @@ impl Model {
             Event::Crypto(ferrune_core::CryptoUpdate::Identities { room, changes }) => {
                 self.identities.insert(room, changes);
             }
+            Event::MessageAction(update) => self.message_actions.push(update),
+            Event::UrlPreview(update) => match update {
+                ferrune_core::PreviewUpdate::Previews(answers) => {
+                    for (link, preview) in answers.into_vec() {
+                        self.previews.insert(link, preview);
+                    }
+                }
+                ferrune_core::PreviewUpdate::Room { room, enabled } => {
+                    self.preview_rooms.insert(room, enabled);
+                }
+            },
+            Event::Sticker(update) => match update {
+                ferrune_core::StickerUpdate::Packs { packs, .. } => self.sticker_packs = Some(packs),
+                ferrune_core::StickerUpdate::Added { .. } => {}
+            },
             #[allow(unreachable_patterns)]
             _ => {}
         }
