@@ -240,6 +240,9 @@ pub struct Model {
     // Link previews
     pub previews: HashMap<Arc<str>, Option<ferrune_core::LinkPreview>>,
     pub preview_rooms: HashMap<Arc<str>, Option<bool>>,
+    // Room files and chat export
+    pub files: Option<ferrune_core::RoomFiles>,
+    pub exports: Vec<ferrune_core::ExportState>,
     // Search
     pub search: Option<SearchResults>,
     pub indexing: Option<ferrune_core::Indexing>,
@@ -385,6 +388,8 @@ impl Model {
                 ferrune_core::StickerUpdate::Packs { packs, .. } => self.sticker_packs = Some(packs),
                 ferrune_core::StickerUpdate::Added { .. } => {}
             },
+            Event::History(ferrune_core::HistoryUpdate::Files(files)) => self.files = Some(files),
+            Event::History(ferrune_core::HistoryUpdate::Export(state)) => self.exports.push(state),
             Event::Search(update) => self.apply_search(update),
             #[allow(unreachable_patterns)]
             _ => {}
