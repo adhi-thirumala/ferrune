@@ -170,7 +170,7 @@ fn item_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, index: usize, t
         TimelineRow::DateDivider { ts } => divider(&time::divider(*ts), t.text_secondary, t.separator),
         // The account's marker moves while the room is open; the view keeps its own divider.
         TimelineRow::ReadMarker => el(),
-        TimelineRow::Start => el().h(24.0),
+        TimelineRow::Start => crate::ui::room_settings::timeline_start(t, view),
         TimelineRow::Event(event) if !event.is_message() => {
             if state_visible(&s.desktop.prefs, event) { state_row(s, t, event) } else { el() }
         }

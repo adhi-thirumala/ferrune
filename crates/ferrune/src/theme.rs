@@ -3,7 +3,7 @@
 use std::{rc::Rc, sync::LazyLock};
 
 use rune::{Color, TextStyle};
-use rune_kit::{BySize, ButtonMetrics, IconButtonMetrics, Kit, Radius, StateColors, SwitchMetrics, Type};
+use rune_kit::{BySize, ButtonMetrics, CheckboxColors, IconButtonMetrics, Kit, Radius, StateColors, SwitchMetrics, Type};
 
 #[derive(Debug)]
 pub struct Theme {
@@ -80,6 +80,8 @@ fn compound_kit(t: &Theme) -> Kit {
     p.bg_deep = t.bg_canvas;
     p.layer_01 = t.bg_subtle_secondary;
     p.layer_02 = t.bg_subtle_primary;
+    // The track of a switch that is off.
+    p.layer_04 = t.border_interactive_primary;
     p.bg_contrast = t.bg_action_primary;
     p.bg_icon_button_contrast = t.bg_action_primary;
     p.contrast_hover = t.bg_action_primary_hovered;
@@ -133,6 +135,13 @@ fn compound_kit(t: &Theme) -> Kit {
     kit.metrics.switch = Some(BySize {
         mini: SwitchMetrics { track_width: 44.0, track_height: 24.0, knob_width: 16.0, knob_height: 16.0, inset: 4.0 },
         ..SwitchMetrics::NS_SWITCH
+    });
+    kit.metrics.checkbox = Some(CheckboxColors {
+        fill: t.bg_accent,
+        border: t.bg_accent,
+        mark: t.icon_on_solid,
+        unchecked_border: Some(t.border_interactive_primary),
+        ..CheckboxColors::kit(&kit)
     });
     kit.ty = Type {
         ui: font::BODY_MD,

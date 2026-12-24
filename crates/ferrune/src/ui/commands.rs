@@ -6,15 +6,18 @@
 use std::sync::Arc;
 
 use ferrune_core::{
-    AvatarSource, BodyText, Command, MessageBody, Moderation, RoomAction, RoomEdit, SettingsRequest, escape_html,
-    vm::Permissions,
+    AvatarSource, BodyText, Command, MessageBody, Moderation, RoomAction, RoomEdit, RoomSettingsRequest, SettingsRequest,
+    escape_html, vm::Permissions,
 };
 use rune::{FileDialogOptions, Tx};
 use ruma::UserId;
 
 use crate::{
     app::State,
-    ui::composer::{self, ComposerDialog},
+    ui::{
+        composer::{self, ComposerDialog},
+        room_settings,
+    },
 };
 
 /// How `/help` groups the commands.
@@ -120,8 +123,7 @@ pub static COMMANDS: &[SlashCommand] = &[
     command("rainbowme", "<message>", "Sends the given emote coloured as a rainbow", Category::Messages, anyone, Run::Message(|args| rainbow(args).map(MessageBody::emote))),
     command("topic", "[<topic>]", "Gets or sets the room topic", Category::Admin, anyone, Run::Action(topic)),
     command("roomname", "<name>", "Sets the room name", Category::Admin, |p| p.edit_details, Run::Action(|s, args, _| {
-        s.send(Command::EditRoom(RoomEdit::Name(required(args)?)));
-        Ok(())
+        edit(s, RoomEdit::Name(required(args)?))
     })),
     command("nick", "<display_name>", "Changes your display name", Category::Actions, anyone, Run::Action(|s, args, _| {
         s.send(Command::Settings(SettingsRequest::SetDisplayName(required(args)?)));
@@ -172,11 +174,11 @@ pub static COMMANDS: &[SlashCommand] = &[
     command("op", "<user-id> [<power-level>]", "Define the power level of a user", Category::Admin, |p| p.roles, Run::Action(|s, args, _| {
         let (user, level) = user_and_rest(args)?;
         let level = level.map_or(Ok(50), |level| level.parse()).map_err(|_| Failure::Usage)?;
-        act(s, RoomAction::PowerLevel { user, level: Some(level) })
+        edit(s, RoomEdit::Role { user, level: Some(level) })
     })),
     command("deop", "<user-id>", "Deops user with given id", Category::Admin, |p| p.roles, Run::Action(|s, args, _| {
         let user = user(args)?;
-        act(s, RoomAction::PowerLevel { user, level: None })
+        edit(s, RoomEdit::Role { user, level: None })
     })),
     command("msg", "<user-id> <message>", "Sends a message to the given user", Category::Actions, anyone, Run::Action(|s, args, _| {
         let (user, body) = user_and_rest(args)?;
@@ -204,8 +206,8 @@ pub static COMMANDS: &[SlashCommand] = &[
         act(s, RoomAction::DiscardSession)
     })),
     command("upgraderoom", "<new_version>", "Upgrades a room to a new version", Category::Admin, |p| p.upgrade, Run::Action(|s, args, _| {
-        let version = required(args)?;
-        composer::open_dialog(s, ComposerDialog::Upgrade { version });
+        let (version, room) = (required(args)?, open_room(s)?);
+        room_settings::open_upgrade(s, room, version.into());
         Ok(())
     })),
     command("help", "", "Displays list of commands with usages and descriptions", Category::Advanced, anyone, Run::Action(|s, _, _| {
@@ -340,6 +342,13 @@ fn act(s: &State, action: RoomAction) -> Action {
     Ok(())
 }
 
+/// Changes the open room as its settings do.
+fn edit(s: &State, edit: RoomEdit) -> Action {
+    let room = open_room(s)?;
+    s.send(Command::RoomSettings(RoomSettingsRequest::Edit { room, edit }));
+    Ok(())
+}
+
 fn open_room(s: &State) -> Result<Arc<str>, Failure> {
     s.session().and_then(|s| s.room.as_ref()).map(|room| room.id.clone()).ok_or_else(|| Failure::Message("No room is open".into()))
 }
@@ -400,7 +409,7 @@ fn leave(s: &mut State, args: &str, _: &mut Tx) -> Action {
     let address = room_address(s, args);
     let alias = s.session().and_then(|s| s.room.as_ref()?.details.as_ref()?.alias.clone());
     if address.is_empty() || *address == *room || alias.is_some_and(|alias| *alias == *address) {
-        s.send(Command::LeaveRoom(room));
+        room_settings::leave_now(s, room);
         return Ok(());
     }
     act(s, RoomAction::Leave(address))
@@ -416,8 +425,7 @@ fn topic(s: &mut State, args: &str, _: &mut Tx) -> Action {
     if !details.is_some_and(|details| details.perms.edit_details) {
         return Err(Failure::Message("You don't have permission to change the topic of this room".into()));
     }
-    s.send(Command::EditRoom(RoomEdit::Topic(args.to_owned())));
-    Ok(())
+    edit(s, RoomEdit::Topic(args.to_owned()))
 }
 
 fn pick_image(tx: &mut Tx, picked: fn(&State, std::path::PathBuf)) {

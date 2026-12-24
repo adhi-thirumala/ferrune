@@ -455,7 +455,7 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
             session.rooms.set_open(&session.sync, None);
             ctx.emit(Event::Room(None));
         }
-        Command::JoinRoom(id) | Command::LeaveRoom(id) | Command::SetFavourite { room: id, .. }
+        Command::JoinRoom(id) | Command::SetFavourite { room: id, .. }
         | Command::SetMarkedUnread { room: id, .. }
             if session.client.get_room(&room_id(&id)).is_none() =>
         {
@@ -467,21 +467,6 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
             ctx.tasks().spawn(async move {
                 if let Err(err) = room.join().await {
                     ctx.error("Couldn't join the room", err);
-                }
-            });
-        }
-        Command::LeaveRoom(id) => {
-            let room = session.client.get_room(&room_id(&id)).expect("checked above");
-            session.features.knocks.forget(&id);
-            if session.open.as_ref().is_some_and(|open| open.id() == &*id) {
-                session.open = None;
-                session.features.stickers.set_room(None);
-                ctx.emit(Event::Room(None));
-            }
-            let ctx = ctx.clone();
-            ctx.tasks().spawn(async move {
-                if let Err(err) = room.leave().await {
-                    ctx.error("Couldn't leave the room", err);
                 }
             });
         }
@@ -521,7 +506,15 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
         Command::Search(request) => session.features.search.handle(request),
         Command::History(request) => session.features.history.handle(request),
         Command::UrlPreview(request) => session.features.url_previews.handle(request),
-        Command::RoomSettings(request) => session.features.room_settings.handle(request),
+        Command::RoomSettings(request) => {
+            if let Some(room) = request.watched() {
+                session.rooms.set_configured(&session.sync, room);
+            }
+            if let crate::RoomSettingsRequest::Leave { room, .. } = &request {
+                session.features.knocks.forget(room);
+            }
+            session.features.room_settings.handle(request)
+        }
         Command::Knock(request) => session.features.knocks.handle(request),
         Command::Map(request) => session.features.maps.handle(request),
         Command::LiveLocation(request) => session.features.live_locations.handle(request),

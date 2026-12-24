@@ -353,7 +353,7 @@ pub fn room_menu(t: &Theme, room: &RoomSummary, layer: &mut Vec<El>) {
         let (a, b) = (id.clone(), id.clone());
         menu = menu
             .item(item("Accept invite", &icons::CHECK).on_select(move |s: &mut State| s.send(Command::JoinRoom(a.clone()))))
-            .item(item("Decline invite", &icons::CLOSE).danger(true).on_select(move |s: &mut State| s.send(Command::LeaveRoom(b.clone()))));
+            .item(item("Decline invite", &icons::CLOSE).danger(true).on_select(move |s: &mut State| crate::ui::room_settings::leave_now(s, b.clone())));
     } else if room.knocked {
         menu = menu.item(
             item("Cancel request", &icons::LEAVE)
@@ -362,7 +362,7 @@ pub fn room_menu(t: &Theme, room: &RoomSummary, layer: &mut Vec<El>) {
     } else {
         let unread = room.is_unread();
         let favourite = room.favourite;
-        let (a, b, c) = (id.clone(), id.clone(), id.clone());
+        let (a, b, c, d) = (id.clone(), id.clone(), id.clone(), id.clone());
         menu = menu
             .item(
                 item(if unread { "Mark as read" } else { "Mark as unread" }, &icons::MARK_AS_UNREAD)
@@ -383,7 +383,8 @@ pub fn room_menu(t: &Theme, room: &RoomSummary, layer: &mut Vec<El>) {
                 let (id, name) = (room.id.clone(), room.name.clone());
                 item("Remove from space", &icons::MINUS).on_select(move |s: &mut State| spaces::open_remove_from_space(s, id.clone(), name.clone()))
             })
-            .item(item("Leave room", &icons::LEAVE).danger(true).on_select(move |s: &mut State| s.send(Command::LeaveRoom(c.clone()))));
+            .item(item("Settings", &icons::SETTINGS).on_select(move |s: &mut State| crate::ui::room_settings::open(s, d.clone())))
+            .item(item("Leave room", &icons::LEAVE).danger(true).on_select(move |s: &mut State| crate::ui::room_settings::open_leave(s, c.clone())));
     }
     menu.build_overlay(&t.kit(), layer);
 }

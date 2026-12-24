@@ -42,7 +42,6 @@ pub enum ComposerDialog {
     UnknownCommand { view: Arc<str>, name: String },
     Help,
     Topic(Option<Arc<str>>),
-    Upgrade { version: String },
 }
 
 /// One view's composer, beside its text and mode.

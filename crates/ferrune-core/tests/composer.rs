@@ -14,7 +14,7 @@ mod support;
 use std::{sync::Arc, time::Duration};
 
 use ferrune_core::{
-    AttachmentRequest, BodyText, Command, Draft, DraftMode, DraftRequest, MessageBody, JoinRule, NewRoom, RestoredMode, Role, RoomAction, RoomEdit,
+    AttachmentRequest, BodyText, Command, Draft, DraftMode, DraftRequest, MessageBody, JoinRule, NewRoom, RestoredMode, Role, RoomAction, RoomEdit, RoomSettingsRequest,
     Upload, UploadSource,
     vm::{Content, EventRow, SendState, TextKind, TimelineRow},
 };
@@ -161,7 +161,8 @@ fn slash_commands_take_effect() {
     b.wait("joined", |m| m.summary(&room).filter(|r| !r.is_invite).map(drop));
     open(&mut b, &room);
     a.wait("Bob in the room", |m| m.room.as_ref().filter(|d| d.joined_members == 2).map(drop));
-    a.send(Command::EditRoom(RoomEdit::Topic("Dancing".into())));
+    let edit = |edit| Command::RoomSettings(RoomSettingsRequest::Edit { room: room.clone(), edit });
+    a.send(edit(RoomEdit::Topic("Dancing".into())));
     b.wait("topic", |m| m.room.as_ref().filter(|d| d.topic.as_deref() == Some("Dancing")).map(drop));
 
     // /me, /plain and /html
@@ -177,8 +178,7 @@ fn slash_commands_take_effect() {
 
     // /op, /myroomnick
     a.send(Command::LoadMembers);
-    a.send(Command::RoomAction(RoomAction::PowerLevel { user: bob_id.clone(), level: Some(50) }));
-    a.wait("power level notice", |m| m.notices.iter().find(|n| n.contains("power level 50")).map(drop));
+    a.send(edit(RoomEdit::Role { user: bob_id.clone(), level: Some(50) }));
     b.wait("Bob may kick", |m| m.room.as_ref().filter(|d| d.perms.kick).map(drop));
     b.send(Command::RoomAction(RoomAction::Nick(Some("Bobby".into()))));
     a.wait("Bob's room name", |m| m.members.get(&room)?.iter().find(|u| u.user_id == bob_id && &*u.name == "Bobby").map(drop));

@@ -23,7 +23,7 @@ use matrix_sdk_ui::timeline::{
 };
 
 use crate::{
-    html, location,
+    html, location, room_settings,
     vm::{
         self, Content, EventRow, ItemKey, LatestPreview, Media, MediaRef, NotifyMode, Reaction, ReplyPreview,
         ReadReceipt, RichText, RoomSummary, SendState, Shield, StateKind, TextKind, ThreadInfo, TimelineRow,
@@ -58,7 +58,7 @@ pub(crate) async fn room_summary(room: &Room) -> RoomSummary {
     }
 }
 
-fn notify_mode(room: &Room) -> NotifyMode {
+pub(crate) fn notify_mode(room: &Room) -> NotifyMode {
     match room.cached_user_defined_notification_mode() {
         None => NotifyMode::Default,
         Some(RoomNotificationMode::AllMessages) => NotifyMode::AllMessages,
@@ -519,8 +519,11 @@ fn only_emoji(body: &str) -> bool {
 impl vm::RoomDetails {
     pub(crate) async fn load(room: &Room) -> Self {
         let own = room.own_user_id().to_owned();
+        // Read once: a sync between two readings could make the flags below contradict each other.
+        let state = room.state();
+        let left = matches!(state, RoomState::Left | RoomState::Banned);
         let power = room.power_levels().await.ok();
-        let inviter = match room.state() {
+        let inviter = match state {
             RoomState::Invited => room.invite_details().await.ok().map(|invite| match invite.inviter {
                 Some(member) => Arc::from(member.name()),
                 None => Arc::from(invite.inviter_id.as_str()),
@@ -538,14 +541,17 @@ impl vm::RoomDetails {
             encrypted: room.encryption_state().is_encrypted(),
             is_dm: room.is_direct().await.unwrap_or(false),
             joined_members: room.joined_members_count(),
-            can_send: power.as_ref().is_none_or(|p| {
+            can_send: !left && power.as_ref().is_none_or(|p| {
                 p.user_can_send_message(&own, MessageLikeEventType::RoomMessage)
             }),
             can_redact_others: power.as_ref().is_some_and(|p| p.user_can_redact_event_of_other(&own)),
-            is_invite: room.state() == RoomState::Invited,
-            knocked: room.state() == RoomState::Knocked,
+            is_invite: state == RoomState::Invited,
+            knocked: state == RoomState::Knocked,
             inviter,
-            tombstoned: room.successor_room().is_some(),
+            tombstoned: room.is_tombstoned(),
+            successor: room_settings::successor(room).await,
+            predecessor: room_settings::predecessor(room),
+            left,
             is_space: room.is_space(),
             public: room.is_public().unwrap_or(false),
             alias: room.canonical_alias().map(|alias| Arc::from(alias.as_str())),

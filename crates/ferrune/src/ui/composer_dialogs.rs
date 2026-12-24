@@ -1,9 +1,6 @@
-//! The composer's dialogs: adding a link, unknown commands, and what the commands `/help`,
-//! `/topic` and `/upgraderoom` show.
+//! The composer's dialogs: adding a link, unknown commands, and what the commands `/help`
+//! and `/topic` show.
 
-use std::sync::Arc;
-
-use ferrune_core::{Command, RoomAction};
 use rune::{El, ScrollSpec, TextEdit, Tx, col, row, text};
 use rune_kit::Dialog;
 
@@ -30,7 +27,6 @@ pub fn build(s: &State, session: &Session, t: &Theme, dialog: &ComposerDialog, l
             let ok = button(t, "topic-close", "OK", Kind::Primary, false).on_press(close);
             show(t, "topic", "Room topic", body, row().w_full().justify_end().child(ok), layer);
         }
-        ComposerDialog::Upgrade { version } => upgrade(t, version, layer),
     }
 }
 
@@ -163,24 +159,4 @@ fn help(session: &Session, t: &Theme, layer: &mut Vec<El>) {
         }
     }
     Dialog::new("command-help", "Commands").open(true).body_padded(true).width(640.0).fit().on_close(close).child(body).build(&t.kit(), layer);
-}
-
-fn upgrade(t: &Theme, version: &str, layer: &mut Vec<El>) {
-    let line = |line: String| text(line).font(font::BODY_MD).color(t.text_primary).wrap();
-    let body = col()
-        .w_full()
-        .gap(12.0)
-        .child(line("Upgrading a room is an advanced action and is usually recommended when a room is unstable due to bugs, missing features or security vulnerabilities.".into()))
-        .child(line(format!("This creates a new room with version {version} and closes this one. Its members have to join the new room to keep talking.")));
-    let version: Arc<str> = version.into();
-    let footer = row()
-        .w_full()
-        .gap(8.0)
-        .justify_end()
-        .child(button(t, "upgrade-cancel", "Cancel", Kind::Secondary, false).on_press(close))
-        .child(button(t, "upgrade-confirm", "Upgrade", Kind::Primary, false).on_press(move |s: &mut State| {
-            s.send(Command::RoomAction(RoomAction::Upgrade(version.to_string())));
-            close(s);
-        }));
-    show(t, "upgrade", "Upgrade room", body, footer, layer);
 }

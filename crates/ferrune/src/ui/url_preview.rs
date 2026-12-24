@@ -13,7 +13,7 @@ use std::{
 
 use ferrune_core::{
     Command, LinkPreview, PreviewRequest, PreviewUpdate,
-    vm::{EventRow, MediaSize, RoomDetails},
+    vm::{EventRow, MediaSize},
 };
 use rune::{Cursor, El, SurfaceFit, Tx, col, el, icon, row, text};
 
@@ -336,13 +336,13 @@ fn set_expanded(s: &mut State, event: Arc<str>, expand: bool) {
 
 /// The per-room "URL previews" switch in the room info panel, with Element's explanation for
 /// encrypted rooms.
-pub fn room_toggle(s: &State, t: &Theme, room: &RoomView, details: &RoomDetails) -> El {
+pub fn room_toggle(s: &State, t: &Theme, room: &Arc<str>, encrypted: bool) -> El {
     let session = s.session();
     if let Some(session) = session {
-        session.features.url_previews.ensure_room(s, &room.id);
+        session.features.url_previews.ensure_room(s, room);
     }
-    let on = session.map(|session| session.features.url_previews.enabled(s, &room.id, details.encrypted)).unwrap_or(false);
-    let help = if details.encrypted {
+    let on = session.map(|session| session.features.url_previews.enabled(s, room, encrypted)).unwrap_or(false);
+    let help = if encrypted {
         "Link previews are off by default in encrypted rooms because your homeserver learns every link it previews. Turning them on sends the links in this room to your homeserver."
     } else {
         "Show link previews under messages in this room."
@@ -352,7 +352,7 @@ pub fn room_toggle(s: &State, t: &Theme, room: &RoomView, details: &RoomDetails)
 
 fn set_room_enabled(s: &mut State, enabled: bool) {
     let Some(session) = s.session_mut() else { return };
-    let Some(room) = session.room.as_ref().map(|room| room.id.clone()) else { return };
+    let Some(room) = session.features.room_settings.view.as_ref().map(|view| view.room.clone()) else { return };
     {
         let mut cache = session.features.url_previews.inner.borrow_mut();
         cache.rooms.insert(room.clone(), Some(enabled));

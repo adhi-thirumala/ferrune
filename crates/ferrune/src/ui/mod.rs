@@ -237,6 +237,7 @@ fn account_menu(s: &State, t: &Theme, session: &Session, layer: &mut Vec<El>) {
         .separator()
         .item(item("All settings", &icons::SETTINGS).on_select(|s: &mut State| settings::open(s, settings::Tab::Account)))
         .item(item("Verify this device", &icons::VERIFIED).on_select(security::verify_this_device));
+    menu = menu.item(item("Rooms you've left", &icons::HISTORY).on_select(room_settings::open_left));
     match session.security.recovery {
         ferrune_core::vm::Recovery::Disabled => {
             menu = menu.item(item("Set up recovery", &icons::KEY).on_select(|s: &mut State| s.send(ferrune_core::Command::EnableRecovery)));

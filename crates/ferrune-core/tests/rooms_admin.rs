@@ -13,7 +13,8 @@ mod support;
 use std::sync::Arc;
 
 use ferrune_core::{
-    Command, JoinRule, Moderation, NewRoom, RoomEdit, Role, RoomNetworkChoice, RoomTypeFilterChoice, vm::NotifyMode,
+    Command, JoinRule, Moderation, NewRoom, Role, RoomEdit, RoomNetworkChoice, RoomSettingsRequest, RoomTypeFilterChoice,
+    vm::NotifyMode,
 };
 use support::{Device, User, text_of};
 
@@ -69,8 +70,9 @@ fn create_invite_join_moderate_and_configure() {
     assert!(info.member && info.can_kick && info.can_ban && !info.is_self && !info.ignored);
 
     // Room settings.
-    a.send(Command::EditRoom(RoomEdit::Name("Team room".into())));
-    a.send(Command::EditRoom(RoomEdit::Topic("New plans".into())));
+    let edit = |edit| Command::RoomSettings(RoomSettingsRequest::Edit { room: room.clone(), edit });
+    a.send(edit(RoomEdit::Name("Team room".into())));
+    a.send(edit(RoomEdit::Topic("New plans".into())));
     a.wait("renamed", |m| m.room.as_ref().filter(|d| &*d.name == "Team room" && d.topic.as_deref() == Some("New plans")).map(drop));
     b.wait("Bob sees the new name", |m| m.summary(&room).filter(|r| &*r.name == "Team room").map(drop));
     a.send(Command::SetNotifyMode { room: room.clone(), mode: NotifyMode::Mute });

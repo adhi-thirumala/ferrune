@@ -3,10 +3,9 @@
 use std::{path::PathBuf, sync::Arc};
 
 use matrix_sdk::{
-    Client, Room,
+    Client, Room, RoomState,
     ruma::{
-        Int, MxcUri, OwnedMxcUri, OwnedRoomId, RoomOrAliasId, RoomVersionId, UserId,
-        api::client::room::upgrade_room,
+        MxcUri, OwnedMxcUri, OwnedRoomId, RoomOrAliasId, UserId,
         events::{
             AnySyncStateEvent, StateEventType,
             room::{
@@ -17,7 +16,7 @@ use matrix_sdk::{
     },
 };
 
-use crate::{Event, engine::Ctx};
+use crate::{Event, engine::Ctx, room_settings};
 
 /// What the UI asks for.
 #[derive(Debug)]
@@ -30,14 +29,10 @@ pub enum RoomAction {
     AccountAvatar(String),
     /// Invite with a reason the invited user sees.
     Invite { user: Arc<str>, reason: String },
-    /// Give a user this power level; `None` the room's default.
-    PowerLevel { user: Arc<str>, level: Option<i64> },
     /// List the room among direct chats, or stop.
     SetDirect(bool),
     /// Encrypt what follows with a new room key.
     DiscardSession,
-    /// Replace the room with one of this version; answered with [`Event::Navigate`] to it.
-    Upgrade(String),
     /// Leave the room with this ID or address, not necessarily the open one.
     Leave(String),
     /// Send a direct message, creating the chat if needed; answered with [`Event::Navigate`].
@@ -60,10 +55,8 @@ pub(crate) fn handle(ctx: Arc<Ctx>, room: Room, action: RoomAction) {
             RoomAction::Avatar(_) => "Couldn't change your avatar in this room",
             RoomAction::AccountAvatar(_) => "Couldn't change your avatar",
             RoomAction::Invite { .. } => "Couldn't invite the user",
-            RoomAction::PowerLevel { .. } => "Couldn't change the user's power level",
             RoomAction::SetDirect(_) => "Couldn't convert the room",
             RoomAction::DiscardSession => "Couldn't discard the encryption session",
-            RoomAction::Upgrade(_) => "Couldn't upgrade the room",
             RoomAction::Leave(_) => "Couldn't leave the room",
             RoomAction::Message { .. } => "Couldn't send the message",
         };
@@ -114,15 +107,6 @@ async fn run(room: &Room, action: RoomAction) -> Result<Done, String> {
             room.send_state_event_for_key(&user, content).await.map_err(|err| err.to_string())?;
             Ok(Done::Notice(format!("Invited {user}")))
         }
-        RoomAction::PowerLevel { user, level } => {
-            let user = UserId::parse(&*user).map_err(|err| err.to_string())?;
-            let level = match level {
-                Some(level) => Int::new(level).ok_or("that power level is out of range")?,
-                None => room.power_levels().await.map_err(|err| err.to_string())?.users_default,
-            };
-            room.update_power_levels(vec![(&user, level)]).await.map_err(|err| err.to_string())?;
-            Ok(Done::Notice(format!("{user} now has power level {level}")))
-        }
         RoomAction::SetDirect(direct) => {
             room.set_is_direct(direct).await.map_err(|err| err.to_string())?;
             Ok(Done::Notice(if direct { "This room is now a direct chat" } else { "This direct chat is now a room" }.into()))
@@ -131,21 +115,15 @@ async fn run(room: &Room, action: RoomAction) -> Result<Done, String> {
             room.discard_room_key().await.map_err(|err| err.to_string())?;
             Ok(Done::Notice("New messages in this room will use a new encryption session".into()))
         }
-        RoomAction::Upgrade(version) => {
-            let version = RoomVersionId::try_from(version.as_str()).map_err(|err| err.to_string())?;
-            let request = upgrade_room::v3::Request::new(room.room_id().to_owned(), version);
-            let response = client.send(request).await.map_err(|err| err.to_string())?;
-            wait_for(&client, &response.replacement_room).await?;
-            Ok(Done::Navigate(response.replacement_room))
-        }
         RoomAction::Leave(address) => {
             let target = RoomOrAliasId::parse(&address).map_err(|_| format!("{address} isn't a room address like #room:example.org"))?;
             let id = match OwnedRoomId::try_from(target) {
                 Ok(id) => id,
                 Err(alias) => client.resolve_room_alias(&alias).await.map_err(|err| err.to_string())?.room_id,
             };
-            let room = client.get_room(&id).ok_or_else(|| format!("you aren't in {address}"))?;
-            room.leave().await.map_err(|err| err.to_string())?;
+            let room = client.get_room(&id).filter(|room| matches!(room.state(), RoomState::Joined | RoomState::Invited));
+            let room = room.ok_or_else(|| format!("you aren't in {address}"))?;
+            room_settings::leave(&room, None).await.map_err(|err| err.to_string())?;
             Ok(Done::Notice(format!("You left {address}")))
         }
         RoomAction::Message { user, body } => {
@@ -189,15 +167,4 @@ async fn upload(client: &Client, path: PathBuf) -> Result<OwnedMxcUri, String> {
     let mime = mime.ok_or("choose a PNG, JPEG, GIF or WebP image")?;
     let data = tokio::fs::read(&path).await.map_err(|err| err.to_string())?;
     client.media().upload(&mime, data, None).await.map(|response| response.content_uri).map_err(|err| err.to_string())
-}
-
-/// Waits until sync has brought in `room`, which the server just created.
-async fn wait_for(client: &Client, room: &OwnedRoomId) -> Result<(), String> {
-    for _ in 0..60 {
-        if client.get_room(room).is_some() {
-            return Ok(());
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-    }
-    Err("upgraded, but the new room hasn't arrived yet".into())
 }

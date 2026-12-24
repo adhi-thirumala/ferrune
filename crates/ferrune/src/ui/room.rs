@@ -18,7 +18,7 @@ use crate::{
         call, composer, knocks, location,
         message::{row_key, timeline_row},
         navigate,
-        room_info, search, security, threads,
+        room_info, room_settings, search, security, threads,
         widgets::{Kind, avatar, button},
     },
 };
@@ -59,7 +59,7 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
     column = column.children(security::identity_notice(t, session, view));
     let can_send = view.details.as_ref().is_none_or(|d| d.can_send && !d.tombstoned);
     if !can_send {
-        return column.child(read_only(t, view.details.as_ref()));
+        return column.child(room_settings::read_only_bar(t, session, view));
     }
     composer::drop_target(column.child(composer::view(s, session, view, t)), t, view)
 }
@@ -129,7 +129,7 @@ fn invite(t: &Theme, details: &RoomDetails) -> El {
         .child(
             row()
                 .gap(12.0)
-                .child(button(t, "invite-decline", "Decline", Kind::Secondary, true).on_press(move |s: &mut State| s.send(Command::LeaveRoom(decline.clone()))))
+                .child(button(t, "invite-decline", "Decline", Kind::Secondary, true).on_press(move |s: &mut State| room_settings::leave_now(s, decline.clone())))
                 .child(button(t, "invite-accept", "Accept", Kind::Primary, true).on_press(move |s: &mut State| s.send(Command::JoinRoom(accept.clone())))),
         )
 }
@@ -207,13 +207,4 @@ fn typing_line(t: &Theme, view: &RoomView) -> El {
         n => format!("{} and {} others are typing…", names[0], n - 1),
     };
     text(line).role("status").font(font::BODY_SM).color(t.text_secondary).px(72.0).py(2.0).truncate()
-}
-
-fn read_only(t: &Theme, details: Option<&RoomDetails>) -> El {
-    let message = if details.is_some_and(|d| d.tombstoned) {
-        "This room has been replaced and is no longer active."
-    } else {
-        "You do not have permission to post to this room"
-    };
-    row().h(56.0).center().border_sides([1.0, 0.0, 0.0, 0.0], t.separator).child(text(message).font(font::BODY_MD).color(t.text_secondary))
 }

@@ -27,6 +27,10 @@ use ferrune_core::{
     geo::{Place, TileId},
     vm::{LiveLocation, Location},
 };
+use ferrune_core::{
+    Access, BannedUser, DeleteCheck, DeleteStep, HistoryAccess, LeaveCheck, LeftRoom, Levels, Permission, Power, Rejoin,
+    RoomConfig, RoomEdit, RoomUser, RoomVersion, RoomVersions, SpaceOption, UpgradeStep, vm::RoomLink,
+};
 
 use crate::{
     app::{ComposerMode, Dialog, Login, LoginStep, Phase, RoomView, Session, State},
@@ -40,6 +44,7 @@ use crate::{
         location,
         create_room::{CreateForm, Explore, ExploreMenu, RoomDialog, UserSearch},
         room_info::{Panel, RightPanel},
+        room_settings,
         search::{SearchState, Status},
         security::ResetStep,
         settings::{Form, SettingsData, SettingsView, Tab},
@@ -323,7 +328,8 @@ pub const SCENES: &[Scene] = &[
     }),
     ("command-upgrade", |s| {
         home(s);
-        composer::open_dialog(s, ComposerDialog::Upgrade { version: "12".into() });
+        room_settings(s, room_settings::Tab::Advanced);
+        settings_view(s).upgrade = Some(room_settings::UpgradeForm { version: "99".into(), invite: true, access: None, step: None });
     }),
     ("composer-link", |s| {
         home(s);
@@ -473,13 +479,101 @@ pub const SCENES: &[Scene] = &[
             verified: Some(false),
             can_kick: true,
             can_ban: true,
+            power: Power::Level(50),
+            default_level: 0,
+            own_power: Power::Creator,
+            can_change_role: true,
         });
     }),
-    ("room-settings", |s| {
-        right(s, Panel::Settings);
-        let room = session(s).room.as_mut().expect("home opens a room");
-        room.right.name = TextEdit::new("Design");
-        room.right.topic = TextEdit::new("Element-style UI for Ferrune");
+    ("room-settings", |s| room_settings(s, room_settings::Tab::General)),
+    ("room-settings-security", |s| room_settings(s, room_settings::Tab::Security)),
+    ("room-settings-roles", |s| {
+        room_settings(s, room_settings::Tab::Roles);
+        session(s).features.room_settings.select = Some("room-role-@bob:example.org".into());
+    }),
+    ("room-settings-member", |s| {
+        // What a member without any role sees.
+        room_settings(s, room_settings::Tab::General);
+        let config = settings_view(s).config.as_mut().expect("scene settings");
+        config.power = Power::Level(0);
+    }),
+    ("room-settings-permissions", |s| {
+        space_settings(s, room_settings::Tab::Roles);
+        let config = settings_view(s).config.as_mut().expect("scene settings");
+        (config.users, config.banned) = Default::default();
+        session(s).features.room_settings.custom = Some(room_settings::CustomLevel {
+            key: "room-permission-Invite".into(),
+            target: room_settings::roles::Target::Permission(Permission::Invite),
+            level: TextEdit::new("120"),
+            own: Power::Level(100),
+            current: 0,
+            default: 0,
+        });
+    }),
+    ("space-settings-security", |s| space_settings(s, room_settings::Tab::Security)),
+    ("room-settings-notifications", |s| room_settings(s, room_settings::Tab::Notifications)),
+    ("room-settings-advanced", |s| room_settings(s, room_settings::Tab::Advanced)),
+    ("room-settings-spaces", |s| {
+        room_settings(s, room_settings::Tab::Security);
+        settings_view(s).spaces = Some(vec!["!ferrune:example.org".into()]);
+    }),
+    ("room-settings-upgrade", |s| {
+        room_settings(s, room_settings::Tab::Advanced);
+        settings_view(s).upgrade = Some(room_settings::UpgradeForm { version: "12".into(), invite: true, access: None, step: None });
+    }),
+    ("room-settings-upgrading", |s| {
+        room_settings(s, room_settings::Tab::Advanced);
+        let step = Some(UpgradeStep::Inviting { done: 2, total: 5 });
+        settings_view(s).upgrade = Some(room_settings::UpgradeForm { version: "12".into(), invite: true, access: None, step });
+    }),
+    ("room-settings-demote", |s| {
+        room_settings(s, room_settings::Tab::Roles);
+        session(s).features.room_settings.confirm = Some(room_settings::Confirm {
+            title: "Demote yourself?".into(),
+            body: "You will not be able to undo this change as you are demoting yourself. If you are the last privileged user in the room, it will be impossible to regain privileges.".into(),
+            action: "Demote",
+            room: "!design:example.org".into(),
+            edit: RoomEdit::Role { user: "@alice:example.org".into(), level: None },
+        });
+    }),
+    ("leave-room", |s| {
+        home(s);
+        session(s).features.room_settings.leave = Some(room_settings::LeaveDialog {
+            room: "!design:example.org".into(),
+            check: Some(LeaveCheck { room: "!design:example.org".into(), name: "Design".into(), alone: false, rejoin: Rejoin::Invite, last_admin: true }),
+            reason: TextEdit::new("Moving to another team"),
+            forget: false,
+            busy: false,
+        });
+    }),
+    ("delete-room", |s| delete_room(s, &[], room_settings::DeleteStage::Explain)),
+    ("delete-room-blocked", |s| delete_room(s, &["Bob", "Carol", "Dave"], room_settings::DeleteStage::Explain)),
+    ("delete-room-confirm", |s| delete_room(s, &[], room_settings::DeleteStage::Confirm(TextEdit::new("Desi")))),
+    ("delete-room-progress", |s| delete_room(s, &[], room_settings::DeleteStage::Running(DeleteStep::Removing { done: 2, total: 5 }))),
+    ("delete-room-failed", |s| {
+        delete_room(s, &[], room_settings::DeleteStage::Failed("1 of 5 people couldn't be removed (the server returned an error: too many requests)".into()));
+    }),
+    ("left-rooms", |s| {
+        home(s);
+        let left = |id: &str, name: &str, is_space, banned| LeftRoom { id: id.into(), name: name.into(), avatar: None, is_space, banned };
+        session(s).features.room_settings.left = Some(Some(Arc::new([
+            left("!archive:example.org", "Archive", false, false),
+            left("!guild:example.org", "Guild", true, false),
+            left("!heated:example.org", "Heated debates", false, true),
+        ])));
+    }),
+    ("room-replaced", |s| {
+        home(s);
+        let details = session(s).room.as_mut().and_then(|room| room.details.as_mut()).expect("home opens a room");
+        details.tombstoned = true;
+        let link = |id: &str| Some(RoomLink { id: id.into(), via: Box::new(["example.org".into()]) });
+        details.successor = link("!design2:example.org");
+        details.predecessor = link("!design0:example.org");
+    }),
+    ("room-left", |s| {
+        home(s);
+        let details = session(s).room.as_mut().and_then(|room| room.details.as_mut()).expect("home opens a room");
+        (details.left, details.can_send) = (true, false);
     }),
     ("pinned", |s| {
         right(s, Panel::Pinned);
@@ -967,6 +1061,112 @@ fn call(s: &mut State, presenting: bool) {
         let surface = s.calls.surface(feed).expect("a surface per feed");
         surface.push_bytes(rune::native_surface::synthetic(1280, 720, n as u64 * 40), 1).expect("valid picture");
     }
+}
+
+/// The settings of the Design room on `tab`, for its admin.
+fn room_settings(s: &mut State, tab: room_settings::Tab) {
+    home(s);
+    let user = |id: &str, name: &str, level, is_self| RoomUser {
+        id: id.into(),
+        name: name.into(),
+        avatar: None,
+        power: Power::Level(level),
+        is_self,
+        can_change: true,
+    };
+    let space = |id: &str, name: Option<&str>, parent| SpaceOption { id: id.into(), name: name.map(Arc::from), avatar: None, parent };
+    let version = |id: &str, stable, spaces| RoomVersion { id: id.into(), stable, knock: true, spaces, knock_spaces: spaces };
+    let config = RoomConfig {
+        id: "!design:example.org".into(),
+        display_name: "Design".into(),
+        name: Some("Design".into()),
+        topic: Some("Element-style UI for Ferrune".into()),
+        avatar: None,
+        is_space: false,
+        encrypted: true,
+        tombstoned: false,
+        main_address: Some("#design:example.org".into()),
+        alt_addresses: Box::new(["#ferrune-design:example.org".into()]),
+        local_addresses: Some(Box::new(["#design:example.org".into(), "#ferrune-design:example.org".into()])),
+        listed: Some(false),
+        server: "example.org".into(),
+        access: Access::Spaces { spaces: Box::new(["!ferrune:example.org".into()]), knock: true },
+        spaces: Box::new([
+            space("!ferrune:example.org", Some("Ferrune"), true),
+            space("!rustlang:example.org", Some("Rust"), false),
+            space("!unknown:example.org", None, false),
+        ]),
+        supports_knock: true,
+        supports_spaces: true,
+        supports_knock_spaces: true,
+        history: HistoryAccess::Shared,
+        guests: Some(false),
+        power: Power::Level(100),
+        levels: Levels::new(|permission| match permission {
+            Permission::DefaultRole | Permission::SendMessages | Permission::SendReactions | Permission::RedactOwn | Permission::Invite => 0,
+            Permission::PowerLevels | Permission::ServerAcl | Permission::Encryption | Permission::History => 100,
+            Permission::Widgets => 75,
+            Permission::Upgrade => 150,
+            _ => 50,
+        }),
+        users: Box::new([
+            user("@alice:example.org", "Alice", 100, true),
+            user("@bob:example.org", "Bob", 50, false),
+            user("@carol:example.org", "Carol", 42, false),
+            user("@dave:example.org", "Dave", -1, false),
+        ]),
+        banned: Box::new([BannedUser {
+            id: "@spammer:example.org".into(),
+            name: "Spammer".into(),
+            avatar: None,
+            reason: Some("Advertising".into()),
+            by: "Bob".into(),
+            can_unban: true,
+        }]),
+        notify: NotifyMode::MentionsAndKeywords,
+        favourite: true,
+        low_priority: false,
+        version: "10".into(),
+        versions: Some(RoomVersions { recommended: "12".into(), available: Box::new([version("7", true, false), version("10", true, true), version("11", true, true), version("12", true, true)]) }),
+        predecessor: Some(RoomLink { id: "!design0:example.org".into(), via: Box::new(["example.org".into()]) }),
+    };
+    let mut view = room_settings::SettingsView::new(config.id.clone());
+    view.tab = tab;
+    view.update(config);
+    session(s).features.room_settings.view = Some(Box::new(view));
+}
+
+/// The same for a public space.
+fn space_settings(s: &mut State, tab: room_settings::Tab) {
+    room_settings(s, tab);
+    let config = settings_view(s).config.as_mut().expect("scene settings");
+    config.is_space = true;
+    config.encrypted = false;
+    config.display_name = "Ferrune".into();
+    config.access = Access::Public;
+}
+
+fn settings_view(s: &mut State) -> &mut room_settings::SettingsView {
+    session(s).features.room_settings.view.as_mut().expect("scene settings")
+}
+
+fn delete_room(s: &mut State, blockers: &[&str], stage: room_settings::DeleteStage) {
+    home(s);
+    let room: Arc<str> = "!design:example.org".into();
+    session(s).features.room_settings.delete = Some(room_settings::DeleteDialog {
+        room: room.clone(),
+        check: Some(DeleteCheck {
+            room,
+            name: "Design".into(),
+            is_space: false,
+            others: 5,
+            blockers: blockers.iter().map(|name| Arc::from(*name)).collect(),
+            allowed: true,
+            server: false,
+        }),
+        reason: TextEdit::default(),
+        stage,
+    });
 }
 
 /// A verification with another device of ours (`own`) or with Bob.
@@ -1723,6 +1923,9 @@ pub fn home(s: &mut State) {
                 knocked: false,
                 inviter: None,
                 tombstoned: false,
+                successor: None,
+                predecessor: None,
+                left: false,
                 is_space: false,
                 public: false,
                 alias: Some("#design:example.org".into()),
