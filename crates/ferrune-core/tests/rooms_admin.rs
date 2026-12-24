@@ -146,14 +146,16 @@ fn spaces_directory_and_direct_chats() {
     let mut a = Device::login("alice", &alice);
     let mut b = Device::login("bob", &bob);
 
-    let space = navigate(&mut a, Command::CreateRoom(NewRoom { space: true, join_rule: JoinRule::Public, ..new_room("Guild") }));
+    // A name of its own: the directory lists the public spaces of earlier runs too, by page.
+    let guild = format!("Guild of {}", alice.id.trim_start_matches('@').split(':').next().unwrap());
+    let space = navigate(&mut a, Command::CreateRoom(NewRoom { space: true, join_rule: JoinRule::Public, ..new_room(&guild) }));
     let child = navigate(&mut a, Command::CreateRoom(NewRoom { parent: Some(space.clone()), ..new_room("General") }));
     let outside = navigate(&mut a, Command::CreateRoom(new_room("Elsewhere")));
-    a.wait("space in the space bar", |m| m.spaces.iter().find(|s| s.id == space && &*s.name == "Guild" && s.rooms == 1).map(drop));
+    a.wait("space in the space bar", |m| m.spaces.iter().find(|s| s.id == space && *s.name == *guild && s.rooms == 1).map(drop));
 
     a.send(Command::SelectSpace(Some(space.clone())));
     let home = a.wait("space home with its child", |m| m.space_home.clone().filter(|h| h.id == space && h.children.iter().any(|c| c.id == child)));
-    assert_eq!(&*home.name, "Guild");
+    assert_eq!(*home.name, *guild);
     assert!(home.children.iter().all(|c| c.joined));
     a.wait("room list narrowed to the space", |m| {
         (m.summary(&child).is_some() && m.summary(&outside).is_none()).then_some(())
@@ -164,13 +166,13 @@ fn spaces_directory_and_direct_chats() {
 
     // Bob finds the public space in the directory and joins it, then its child by ID.
     b.send(Command::SearchPublicRooms {
-        query: "Guild".into(),
+        query: guild.clone(),
         server: None,
         since: None,
         network: RoomNetworkChoice::Matrix,
         room_type: RoomTypeFilterChoice::All,
     });
-    let found = b.wait("public room search", |m| m.public_rooms.as_ref().filter(|(q, _)| q == "Guild").map(|(_, rooms)| rooms.clone()));
+    let found = b.wait("public room search", |m| m.public_rooms.as_ref().filter(|(q, _)| *q == guild).map(|(_, rooms)| rooms.clone()));
     let listed = found.iter().find(|r| r.id == space).expect("the space is listed");
     assert!(listed.is_space && !listed.joined);
     assert_eq!(navigate(&mut b, Command::JoinByAddress { address: format!("https://matrix.to/#/{space}?via=localhost"), via: Box::new([]) }), space);

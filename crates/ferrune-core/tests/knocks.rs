@@ -156,15 +156,17 @@ fn directory_filters_rooms_and_spaces() {
     let mut a = Device::login("alice", &alice);
     let mut b = Device::login("bob", &bob);
 
-    let room = navigate(&mut a, Command::CreateRoom(public_room("Knocks Directory Room", false)));
-    let space = navigate(&mut a, Command::CreateRoom(public_room("Knocks Directory Space", true)));
+    // Names of their own: the directory lists the rooms of earlier runs too, by page.
+    let name = format!("Directory of {}", alice.id.trim_start_matches('@').split(':').next().unwrap());
+    let room = navigate(&mut a, Command::CreateRoom(public_room(&format!("{name} Room"), false)));
+    let space = navigate(&mut a, Command::CreateRoom(public_room(&format!("{name} Space"), true)));
 
     b.send(Command::DirectoryNetworks);
     let networks = b.wait("directory networks", |m| m.directory_networks.clone());
     assert!(networks.iter().all(|network| !network.instance_id.is_empty()));
 
     b.send(Command::SearchPublicRooms {
-        query: "Knocks Directory".into(),
+        query: name.clone(),
         server: None,
         since: None,
         network: RoomNetworkChoice::Matrix,
@@ -180,10 +182,10 @@ fn directory_filters_rooms_and_spaces() {
     assert!(rooms.iter().all(|listed| listed.id != space));
     let listed = rooms.iter().find(|listed| listed.id == room).expect("the public room is listed");
     assert_eq!(listed.join_rule, JoinRule::Public);
-    assert_eq!(&*listed.name, "Knocks Directory Room");
+    assert_eq!(*listed.name, *format!("{name} Room"));
 
     b.send(Command::SearchPublicRooms {
-        query: "Knocks Directory".into(),
+        query: name.clone(),
         server: None,
         since: None,
         network: RoomNetworkChoice::Matrix,
@@ -199,7 +201,7 @@ fn directory_filters_rooms_and_spaces() {
     assert!(spaces.iter().all(|listed| listed.id != room));
 
     b.send(Command::SearchPublicRooms {
-        query: "Knocks Directory".into(),
+        query: name.clone(),
         server: None,
         since: None,
         network: RoomNetworkChoice::Matrix,
