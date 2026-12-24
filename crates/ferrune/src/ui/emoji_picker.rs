@@ -11,6 +11,7 @@ use crate::{
     app::State,
     icons,
     theme::{Theme, font},
+    ui::composer,
 };
 
 const COLUMNS: usize = 8;
@@ -32,7 +33,8 @@ const GROUPS: [(Group, &str, &str); 9] = [
 
 /// Where a picked emoji goes.
 pub enum Target {
-    Composer,
+    /// Into the composer of this room, or of this thread.
+    Composer { view: Arc<str>, thread: bool },
     /// React to the message in timeline row `row`.
     React { item: ItemKey, row: Arc<str> },
 }
@@ -116,19 +118,15 @@ pub fn pick(s: &mut State, emoji: &'static Emoji, tx: &mut Tx) {
     recent.truncate(RECENT);
     let Some(picker) = &session.emoji.picker else { return };
     let react = match &picker.target {
-        Target::Composer => {
-            if let Some(view) = session.room.as_mut() {
-                view.composer.insert(emoji.as_str());
-            }
-            tx.focus("composer", false);
-            None
+        Target::Composer { view, .. } => {
+            let view = view.clone();
+            close(s);
+            return composer::insert(s, &view, emoji.as_str(), tx);
         }
-        Target::React { item, .. } => Some(Command::React { item: item.clone(), key: emoji.as_str().to_owned() }),
+        Target::React { item, .. } => Command::React { item: item.clone(), key: emoji.as_str().to_owned() },
     };
     close(s);
-    if let Some(command) = react {
-        s.send(command);
-    }
+    s.send(react);
 }
 
 fn picker_mut(s: &mut State) -> Option<&mut Picker> {
@@ -151,7 +149,7 @@ pub fn view(t: &Theme, emoji: &EmojiState) -> El {
         .shadow(4.0, 24.0, Color::BLACK.alpha(if t.dark { 0.5 } else { 0.15 }))
         .on_escape(|s: &mut State, _: &mut Tx| close(s));
     popover = match &picker.target {
-        Target::Composer => popover.anchored("emoji-button", Side::Top, Align::End, 8.0),
+        Target::Composer { thread, .. } => popover.anchored(composer::key(*thread, "emoji-button"), Side::Top, Align::End, 8.0),
         Target::React { row, .. } => popover.anchored(format!("{row}-react"), Side::Bottom, Align::End, 4.0),
     };
 

@@ -7,7 +7,7 @@ use ferrune_core::{
     vm::{Pagination, RoomDetails},
 };
 use rune::{
-    Color, Cursor, El, ScrollPos, ScrollSpec, Tx, col, el, icon, row, text,
+    El, ScrollPos, ScrollSpec, Tx, VisibleRows, col, el, icon, row, text,
 };
 
 use crate::{
@@ -17,12 +17,14 @@ use crate::{
     ui::{
         call, composer, knocks,
         message::{row_key, timeline_row},
+        navigate,
         room_info, search, threads,
         widgets::{Kind, avatar, button},
     },
 };
 
-/// Start loading older messages this close to the top.
+/// Start loading older messages this close to the top, and newer ones this close to the end of
+/// history.
 const PAGINATE_MARGIN: f32 = 800.0;
 
 pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
@@ -55,47 +57,7 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
     if !can_send {
         return column.child(read_only(t, view.details.as_ref()));
     }
-    column = column
-        .child(composer::view(s, session, view, t))
-        .on_drop_files(|s: &mut State, paths: &[std::path::PathBuf], _: &mut Tx| {
-            if let Some(view) = s.room_mut() {
-                view.drop_hover = false;
-            }
-            for path in paths {
-                s.send(Command::SendFile(path.clone()));
-            }
-        })
-        .on_drop_hover(|s: &mut State, over: bool, _: &mut Tx| {
-            if let Some(view) = s.room_mut() {
-                view.drop_hover = over;
-            }
-        });
-    if view.drop_hover {
-        column = column.child(drop_overlay(t));
-    }
-    column
-}
-
-/// Element's "Drop file here to upload" cover while files are dragged over the room.
-fn drop_overlay(t: &Theme) -> El {
-    col()
-        .key("drop-overlay")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .padding(16.0)
-        .child(
-            col()
-                .grow(1.0)
-                .w_full()
-                .center()
-                .gap(12.0)
-                .radius(16.0)
-                .fill(t.bg_canvas.alpha(0.92))
-                .border(2.0, t.border_accent_subtle)
-                .child(el().size(64.0, 64.0).radius(32.0).center().fill(t.bg_accent_subtle).child(icon(&icons::ATTACHMENT, 32.0).color(t.icon_accent)))
-                .child(text("Drop file here to upload").font(font::HEADING_SM).color(t.text_primary)),
-        )
+    composer::drop_target(column.child(composer::view(s, session, view, t)), t, view)
 }
 
 fn header(s: &State, t: &Theme, view: &RoomView, details: &RoomDetails) -> El {
@@ -189,7 +151,8 @@ fn timeline(s: &State, view: &RoomView, t: &Theme) -> El {
                 }
             },
         )
-        .virtual_rows_version((view.version, view.hover.clone(), t.dark, s.desktop.revision));
+        .virtual_rows_version((view.version, view.hover.clone(), t.dark, s.desktop.revision))
+        .on_visible_rows_detail(|s: &mut State, rows: VisibleRows| navigate::on_visible_rows(s, &rows));
     let mut header = col().w_full();
     if view.pagination == Pagination::Loading {
         header = header.child(row().h(40.0).center().child(text("Loading older messages…").font(font::BODY_SM).color(t.text_secondary)));
@@ -200,46 +163,35 @@ fn timeline(s: &State, view: &RoomView, t: &Theme) -> El {
         .label("Message list")
         .grow(1.0)
         .min_h(0.0)
-        .scroll(ScrollSpec::stick_bottom())
+        // History stays put as newer messages load below it.
+        .scroll(if view.nav.detached { ScrollSpec::default() } else { ScrollSpec::stick_bottom() })
         .scroll_anchor()
         .on_scroll_offset_state(on_timeline_scroll)
         .child(header)
         .child(rows);
-    let mut stack = el().grow(1.0).min_h(0.0).child(scroller.w_full().h_full());
-    if !view.at_bottom {
-        stack = stack.child(
-            el().key("jump-to-latest")
-                .role("button")
-                .label("Jump to latest message")
-                .help("Jump to latest message")
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .pin(None, None, Some(24.0), Some(16.0))
-                .size(40.0, 40.0)
-                .radius(20.0)
-                .center()
-                .fill(t.bg_canvas)
-                .border(1.0, t.border_interactive_secondary)
-                .shadow(2.0, 8.0, Color::BLACK.alpha(0.12))
-                .child(icon(&icons::ARROW_DOWN, 20.0).color(t.icon_primary))
-                .on_press(|_: &mut State, tx: &mut Tx| tx.scroll_to_bottom("timeline")),
-        );
-    }
-    stack
+    let stack = el().grow(1.0).min_h(0.0).child(scroller.w_full().h_full());
+    stack.children(navigate::top_bar(t, view)).children(navigate::newer_loading(t, view)).children(navigate::latest_button(t, view))
 }
 
 fn on_timeline_scroll(s: &mut State, pos: ScrollPos, _: &mut Tx) {
     let Some(view) = s.room_mut() else { return };
-    let at_bottom = pos.max[1] - pos.offset[1] < 8.0;
-    let became_bottom = at_bottom && !view.at_bottom;
-    view.at_bottom = at_bottom;
+    view.at_bottom = pos.max[1] - pos.offset[1] < 8.0;
+    page_near_edges(s, pos);
+    navigate::on_scroll(s);
+}
+
+/// Loads older or newer messages when the timeline at `pos` is close to where its rows end.
+pub fn page_near_edges(s: &mut State, pos: ScrollPos) {
+    let Some(view) = s.room_mut() else { return };
+    let below = pos.max[1] - pos.offset[1];
     let paginate = pos.offset[1] < PAGINATE_MARGIN && view.pagination == Pagination::Idle;
     if paginate {
         view.pagination = Pagination::Loading;
         s.send(Command::Paginate);
     }
-    if became_bottom {
-        s.send(Command::MarkRead);
+    if let Some(view) = s.room_mut().filter(|view| view.nav.detached && view.nav.newer == Pagination::Idle && below < PAGINATE_MARGIN) {
+        view.nav.newer = Pagination::Loading;
+        s.send(Command::PaginateNewer);
     }
 }
 

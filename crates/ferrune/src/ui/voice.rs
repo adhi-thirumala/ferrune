@@ -10,10 +10,11 @@ use ferrune_core::{Command, VOICE_RATE, VoiceMessage, VoiceRequest};
 use rune::{Color, Cursor, El, RecordFormat, Recorder, RecorderConfig, RecorderState, Tx, el, icon, row, text};
 
 use crate::{
-    app::{ComposerMode, RoomView, Session, State, event},
+    app::{ComposerMode, RoomView, State, event},
     icons,
     theme::{Theme, font},
     ui::{
+        composer,
         player::{self, Place, Track},
         time,
         widgets::icon_button,
@@ -62,18 +63,14 @@ impl VoiceState {
 
 /// The composer's record button; `None` hides it.
 pub fn button(t: &Theme, view: &RoomView) -> Option<El> {
-    if !Recorder::supported() || matches!(view.mode, ComposerMode::Edit { .. }) {
+    if !Recorder::supported() || !is_shown(view) {
         return None;
     }
     let id = view.id.clone();
     Some(
-        icon_button(t, &format!("{}-record", composer_key(view)), &icons::MIC_ON, "Record a voice message", 32.0)
+        icon_button(t, &composer::key(view.is_thread, "record"), &icons::MIC_ON, "Record a voice message", 32.0)
             .on_press(move |s: &mut State| start(s, id.clone())),
     )
-}
-
-fn composer_key(view: &RoomView) -> &'static str {
-    if view.is_thread { "thread-composer" } else { "composer" }
 }
 
 fn state(s: &mut State) -> Option<&mut VoiceState> {
@@ -148,31 +145,30 @@ fn send(s: &mut State, id: &Arc<str>, tx: &mut Tx) {
     let Some(state) = state(s) else { return };
     let Some(Draft::Ready(voice)) = state.drafts.remove(id) else { return };
     let Some(view) = s.view_mut(id) else { return };
-    let timeline = if view.is_thread { "thread-timeline" } else { "timeline" };
-    let reply_to = match std::mem::replace(&mut view.mode, ComposerMode::Normal) {
-        ComposerMode::Reply(row) => event(&row).and_then(|e| e.event_id.clone()),
-        mode => {
-            view.mode = mode;
-            None
-        }
+    let timeline = composer::key(view.is_thread, "timeline");
+    let reply_to = match &view.mode {
+        ComposerMode::Reply(row) => event(row).and_then(|e| e.event_id.clone()),
+        _ => None,
     };
     s.send_in(id, Command::Voice(VoiceRequest::Send { voice, reply_to }));
+    composer::cancel_mode(s, id);
     tx.scroll_to_bottom(timeline);
 }
 
-fn is_open(session: &Session, view: &str) -> bool {
-    session.room.as_ref().is_some_and(|room| room.view(view).is_some())
+/// Whether `view` shows its recording: its room or thread is open, and not editing a message.
+fn is_shown(view: &RoomView) -> bool {
+    !matches!(view.mode, ComposerMode::Edit { .. })
 }
 
 /// Follows the recording; true when the composer needs drawing again.
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     let Some(session) = s.session_mut() else { return false };
     let Some(view) = session.features.voice.recording() else { return false };
-    let open = is_open(session, &view);
+    let shown = session.room.as_ref().and_then(|room| room.view(&view)).is_some_and(is_shown);
     let Some(Draft::Recording(recording)) = session.features.voice.drafts.get_mut(&view) else { return false };
     let message = match recording.recorder.state() {
-        // Leaving the room ends the recording but keeps it, as Element does.
-        RecorderState::Starting | RecorderState::Recording if !open => {
+        // Leaving the room ends the recording but keeps it, as Element does. So does editing.
+        RecorderState::Starting | RecorderState::Recording if !shown => {
             finish(s, &view);
             return true;
         }
@@ -213,9 +209,12 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
 
 /// What replaces the message box of `view` while it has a recording.
 pub fn panel(s: &State, t: &Theme, view: &RoomView) -> Option<El> {
+    if !is_shown(view) {
+        return None;
+    }
     let session = s.session()?;
     let draft = session.features.voice.drafts.get(&view.id)?;
-    let key = composer_key(view);
+    let key = composer::key(view.is_thread, "composer");
     let id = view.id.clone();
     let delete = icon_button(t, &format!("{key}-voice-delete"), &icons::DELETE, "Delete the recording", 32.0).on_press({
         let id = id.clone();

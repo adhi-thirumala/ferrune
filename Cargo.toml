@@ -45,6 +45,7 @@ imagesize = "0.15"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 ogg = "0.9"
 opus-rs = "0.1.42"
+pulldown-cmark = { version = "0.13", default-features = false }
 emojis = "0.9"
 sha2 = "0.10"
 base64 = "0.22"

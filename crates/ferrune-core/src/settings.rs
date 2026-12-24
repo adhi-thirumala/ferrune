@@ -9,7 +9,8 @@ use matrix_sdk::{
     AuthApi, Client,
     notification_settings::NotificationSettings,
     ruma::{
-        MatrixToUri, MatrixUri, OwnedDeviceId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, RoomAliasId, UserId,
+        MatrixToUri, MatrixUri, OwnedDeviceId, OwnedEventId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, RoomAliasId,
+        UserId,
         api::client::{
             discovery::get_authorization_server_metadata::v1::{
                 AccountManagementActionData, DeviceDeleteData, DeviceViewData,
@@ -141,12 +142,15 @@ impl Settings {
         ctx.tasks().spawn(async move { run(&ctx, &client, &push, request).await });
     }
 
-    /// Resolves a `matrix:` or matrix.to link and opens the room, or previews it when the
-    /// user isn't in it.
+    /// Resolves a `matrix:` or matrix.to link and opens the room, at the event the link names
+    /// if any, or previews the room when the user isn't in it.
     pub fn open_link(&self, link: String) {
         let (ctx, client) = (self.ctx.clone(), self.client.clone());
         ctx.tasks().spawn(async move {
             match resolve_link(&client, &link).await {
+                Ok(LinkTarget::Event(room, event)) => {
+                    ctx.emit(Event::NavigateToEvent { room: Arc::from(room.as_str()), event: Arc::from(event.as_str()) });
+                }
                 Ok(LinkTarget::Known(room)) | Ok(LinkTarget::Dm(room)) => {
                     ctx.emit(Event::Navigate(Arc::from(room.as_str())))
                 }
@@ -408,6 +412,8 @@ where
 }
 
 enum LinkTarget {
+    /// An event in a room the user is joined to.
+    Event(OwnedRoomId, OwnedEventId),
     /// A room the user is joined to, invited to or has knocked on.
     Known(OwnedRoomId),
     /// A room the user isn't in; open its preview.
@@ -424,13 +430,17 @@ async fn resolve_link(client: &Client, link: &str) -> Result<LinkTarget, String>
             (uri.id().clone(), uri.via().to_vec())
         }
     };
+    let mut event = None;
     let (room, mut servers) = match id {
         MatrixId::Room(room) => (room, via),
         MatrixId::RoomAlias(alias) => (resolve_alias(client, &alias).await?, via),
-        MatrixId::Event(room, _) => match OwnedRoomId::try_from(room) {
-            Ok(room) => (room, via),
-            Err(alias) => (resolve_alias(client, &alias).await?, via),
-        },
+        MatrixId::Event(room, id) => {
+            event = Some(id);
+            match OwnedRoomId::try_from(room) {
+                Ok(room) => (room, via),
+                Err(alias) => (resolve_alias(client, &alias).await?, via),
+            }
+        }
         MatrixId::User(user) => {
             let room = client
                 .get_dm_room(&user)
@@ -441,6 +451,7 @@ async fn resolve_link(client: &Client, link: &str) -> Result<LinkTarget, String>
         _ => return Err(format!("{link} doesn't point at a room")),
     };
     match client.get_room(&room).map(|room| room.state()) {
+        Some(matrix_sdk::RoomState::Joined) if let Some(event) = event => Ok(LinkTarget::Event(room, event)),
         Some(matrix_sdk::RoomState::Joined | matrix_sdk::RoomState::Invited | matrix_sdk::RoomState::Knocked) => {
             Ok(LinkTarget::Known(room))
         }

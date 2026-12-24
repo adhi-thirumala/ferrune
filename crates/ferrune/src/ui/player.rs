@@ -71,8 +71,9 @@ pub enum Kind {
 /// Where the controls of a file are. It stops once they are gone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Place {
-    /// A message of the open room, or its open thread, by view ID.
-    View(Arc<str>),
+    /// A message of `view`, the open room or its open thread, by its event ID or, until it is
+    /// sent, its row's.
+    Message { view: Arc<str>, id: Arc<str> },
     /// The unsent recording of a view.
     Draft(Arc<str>),
     Lightbox,
@@ -134,6 +135,12 @@ pub struct Track {
 enum Source {
     Remote(MediaRef),
     Bytes(Arc<[u8]>),
+}
+
+impl Place {
+    pub fn message(view: &RoomView, event: &EventRow) -> Self {
+        Self::Message { view: view.id.clone(), id: event.event_id.as_ref().unwrap_or(&event.id).clone() }
+    }
 }
 
 impl Track {
@@ -458,16 +465,15 @@ fn controls_shown(session: &mut Session) -> bool {
     match &current.place {
         Place::Lightbox => session.lightbox.is_some(),
         Place::Draft(view) => session.features.voice.is_ready(view),
-        Place::View(id) => {
-            let Some(view) = session.room.as_ref().and_then(|room| room.view(id)) else { return false };
+        Place::Message { view, id } => {
+            let Some(view) = session.room.as_ref().and_then(|room| room.view(view)) else { return false };
             if view.version == current.version {
                 return true;
             }
             current.version = view.version;
-            view.items.iter().rev().filter_map(|row| event(row)).any(|event| match &event.content {
-                Content::Audio(media) => *media.source.key() == current.track.key,
-                _ => false,
-            })
+            // A message that isn't loaded, after a jump or a gap in the timeline, plays on.
+            let row = view.items.iter().rev().filter_map(|row| event(row)).find(|e| e.id == *id || e.event_id.as_ref() == Some(&*id));
+            row.is_none_or(|event| matches!(&event.content, Content::Audio(media) if *media.source.key() == current.track.key))
         }
     }
 }
@@ -475,15 +481,16 @@ fn controls_shown(session: &mut Session) -> bool {
 /// The voice message right after the one that ended, which Element plays next.
 fn next_voice(session: &Session) -> Option<(Track, Place)> {
     let current = session.features.player.current.as_ref()?;
-    let Place::View(id) = &current.place else { return None };
-    let view = session.room.as_ref()?.view(id)?;
+    let Place::Message { view, .. } = &current.place else { return None };
+    let view = session.room.as_ref()?.view(view)?;
     let voice = |event: &EventRow| match &event.content {
         Content::Audio(media) if media.voice.is_some() => Some(Track::remote(media, Kind::Voice)),
         _ => None,
     };
     let mut messages = view.items.iter().filter_map(|row| event(row)).filter(|event| event.is_message());
     messages.find(|event| voice(event).is_some_and(|track| track.key == current.track.key))?;
-    messages.next().and_then(voice).map(|track| (track, current.place.clone()))
+    let next = messages.next()?;
+    voice(next).map(|track| (track, Place::message(view, next)))
 }
 
 /// Draws the controls again on the next poll.
@@ -506,7 +513,7 @@ fn redraw_rows(s: &mut State) {
 /// An audio file or voice message in the timeline.
 pub fn audio(s: &State, t: &Theme, view: &RoomView, event: &EventRow, media: &Media) -> El {
     let Some(session) = s.session() else { return el() };
-    let place = Place::View(view.id.clone());
+    let place = Place::message(view, event);
     let (track, controls) = match &media.voice {
         Some(waveform) => {
             let track = Track::remote(media, Kind::Voice);
@@ -720,6 +727,10 @@ mod tests {
         media.map(|media| Track::remote(media, Kind::Voice)).collect()
     }
 
+    fn place(id: &str) -> Place {
+        Place::Message { view: "!design:example.org".into(), id: id.into() }
+    }
+
     fn playing(s: &State, track: &Track) -> (bool, u64) {
         let status = s.session().expect("signed in").features.player.status(track);
         (status.playing, status.position as u64)
@@ -733,13 +744,12 @@ mod tests {
         app.frame(2.5);
         assert_eq!(playing(&app.state, first), (true, 13));
 
-        let room = Place::View("!design:example.org".into());
-        scenes::play(&mut app.state, second, 0.0);
+        scenes::play(&mut app.state, second, "$v2", 0.0);
         app.frame(4.6);
         assert_eq!(playing(&app.state, first), (false, 13));
         assert!(playing(&app.state, second).0);
 
-        toggle(&mut app.state, first, room);
+        toggle(&mut app.state, first, place("$v1"));
         assert_eq!(playing(&app.state, first), (true, 13), "it is loading, and will continue there");
         assert!(!playing(&app.state, second).0);
     }
@@ -763,7 +773,9 @@ mod tests {
     fn playback_stops_with_its_room_or_message() {
         let deleted = |s: &mut State| {
             let room = s.room_mut().expect("an open room");
-            room.items.retain(|row| event(row).is_none_or(|e| *e.id != *"v1"));
+            let index = room.items.iter().position(|row| event(row).is_some_and(|e| *e.id == *"v1")).expect("the message");
+            let deleted = EventRow { content: Content::Redacted, ..event(&room.items[index]).expect("a message").clone() };
+            room.items.set(index, Arc::new(TimelineRow::Event(Box::new(deleted))));
             room.version += 1;
         };
         let closed = |s: &mut State| s.session_mut().expect("signed in").room = None;
@@ -782,7 +794,7 @@ mod tests {
     fn a_file_that_cannot_be_decoded_says_so() {
         let mut app = app("voice-message");
         let second = voices(&app.state).remove(1);
-        toggle(&mut app.state, &second, Place::View("!design:example.org".into()));
+        toggle(&mut app.state, &second, place("$v2"));
         loaded(&mut app.state, &second.key, Clip::new((*b"not audio").into()));
         app.frame(0.1);
         app.frame(0.2);
@@ -865,5 +877,12 @@ mod tests {
         app.frame(3.0);
         assert!(app.find("v1-play").is_none(), "the row is no longer mounted");
         assert_eq!(playing(&app.state, &first), (true, 14));
+
+        // Jumping elsewhere in the timeline unloads the message.
+        let room = app.state.room_mut().expect("an open room");
+        room.items.clear();
+        room.version += 1;
+        app.frame(4.0);
+        assert_eq!(playing(&app.state, &first), (true, 15));
     }
 }

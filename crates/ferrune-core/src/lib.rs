@@ -10,6 +10,7 @@
 mod attachments;
 mod auth;
 mod call;
+mod compose;
 mod convert;
 mod crypto;
 mod devices;
@@ -25,6 +26,7 @@ mod members;
 mod message_actions;
 mod notifications;
 mod polls;
+mod room_actions;
 mod room_admin;
 mod room_settings;
 mod rooms;
@@ -41,7 +43,7 @@ mod voice;
 
 use std::{path::PathBuf, sync::Arc};
 
-pub use attachments::{AttachmentRequest, AttachmentUpdate};
+pub use attachments::{AttachmentRequest, AttachmentUpdate, StagedFile, Upload, UploadSource};
 pub use auth::{
     AuthRequest, AuthUpdate, Brand, BrowserTask, EmailNeed, IdentityProvider, NewAccount, PROVIDER_ICON, Policy,
     RegisterFailure, RegisterField, ResetTicket, Stage, StageReply, UsernameCheck,
@@ -50,12 +52,13 @@ pub use call::{
     CallDevice, CallDeviceList, CallDevices, CallParticipant, CallPhase, CallState, DeviceKind, IncomingCall,
     ScreenSource, ScreenSourceKind, VideoFeed, VideoFrame, VideoSink,
 };
+pub use compose::{BodyText, MessageBody, escape_html, markdown_to_html};
 pub use convert::one_line;
 pub use crypto::{CryptoRequest, CryptoUpdate};
 pub use devices::Device;
 pub use directory::{DirectoryNetwork, JoinRule, NewRoom, PublicRoom, RoomNetworkChoice, RoomTypeFilterChoice};
-pub use drafts::{DraftRequest, DraftUpdate};
-pub use eyeball_im::VectorDiff;
+pub use drafts::{Draft, DraftMode, DraftRequest, DraftUpdate, RestoredDraft, RestoredMode};
+pub use eyeball_im::{Vector, VectorDiff};
 pub use history::{HistoryRequest, HistoryUpdate};
 pub use knocks::{JoinRequest, KnockRequest, KnockUpdate, RoomPreview};
 pub use location::{LocationRequest, LocationUpdate};
@@ -63,6 +66,7 @@ pub use media::{MAX_IN_MEMORY, MediaFacts, MediaProbe, Picture};
 pub use message_actions::{ActionRequest, ActionUpdate, EventSource};
 pub use notifications::{Notify, PushChange, PushSettings};
 pub use polls::{PollAnswerInput, PollRequest};
+pub use room_actions::{AvatarSource, RoomAction};
 pub use room_admin::{Moderation, Role, RoomEdit, RoomMember, UserInfo};
 pub use room_settings::{RoomSettingsRequest, RoomSettingsUpdate};
 pub use search::{SearchRequest, SearchUpdate};
@@ -74,6 +78,7 @@ pub use spaces::{
 };
 pub use stickers::{Sticker, StickerPack, StickerRequest, StickerUpdate, StickerUsage};
 pub use threads::{ThreadReply, ThreadSummary};
+pub use timeline::{Jump, Landing};
 use tokio::sync::mpsc;
 pub use url_previews::{LinkPreview, PreviewRequest, PreviewUpdate, preview_links};
 use vm::*;
@@ -131,16 +136,32 @@ pub enum Command {
     SetFavourite { room: Arc<str>, favourite: bool },
     SetMarkedUnread { room: Arc<str>, unread: bool },
 
+    /// Load older messages.
     Paginate,
-    /// `body` is Markdown; `mentions` are the user IDs it mentions, sent as `m.mentions`.
-    Send { body: String, reply_to: Option<Arc<str>>, mentions: Box<[Arc<str>]> },
-    Edit { item: ItemKey, body: String },
+    /// Load newer messages into history a jump opened.
+    PaginateNewer,
+    /// Show this event, opening the room if needed: in the live timeline if it has the event,
+    /// else in the history around it. Answered with [`Event::TimelineOpened`] or
+    /// [`Event::Jumped`]; a later jump replaces one still under way.
+    JumpTo { room: Arc<str>, event: Arc<str> },
+    /// Show the first unread message of the open room; answered like [`Command::JumpTo`].
+    JumpToUnread,
+    /// Return to the live timeline, giving up any jump under way.
+    JumpToLatest,
+    /// The user read the history a jump opened to its end: carry on in the live timeline.
+    ContinueLive,
+    /// `mentions` are the user IDs the body mentions, sent as `m.mentions`.
+    Send { body: MessageBody, reply_to: Option<Arc<str>>, mentions: Box<[Arc<str>]> },
+    /// Replaces a message's text, or a file's caption (removing it when `body` is empty).
+    Edit { item: ItemKey, body: MessageBody, mentions: Box<[Arc<str>]> },
     React { item: ItemKey, key: String },
     Redact { item: ItemKey, reason: Option<String> },
     RetrySend(ItemKey),
     CancelSend(ItemKey),
-    SendFile(PathBuf),
+    /// Send a read receipt for the newest message.
     MarkRead,
+    /// Also move the read marker there, behind which the next visit finds its unread messages.
+    MarkFullyRead,
     Typing(bool),
     /// What this account reveals to others while reading and typing; kept by the engine
     /// across sessions, so it applies before any room opens.
@@ -171,15 +192,14 @@ pub enum Command {
     SearchMembers(String),
     /// Names and avatars of these users in the open room; answered with [`Event::Profiles`].
     Profiles(Box<[Arc<str>]>),
-    /// Upload in-memory file contents (a pasted image, say) to the open room.
-    SendData { bytes: Vec<u8>, name: String },
 
     // Settings, notifications and desktop integration
     /// A request from the settings dialog; answered with [`Event::Settings`].
     Settings(SettingsRequest),
     /// Verify another session of this account with emoji.
     VerifyDevice(Arc<str>),
-    /// Open the room a `matrix:` or matrix.to link points at; answered with [`Event::Navigate`].
+    /// Open the room or event a `matrix:` or matrix.to link points at; answered with
+    /// [`Event::Navigate`] or [`Event::NavigateToEvent`].
     OpenLink(String),
 
     // Threads, spaces and room management
@@ -264,6 +284,8 @@ pub enum Command {
     Voice(VoiceRequest),
     Draft(DraftRequest),
     MessageAction(ActionRequest),
+    /// What slash commands do to the open room.
+    RoomAction(RoomAction),
 }
 
 /// What this account sends about its own activity: read receipts and typing notices.
@@ -319,8 +341,30 @@ pub enum Event {
     RoomCount(Option<u32>),
     SwitcherRooms { query: String, rooms: Box<[Arc<RoomSummary>]> },
     Room(Option<RoomDetails>),
-    Timeline { room: Arc<str>, diffs: Vec<VectorDiff<Arc<TimelineRow>>> },
-    Pagination { room: Arc<str>, state: Pagination },
+    /// The open room's message list shows another timeline, of a higher generation than any
+    /// before: the live one, or history around an event. Later events of a lower generation are
+    /// about rows that are gone.
+    TimelineOpened {
+        room: Arc<str>,
+        generation: u64,
+        live: bool,
+        landing: Landing,
+        /// See [`Event::ReadMarker`].
+        read_marker: Option<Arc<str>>,
+        rows: Vector<Arc<TimelineRow>>,
+    },
+    Timeline { room: Arc<str>, generation: u64, diffs: Vec<VectorDiff<Arc<TimelineRow>>> },
+    /// The last event marked as fully read, or the nearest one with a row at or before it once
+    /// that is loaded. The unread messages are those by other people after it.
+    ReadMarker { room: Arc<str>, generation: u64, event: Option<Arc<str>> },
+    Pagination { room: Arc<str>, generation: u64, state: Pagination },
+    /// Newer messages in history; [`Pagination::ReachedStart`] once it is at the newest.
+    PaginationNewer { room: Arc<str>, generation: u64, state: Pagination },
+    /// A page of messages was loaded and there are more. It may have brought nothing to show,
+    /// such as only reactions and thread replies.
+    PageLoaded { room: Arc<str>, generation: u64, newer: bool },
+    /// A jump ended without another timeline.
+    Jumped { room: Arc<str>, jump: Jump },
     Typing { room: Arc<str>, typing: Typing },
 
     Media { key: Arc<str>, size: MediaSize, bytes: Result<Arc<[u8]>, String> },
@@ -347,6 +391,8 @@ pub enum Event {
     Notify(Notify),
     /// Show this room (a resolved link).
     Navigate(Arc<str>),
+    /// Show this event (a resolved link to a message).
+    NavigateToEvent { room: Arc<str>, event: Arc<str> },
     /// Notifying unread messages across all joined rooms, for the taskbar or dock badge.
     Badge(u32),
 
@@ -403,10 +449,14 @@ pub enum Event {
     MessageAction(ActionUpdate),
 }
 
-/// Handle to the running engine. Dropping it shuts the runtime down.
+/// How long quitting waits for the session to end.
+const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Handle to the running engine. Dropping it ends the session, which writes unsaved drafts and
+/// hangs up a call, and shuts the runtime down.
 pub struct Engine {
-    commands: mpsc::UnboundedSender<Command>,
-    runtime: Option<tokio::runtime::Runtime>,
+    /// Commands and the runtime; `None` once the engine is dropping.
+    running: Option<(mpsc::UnboundedSender<Command>, tokio::runtime::Runtime, tokio::task::JoinHandle<()>)>,
 }
 
 impl Engine {
@@ -418,19 +468,26 @@ impl Engine {
             .enable_all()
             .build()?;
         let (commands, inbox) = mpsc::unbounded_channel();
-        runtime.spawn(engine::run(config, sink, inbox));
-        Ok(Self { commands, runtime: Some(runtime) })
+        let actor = runtime.spawn(engine::run(config, sink, inbox));
+        Ok(Self { running: Some((commands, runtime, actor)) })
     }
 
     /// Queues a command. Never blocks; commands sent after shutdown are dropped.
     pub fn send(&self, command: Command) {
-        self.commands.send(command).ok();
+        if let Some((commands, ..)) = &self.running {
+            commands.send(command).ok();
+        }
     }
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        if let Some(runtime) = self.runtime.take() {
+        if let Some((commands, runtime, actor)) = self.running.take() {
+            // The actor ends its session and finishes when no one can send it commands.
+            drop(commands);
+            if runtime.block_on(async { tokio::time::timeout(QUIT_WAIT, actor).await }).is_err() {
+                tracing::warn!("the session didn't end within {QUIT_WAIT:?}");
+            }
             runtime.shutdown_timeout(std::time::Duration::from_secs(2));
         }
     }

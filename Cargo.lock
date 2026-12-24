@@ -1564,6 +1564,7 @@ dependencies = [
  "mime_guess",
  "ogg",
  "opus-rs",
+ "pulldown-cmark",
  "ruma",
  "rune-audio",
  "serde",

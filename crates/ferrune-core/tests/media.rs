@@ -14,7 +14,7 @@ mod support;
 use std::sync::Arc;
 
 use ferrune_core::{
-    Command, JoinRule, NewRoom, VOICE_RATE, VoiceMessage, VoiceRequest,
+    AttachmentRequest, Command, JoinRule, NewRoom, Upload, UploadSource, VOICE_RATE, VoiceMessage, VoiceRequest,
     vm::{Content, EventRow, Media, MediaSize, TimelineRow},
 };
 use support::{Device, User};
@@ -140,7 +140,8 @@ fn a_sent_video_arrives_with_its_poster() {
     let (a, mut b, room) = shared_room(true);
     let clip = a.dir.path().join("clip.mp4");
     std::fs::write(&clip, b"read by the test's probe").expect("writes");
-    a.send(Command::SendFile(clip));
+    let upload = Upload::new(UploadSource::File(clip));
+    a.send(Command::Attachment(AttachmentRequest::Send(vec![upload])));
     // The details come from the harness's probe.
     let media = b.wait("video", |m| {
         m.events(&room).find_map(|event| match &event.content {

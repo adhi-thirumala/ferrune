@@ -16,12 +16,11 @@ use matrix_sdk::{
     media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
     ruma::{UInt, events::room::MediaSource},
 };
-use matrix_sdk_ui::timeline::AttachmentSource;
 use mime_guess::{Mime, mime};
 use tracing::debug;
 
 use crate::{
-    Event,
+    Event, UploadSource,
     engine::{Ctx, Task},
     vm::{MediaRef, MediaSize},
 };
@@ -80,6 +79,10 @@ pub(crate) fn fetch(ctx: Arc<Ctx>, client: Client, media: MediaRef, size: MediaS
         // Encrypted files have no server-side thumbnails; their own thumbnails are separate
         // sources, so asking for one means downloading the whole (small) file.
         let format = match (size, &*media.source) {
+            // Neither has a file still in the send queue, which the SDK keeps under this name.
+            (MediaSize::Thumbnail(_), MediaSource::Plain(uri)) if uri.server_name().is_ok_and(|name| name == "send-queue.localhost") => {
+                MediaFormat::File
+            }
             (MediaSize::Thumbnail(px), MediaSource::Plain(_)) => {
                 let px = UInt::from(px);
                 MediaFormat::Thumbnail(MediaThumbnailSettings::new(px, px))
@@ -124,52 +127,46 @@ async fn download(client: &Client, media: &MediaRef, format: MediaFormat) -> Res
 
 /// A file about to be sent.
 pub(crate) struct Outgoing {
-    pub source: AttachmentSource,
+    pub bytes: Vec<u8>,
     pub info: AttachmentInfo,
     pub thumbnail: Option<Thumbnail>,
 }
 
-/// Reads what the event should say about a file: receivers show the size next to it, lay
+/// Reads a file and what its event should say about it: receivers show the size next to it, lay
 /// images and videos out before downloading them, and show the thumbnail meanwhile. The SDK
 /// only sends info in the variant matching the MIME type. Blocks on file access and decoding.
-pub(crate) fn describe(source: AttachmentSource, mime: &Mime, probe: &dyn MediaProbe) -> std::io::Result<Outgoing> {
-    // An image file is read up front: its bytes give the dimensions and are what gets uploaded.
-    let source = match source {
-        AttachmentSource::File(path) if mime.type_() == mime::IMAGE => AttachmentSource::Data {
-            bytes: std::fs::read(&path)?,
-            filename: path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
-        },
-        source => source,
+pub(crate) fn describe(source: UploadSource, mime: &Mime, probe: &dyn MediaProbe) -> std::io::Result<Outgoing> {
+    let (bytes, path) = match source {
+        UploadSource::File(path) => (std::fs::read(&path)?, Some(path)),
+        UploadSource::Data { bytes, .. } => (bytes.to_vec(), None),
     };
-    let size = UInt::new(match &source {
-        AttachmentSource::Data { bytes, .. } => bytes.len() as u64,
-        AttachmentSource::File(path) => std::fs::metadata(path)?.len(),
-    });
-    let facts = |video| match &source {
-        AttachmentSource::File(path) => probe.probe(path, video, THUMBNAIL).unwrap_or_else(|err| {
+    let size = UInt::new(bytes.len() as u64);
+    // Contents that aren't a file on disk are pasted images, never videos.
+    let facts = |video| match &path {
+        Some(path) => probe.probe(path, video, THUMBNAIL).unwrap_or_else(|err| {
             debug!("couldn't read the media file's details: {err}");
             MediaFacts::default()
         }),
-        AttachmentSource::Data { .. } => MediaFacts::default(),
+        None => MediaFacts::default(),
     };
     let mut thumbnail = None;
-    let info = match (mime.type_(), &source) {
-        (mime::IMAGE, AttachmentSource::Data { bytes, .. }) => {
-            let (dimensions, small) = image_details(bytes);
+    let info = match mime.type_() {
+        mime::IMAGE => {
+            let (dimensions, small) = image_details(&bytes);
             thumbnail = small;
             let (width, height) = dimensions.map_or((None, None), |(w, h)| (Some(w.into()), Some(h.into())));
             AttachmentInfo::Image(BaseImageInfo { width, height, size, ..Default::default() })
         }
-        (mime::VIDEO, _) => {
+        mime::VIDEO => {
             let facts = facts(true);
             thumbnail = facts.picture.and_then(|p| RgbImage::from_raw(p.width, p.height, p.rgb)).and_then(|p| encode_thumbnail(p.into()));
             let (width, height) = facts.size.map_or((None, None), |(w, h)| (Some(w.into()), Some(h.into())));
             AttachmentInfo::Video(BaseVideoInfo { duration: facts.duration, width, height, size, ..Default::default() })
         }
-        (mime::AUDIO, _) => AttachmentInfo::Audio(BaseAudioInfo { duration: facts(false).duration, size, ..Default::default() }),
+        mime::AUDIO => AttachmentInfo::Audio(BaseAudioInfo { duration: facts(false).duration, size, ..Default::default() }),
         _ => AttachmentInfo::File(BaseFileInfo { size }),
     };
-    Ok(Outgoing { source, info, thumbnail })
+    Ok(Outgoing { bytes, info, thumbnail })
 }
 
 /// An image's upright size, and a thumbnail when it is worth sending one.
@@ -253,7 +250,7 @@ mod tests {
     fn describe_image(image: &DynamicImage, format: ImageFormat, mime: Mime) -> (BaseImageInfo, Option<Thumbnail>) {
         let mut bytes = Vec::new();
         image.write_to(&mut Cursor::new(&mut bytes), format).expect("encodes");
-        let source = AttachmentSource::Data { bytes, filename: "image".into() };
+        let source = UploadSource::Data { bytes: bytes.into(), name: "image".into() };
         let outgoing = describe(source, &mime, &NoProbe).expect("describes");
         let AttachmentInfo::Image(info) = outgoing.info else { panic!("image info") };
         (info, outgoing.thumbnail)
@@ -307,7 +304,7 @@ mod tests {
     fn an_unreadable_video_is_still_sent_with_its_size() {
         let file = tempfile::NamedTempFile::with_suffix(".mp4").expect("temp file");
         std::fs::write(file.path(), [0; 123]).expect("writes");
-        let outgoing = describe(AttachmentSource::File(file.path().into()), &"video/mp4".parse().unwrap(), &NoProbe).expect("describes");
+        let outgoing = describe(UploadSource::File(file.path().into()), &"video/mp4".parse().unwrap(), &NoProbe).expect("describes");
         let AttachmentInfo::Video(info) = outgoing.info else { panic!("video info") };
         assert_eq!((info.size, info.width, info.duration), (Some(123u32.into()), None, None));
         assert!(outgoing.thumbnail.is_none());
