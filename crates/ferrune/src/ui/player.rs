@@ -710,6 +710,9 @@ mod tests {
     use super::*;
     use crate::{desktop::Desktop, ui::scenes};
 
+    // The ignored tests may, rarely and under load, fail with "timed out waiting for GStreamer
+    // preroll": that is Rune's decoder for windowless runs, which the app's window doesn't use.
+
     /// The app without a window, on a scene, with playback following the seconds given to `frame`.
     fn app(scene: &str) -> Runtime<State> {
         let spec = AppSpec {
