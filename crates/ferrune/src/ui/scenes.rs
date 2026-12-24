@@ -624,7 +624,7 @@ pub const SCENES: &[Scene] = &[
     ("location", |s| places(s, true)),
     ("location-bubbles", |s| {
         places(s, true);
-        s.desktop.prefs.message_layout = crate::desktop::MessageLayout::Bubbles;
+        s.desktop.prefs.message_layout = MessageLayout::Bubbles;
         let room = session(s).room.as_mut().expect("home opens a room");
         room.items.set(3, shared_place("own", "@alice:example.org", "Alice", true));
     }),

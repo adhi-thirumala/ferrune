@@ -471,8 +471,9 @@ fn card(t: &Theme, event: &EventRow) -> El {
         .key(format!("{}-place", event.id))
         .role("group")
         .label(title(event))
-        .w_full()
-        .max_w(CARD_W)
+        // Its own width where there is room: a message bubble is only as wide as what it holds.
+        .w(CARD_W)
+        .max_w_full()
         .radius(12.0)
         .clip_rounded(12.0)
         .fill(t.bg_subtle_secondary)
@@ -1200,6 +1201,17 @@ mod tests {
         rt.update(|s, _| preview_sharing(s, until));
         settle(&mut rt);
         assert!(banner_shown(&rt) && rect(&rt, "live-location-stop").is_some() && rect(&rt, "live-location-reminder").is_some());
+    }
+
+    #[test]
+    fn cards_keep_their_width_in_message_bubbles() {
+        let rt = window("location-bubbles");
+        for key in ["pin-place", "own-place"] {
+            assert_eq!(rect(&rt, key).expect("a card")[2], CARD_W, "{key}");
+        }
+        let thread = window("location-thread");
+        let [_, _, width, _] = rect(&thread, "pin-place").expect("a card");
+        assert!(width < ui::room_info::PANEL_W, "a thread's card fits its panel: {width}");
     }
 
     #[test]
