@@ -46,7 +46,7 @@
             default = mkShell {
               packages = with pkgs; [
                 rustPlatform.bindgenHook pkg-config cmake
-                xdg-utils nfpm
+                xdg-utils nfpm act
               ] ++ lib.optional pkgs.stdenv.hostPlatform.isx86_64 pkgs.nasm;
 
               buildInputs = with pkgs; [ linuxHeaders glib libx11 libva ];
@@ -61,7 +61,7 @@
           # Xcode Command Line Tools' compiler and clang_rt.osx.
           default = pkgs.mkShellNoCC {
             packages = with pkgs; [
-              cmake pkg-config
+              cmake pkg-config act
             ] ++ lib.optional pkgs.stdenv.hostPlatform.isx86_64 pkgs.nasm;
           };
         });
