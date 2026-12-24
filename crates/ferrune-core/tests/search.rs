@@ -67,7 +67,7 @@ fn search<T>(device: &mut Device, query: SearchQuery, mut check: impl FnMut(&Sea
         device.model.search = None;
         device.send(Command::Search(SearchRequest::Start(query.clone())));
         let done = device.wait("search results", |m| {
-            m.search.as_ref().filter(|search| search.query == query).map(|search| check(search))
+            m.search.as_ref().filter(|search| search.query == query).map(&mut check)
         });
         if let Some(value) = done {
             return value;
