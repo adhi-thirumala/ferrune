@@ -54,6 +54,7 @@ const RINGTONE: &str = "notifications.ringtone";
 const RINGTONE_VOLUME: &str = "notifications.ringtone_volume";
 const URL_PREVIEWS: &str = "timeline.url_previews";
 const CLOSE_TO_TRAY: &str = "window.close_to_tray";
+const MAPS: &str = "privacy.maps";
 const RICH_TEXT: &str = "composer.rich_text";
 const FORMAT_BAR: &str = "composer.format_bar";
 const SPELLCHECK: &str = "composer.spellcheck";
@@ -169,6 +170,8 @@ pub struct Preferences {
     pub url_previews: bool,
     /// Closing the window keeps Ferrune running in the tray.
     pub close_to_tray: bool,
+    /// Load map tiles, which tells the map's server which places are looked at.
+    pub maps: bool,
     /// Write messages as rich text instead of Markdown.
     pub rich_text: bool,
     /// Show the composer's formatting toolbar.
@@ -217,6 +220,7 @@ impl Default for Preferences {
             previews: true,
             url_previews: true,
             close_to_tray: false,
+            maps: false,
             rich_text: false,
             format_bar: false,
             spellcheck: true,
@@ -344,6 +348,7 @@ impl Desktop {
             previews: store.get(PREVIEWS).unwrap_or(defaults.previews),
             url_previews: store.get(URL_PREVIEWS).unwrap_or(defaults.url_previews),
             close_to_tray: store.get(CLOSE_TO_TRAY).unwrap_or(defaults.close_to_tray),
+            maps: store.get(MAPS).unwrap_or(defaults.maps),
             rich_text: store.get(RICH_TEXT).unwrap_or(defaults.rich_text),
             format_bar: store.get(FORMAT_BAR).unwrap_or(defaults.format_bar),
             spellcheck: store.get(SPELLCHECK).unwrap_or(defaults.spellcheck),
@@ -374,6 +379,11 @@ impl Desktop {
             tray: None,
             badge: 0,
         }
+    }
+
+    /// The running app, for work that reports back; `None` in headless runs.
+    pub fn app(&self) -> Option<AppHandle<State>> {
+        self.app.clone()
     }
 
     /// The window is the one the person is using.
@@ -453,6 +463,7 @@ impl Desktop {
             (PREVIEWS, old.previews, new.previews),
             (URL_PREVIEWS, old.url_previews, new.url_previews),
             (CLOSE_TO_TRAY, old.close_to_tray, new.close_to_tray),
+            (MAPS, old.maps, new.maps),
             (RICH_TEXT, old.rich_text, new.rich_text),
             (FORMAT_BAR, old.format_bar, new.format_bar),
             (SPELLCHECK, old.spellcheck, new.spellcheck),

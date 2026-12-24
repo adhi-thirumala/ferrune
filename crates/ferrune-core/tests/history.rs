@@ -218,6 +218,9 @@ fn eventful_room(a: &mut Device, alice: &User, encrypted: bool) -> Arc<str> {
                              <a href=\"https://example.org/?q='&quot;\">fine</a><script>alert(6)</script>";
             room.send(RoomMessageEventContent::text_html("formatted fallback", formatted)).await.expect("formatted");
             room.send(RoomMessageEventContent::text_plain("<img src=x onerror=alert(7)> as plain text")).await.expect("plain");
+            send_raw(&room, "m.room.message", json!({
+                "msgtype": "m.location", "body": "The <b>bakery</b>", "geo_uri": "geo:51.5,-0.25;u=20",
+            })).await;
             let poll = send_raw(&room, "org.matrix.msc3381.poll.start", json!({
                 "org.matrix.msc1767.text": "Which cake?",
                 "org.matrix.msc3381.poll.start": {
@@ -292,7 +295,7 @@ fn exports_every_format_and_defuses_hostile_content() {
         "Who brings the cake?", "I will bring it", "(edited)", "Thanks!", "🎂", "Message deleted", "1 reply in thread",
         "Chocolate, please", "In the thread of", "&lt;script&gt;alert(&#39;xss&#39;)", "&lt;img src=x onerror=alert(7)&gt; as plain text", "<b>bold</b>", "Which cake?", "Lemon",
         "Unable to decrypt", "Alice &lt;img src=x onerror=alert(3)&gt;", "created the room", "cake.png",
-        "https://example.org/?q=", "Content-Security-Policy",
+        "The &lt;b&gt;bakery", "mlat=51.5&amp;mlon=-0.25", "https://example.org/?q=", "Content-Security-Policy",
     ] {
         assert!(html.contains(expected), "missing {expected:?}");
     }
@@ -302,7 +305,7 @@ fn exports_every_format_and_defuses_hostile_content() {
     let state = export(&mut a, options(ExportFormat::Text, "text"));
     let ExportState::Done { path, .. } = state else { panic!("{state:?}") };
     let text = std::fs::read_to_string(path.join("messages.txt")).expect("text");
-    for expected in [": Who brings the cake?\n", "I will bring it (edited)", "[In reply to ", "[Reactions: 🎂 ", "[Replies in thread: 1]", "[Message deleted]", "[Image: cake.png", "- Lemon (1 vote)"] {
+    for expected in [": Who brings the cake?\n", "I will bring it (edited)", "[In reply to ", "[Reactions: 🎂 ", "[Replies in thread: 1]", "[Message deleted]", "[Image: cake.png", "- Lemon (1 vote)", "[Location: 51.5, -0.25] The <b>bakery</b>"] {
         assert!(text.contains(expected), "missing {expected:?} in:\n{text}");
     }
 

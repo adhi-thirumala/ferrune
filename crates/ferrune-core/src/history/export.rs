@@ -43,7 +43,7 @@ use crate::{
     Event,
     convert::{convert_content, one_line},
     engine::Ctx,
-    vm::{Content, Media, RichText, TextKind},
+    vm::{Content, Location, Media, RichText, TextKind},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -222,8 +222,7 @@ pub(super) enum Body {
     Text { kind: TextKind, text: RichText, only_emoji: bool },
     File { kind: FileKind, media: Media, saved: Saved },
     Poll(Poll),
-    /// `place` is latitude and longitude.
-    Location { body: Arc<str>, place: Option<(f64, f64)> },
+    Location(Location),
     /// A change to the room.
     State(Arc<str>),
     /// Something else the timeline shows as a line.
@@ -284,8 +283,13 @@ impl Body {
                 }
                 out
             }
-            Body::Location { body, place: Some((lat, lon)) } => format!("[Location: {lat}, {lon}] {body}"),
-            Body::Location { body, place: None } => format!("[Location] {body}"),
+            Body::Location(location) => {
+                let about = location.description.as_ref().unwrap_or(&location.body);
+                match location.place {
+                    Some(place) => format!("[Location: {}, {}] {about}", place.latitude(), place.longitude()),
+                    None => format!("[Location] {about}"),
+                }
+            }
             Body::State(line) | Body::Note(line) => line.to_string(),
             Body::Undecryptable(why) => format!("[Unable to decrypt: {why}]"),
             Body::Redacted => "[Message deleted]".into(),
@@ -498,7 +502,7 @@ impl Exporter {
             Some(Content::Video(media)) => file(FileKind::Video, media),
             Some(Content::Audio(media)) => file(FileKind::Audio, media),
             Some(Content::File(media)) => file(FileKind::File, media),
-            Some(Content::Location { body, .. }) => Body::Location { body, place: place(item) },
+            Some(Content::Location(location)) => Body::Location(location),
             Some(Content::State { text, .. }) => Body::State(text),
             Some(Content::Redacted) => Body::Redacted,
             Some(other) => Body::Note(other.summary()),
@@ -637,15 +641,6 @@ fn quote_text(body: &Body, sender: &str) -> Arc<str> {
         Body::File { media, .. } => media.name.to_string(),
         body => body.plain(sender),
     })
-}
-
-/// Where a location message points.
-fn place(item: &Item) -> Option<(f64, f64)> {
-    let uri = item.content()?.get("geo_uri")?.as_str()?.strip_prefix("geo:")?;
-    let mut parts = uri.split([',', ';']);
-    let mut next = || parts.next()?.trim().parse::<f64>().ok();
-    let (lat, lon) = (next()?, next()?);
-    ((-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)).then_some((lat, lon))
 }
 
 fn zoned(ms: i64) -> ZonedDateTime {

@@ -173,9 +173,10 @@ fn body(out: &mut dyn Write, body: &Body, name: &str) -> io::Result<()> {
             }
             write!(out, "</ul><p class=\"note\">{}</p></div>", if poll.ended { "The poll has ended." } else { "The poll was still open." })
         }
-        Body::Location { body, place } => {
-            write!(out, "<div class=\"card\"><div><b>Location</b><br>{}", escape(body))?;
-            if let Some((lat, lon)) = place {
+        Body::Location(location) => {
+            write!(out, "<div class=\"card\"><div><b>Location</b><br>{}", escape(location.description.as_ref().unwrap_or(&location.body)))?;
+            if let Some(place) = location.place {
+                let (lat, lon) = (place.latitude(), place.longitude());
                 write!(
                     out,
                     "<br><a href=\"https://www.openstreetmap.org/?mlat={lat}&amp;mlon={lon}#map=16/{lat}/{lon}\" \

@@ -9,6 +9,7 @@
 mod app;
 mod desktop;
 mod icons;
+mod locator;
 mod media;
 mod secrets;
 mod sounds;

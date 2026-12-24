@@ -13,7 +13,7 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
-        search, spaces, time,
+        location, search, spaces, time,
         widgets::{avatar, badge, dot, field, icon_button},
     },
 };
@@ -97,6 +97,9 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
     if let Some(banner) = security_banner(t, session) {
         panel = panel.child(banner);
     }
+    if let Some(reminder) = location::reminder(session, t) {
+        panel = panel.child(reminder);
+    }
     panel.child(list(s, session, t))
 }
 
@@ -142,7 +145,7 @@ fn chip(t: &Theme, session: &Session, filter: RoomFilter) -> El {
 fn security_banner(t: &Theme, session: &Session) -> Option<El> {
     let security = session.security;
     let (title, body, action, open): (&str, &str, &str, fn(&mut State)) = match (security.trust, security.recovery) {
-        (DeviceTrust::Unverified, _) if security.has_other_devices || security.recovery != Recovery::Disabled => (
+        (DeviceTrust::Unverified, _) => (
             "Verify this device",
             "Verify to access your encrypted message history and show other users you trust this device.",
             "Verify",
