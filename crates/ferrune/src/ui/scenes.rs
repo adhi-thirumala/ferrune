@@ -348,6 +348,34 @@ pub const SCENES: &[Scene] = &[
     }),
     ("layout-bubbles", bubbles),
     ("thread", thread),
+    // Finding one's way in the timeline
+    ("unread-divider", |s| crate::ui::navigate::scenes::unread(s, 6)),
+    ("unread-pill", |s| crate::ui::navigate::scenes::unread(s, 60)),
+    ("jump-highlight", crate::ui::navigate::scenes::history),
+    ("unread-divider-compact", |s| {
+        s.desktop.prefs.compact_messages = true;
+        crate::ui::navigate::scenes::unread(s, 6);
+    }),
+    ("unread-divider-irc", |s| {
+        s.desktop.prefs.message_layout = MessageLayout::Irc;
+        crate::ui::navigate::scenes::unread(s, 6);
+    }),
+    ("unread-divider-bubbles", |s| {
+        s.desktop.prefs.message_layout = MessageLayout::Bubbles;
+        crate::ui::navigate::scenes::unread(s, 6);
+    }),
+    ("jump-highlight-irc", |s| {
+        s.desktop.prefs.message_layout = MessageLayout::Irc;
+        crate::ui::navigate::scenes::history(s);
+    }),
+    ("jump-highlight-bubbles", |s| {
+        s.desktop.prefs.message_layout = MessageLayout::Bubbles;
+        crate::ui::navigate::scenes::history(s);
+        let room = session(s).room.as_mut().expect("home opens a room");
+        let own = message("m40", "@alice:example.org", "Alice", 160, "Raised it by one step, please have another look.");
+        let at = room.items.iter().position(|row| crate::app::event(row).is_some_and(|e| &*e.id == "m40")).expect("m40 in history");
+        room.items.set(at, Arc::new(TimelineRow::Event(Box::new(own))));
+    }),
     ("compose-menu", |s| {
         home(s);
         session(s).compose_menu = true;
@@ -1029,7 +1057,7 @@ fn add_poll(s: &mut State, id: &str, poll: Poll) {
     room.version += 1;
 }
 
-fn message(id: &str, sender: &str, name: &str, minutes_ago: i64, body: &str) -> EventRow {
+pub fn message(id: &str, sender: &str, name: &str, minutes_ago: i64, body: &str) -> EventRow {
     EventRow {
         id: id.into(),
         item: ItemKey::preview(id),
@@ -1157,7 +1185,7 @@ fn stickers_manage(s: &mut State) {
     crate::ui::stickers::open_manage(s);
 }
 
-fn home(s: &mut State) {
+pub fn home(s: &mut State) {
     let rooms: Vector<Arc<RoomSummary>> = [
         summary("!design:example.org", "Design", "Shipped the new room list 🎉", Some("Bob"), 2, 3, 1),
         summary("!bob:example.org", "Bob", "Lunch at 1?", None, 14, 1, 0),
@@ -1236,6 +1264,8 @@ fn home(s: &mut State) {
                 favourite: false,
                 low_priority: false,
                 notify: NotifyMode::Default,
+                unread_messages: 0,
+                unread_mentions: 0,
                 pinned: Box::new([]),
                 perms: Permissions { invite: true, kick: true, ban: true, edit_details: true, pin: true },
             }),
@@ -1262,6 +1292,7 @@ fn home(s: &mut State) {
             drop_hover: false,
             is_thread: false,
             right: RightPanel::default(),
+            nav: Default::default(),
         }),
         security: Security::default(),
         verification: None,

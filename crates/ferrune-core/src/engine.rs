@@ -25,7 +25,7 @@ use tracing::{error, warn};
 
 use crate::{
     AuthRequest, AuthUpdate, Command, Config, Event, Privacy, Sink, SyncStatus, auth, crypto::Crypto, media, rooms::RoomList, secrets::Paths,
-    settings::Settings, timeline::OpenRoom, vm::Account,
+    settings::Settings, timeline::{OpenRoom, Report}, vm::Account,
     directory, room_admin,
     history::History,
     knocks::Knocks,
@@ -127,6 +127,8 @@ pub(crate) enum Internal {
     SessionRevoked(String),
     /// The selected space's rooms changed; `None` lifts the room list's space narrowing.
     SpaceRooms(Option<SpaceRooms>),
+    /// A task of the open room's timeline `generation` has something to report.
+    Timeline { generation: u64, report: Report },
 }
 
 /// The work of one context: cancelled, and waited for, when its session ends.
@@ -307,6 +309,13 @@ pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedRe
                         session.rooms.set_space(rooms);
                     }
                 }
+                Internal::Timeline { generation, report } => {
+                    if let Phase::Active(session) = &mut phase
+                        && let Some(open) = &mut session.open
+                    {
+                        open.report(generation, report).await;
+                    }
+                }
             },
         }
     }
@@ -395,21 +404,13 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
             });
         }
         Command::VisibleRooms(ids) => session.rooms.set_visible(&session.sync, ids),
-        Command::OpenRoom(id) => {
-            session.open = None;
-            session.features.stickers.set_room(None);
-            match session.client.get_room(&room_id(&id)) {
-                Some(room) => {
-                    session.features.knocks.watch_room(&room);
-                    session.rooms.set_open(&session.sync, Some(id));
-                    let room = room.clone();
-                    session.open = Some(OpenRoom::open(ctx.clone(), room.clone()).await);
-                    session.features.stickers.set_room(Some(room));
-                }
-                None => {
-                    session.features.knocks.unwatch();
-                    ctx.error("Couldn't open room", "unknown room");
-                }
+        Command::OpenRoom(id) => open_room(ctx, session, id).await,
+        Command::JumpTo { room, event } => {
+            if session.open.as_ref().is_none_or(|open| open.id() != &*room) {
+                open_room(ctx, session, room.clone()).await;
+            }
+            if let Some(open) = &mut session.open {
+                open.handle(Command::JumpTo { room, event }).await;
             }
         }
         Command::CloseRoom => {
@@ -509,6 +510,23 @@ async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command
                 Some(open) => open.handle(command).await,
                 None => warn!("dropping {command:?}: no open room"),
             }
+        }
+    }
+}
+
+async fn open_room(ctx: &Arc<Ctx>, session: &mut Session, id: Arc<str>) {
+    session.open = None;
+    session.features.stickers.set_room(None);
+    match session.client.get_room(&room_id(&id)) {
+        Some(room) => {
+            session.features.knocks.watch_room(&room);
+            session.rooms.set_open(&session.sync, Some(id));
+            session.open = Some(OpenRoom::open(ctx.clone(), room.clone()).await);
+            session.features.stickers.set_room(Some(room));
+        }
+        None => {
+            session.features.knocks.unwatch();
+            ctx.error("Couldn't open room", "unknown room");
         }
     }
 }
