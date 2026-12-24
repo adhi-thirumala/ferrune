@@ -14,5 +14,8 @@ testing = []
 jiff.workspace = true
 tracing.workspace = true
 
+[dev-dependencies]
+ferrune-l10n = { path = ".", features = ["testing"] }
+
 [lints]
 workspace = true

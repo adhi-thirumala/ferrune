@@ -23,7 +23,7 @@ pub const PO: &str = "crates/ferrune-l10n/po";
 const TEMPLATE: &str = "ferrune.pot";
 
 /// The least a removed message has to look like a new one for its translation to be kept as
-/// fuzzy: the share of characters they have in common.
+/// fuzzy: the share of their letter pairs that both have.
 const ALIKE: f64 = 0.6;
 
 /// How to fix a template or PO file that is behind the sources.
@@ -148,7 +148,7 @@ fn changed<'a>(removed: &'a [Entry], message: &Entry) -> Option<&'a Entry> {
     removed
         .iter()
         .filter(|old| old.is_translated() && old.plural.is_some() == message.plural.is_some())
-        .map(|old| (old, strsim::normalized_levenshtein(&old.id, &message.id)))
+        .map(|old| (old, strsim::sorensen_dice(&old.id, &message.id)))
         .filter(|(_, likeness)| *likeness >= ALIKE)
         .max_by(|(_, a), (_, b)| a.total_cmp(b))
         .map(|(old, _)| old)

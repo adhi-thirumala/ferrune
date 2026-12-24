@@ -1770,6 +1770,7 @@ dependencies = [
 name = "ferrune-l10n"
 version = "0.1.0"
 dependencies = [
+ "ferrune-l10n",
  "jiff",
  "tracing",
 ]

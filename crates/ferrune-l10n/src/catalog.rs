@@ -52,3 +52,43 @@ pub(crate) fn of(language: Language) -> Option<&'static Catalog> {
     let source = language.po()?;
     Some(CATALOGS[language as usize].get_or_init(|| Catalog::read(source, language)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flawed_and_outdated_translations_are_left_out() {
+        let catalog = Catalog::read(
+            r#"
+            msgid "{who} left"
+            msgstr "{who} ist weg"
+
+            msgid "{who} joined"
+            msgstr "{wer} ist da"
+
+            #, fuzzy
+            msgid "Leave"
+            msgstr "Links"
+
+            msgid "Open"
+            msgstr ""
+
+            msgid "{n} file"
+            msgid_plural "{n} files"
+            msgstr[0] "{n} Datei"
+            "#,
+            Language::German,
+        );
+        assert_eq!(catalog.text(None, "{who} left"), Some("{who} ist weg"));
+        for text in ["{who} joined", "Leave", "Open"] {
+            assert_eq!(catalog.text(None, text), None, "{text}");
+        }
+        assert_eq!(catalog.plural(None, "{n} file", 0), None, "German has two forms");
+    }
+
+    #[test]
+    fn a_broken_file_leaves_english() {
+        assert!(Catalog::read("msgid \"Open\"", Language::German).texts.is_empty());
+    }
+}

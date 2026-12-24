@@ -30,6 +30,8 @@ Implemented today:
   joining by room ID, alias, or `matrix:` / matrix.to link.
 - End-to-end encryption: emoji device verification, recovery-key setup and restore, key backup
   status, key export and import, and verification of other sessions.
+- Interface in English, German, French, Spanish, Brazilian Portuguese, Polish and Japanese,
+  following the system or chosen in Settings (translation in progress).
 - Settings: profile, password, devices and sessions, push rules and keywords, ignored users,
   account deactivation, and OAuth account pages.
 - Calls: voice and video calls over MatrixRTC with a LiveKit SFU, end-to-end encrypted media,
@@ -43,7 +45,7 @@ Full Element parity remains the goal.
 
 ## Architecture
 
-The workspace has three crates with a strict boundary:
+The workspace's crates have a strict boundary:
 
 - **`crates/ferrune-core`** — the engine. It depends on matrix-rust-sdk, Tokio, and
   `ferrune-call`, never on Rune. It owns the `Client` on a private multi-thread Tokio runtime, so
@@ -57,6 +59,10 @@ The workspace has three crates with a strict boundary:
   encryption, platform audio devices, camera capture, and screen capture on Linux, macOS, and
   Windows. It depends on neither Rune nor matrix-rust-sdk; `ferrune-core` owns who is in a call
   and the media keys.
+- **`crates/ferrune-l10n`** — localization, used by the engine and the application: message
+  lookup, plural rules, dates, and the translations as PO files. Its documentation says how to
+  write and translate messages. **`crates/ferrune-l10n-tool`** extracts the messages from the
+  sources and checks the translations.
 - **`crates/ferrune`** — the Rune application. `app.rs` holds the UI state and applies engine
   events; `theme.rs` carries the Compound tokens and type scale; `icons.rs` the Compound icons;
   `ui/` the shell, room list, room view, message rows, call view, thread and room-info panels,
@@ -167,7 +173,19 @@ cargo run -p ferrune -- --snap target/snaps/home.png --scene home --size 1280x82
 cargo run -p ferrune -- --snap target/snaps/login.png --scene login --size 1280x820
 ```
 
+Scenes are in English unless `FERRUNE_LANG` names another language, such as `FERRUNE_LANG=de`.
 Pass `--tree target/snaps/home.json` alongside `--snap` to dump the element tree for inspection.
+
+### Translations
+
+`cargo test --workspace` fails when a message in the sources isn't in the translation template or a
+translation is broken. After changing messages, bring the files in `crates/ferrune-l10n/po/` up to
+date; `check` runs the same checks on their own:
+
+```sh
+cargo run -p ferrune-l10n-tool -- update
+cargo run -p ferrune-l10n-tool -- check
+```
 
 ### Local homeserver
 
