@@ -178,6 +178,10 @@ pub const SCENES: &[Scene] = &[
     }),
     ("lightbox-video", video),
     ("voice-message", voice_messages),
+    ("voice-message-bubbles", |s| {
+        voice_messages(s);
+        s.desktop.prefs.message_layout = MessageLayout::Bubbles;
+    }),
     ("audio-file", audio_files),
     ("voice-recording", |s| {
         home(s);
@@ -1442,6 +1446,7 @@ fn bubbles(s: &mut State) {
         width: Some(640),
         height: Some(360),
         duration_ms: None,
+        voice: None,
         caption: Some(RichText::plain_text("The new room list")),
     });
     media.reactions = Box::new([Reaction { key: "🎉".into(), count: 2, mine: true, senders: Box::new(["@alice:example.org".into()]) }]);

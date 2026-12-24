@@ -831,7 +831,10 @@ fn content(s: &State, t: &Theme, view: &RoomView, event: &EventRow, style: &RowS
         }
         Content::Image(media) | Content::Sticker(media) => image(s, t, event, media, false, style, ink),
         Content::Video(media) => image(s, t, event, media, true, style, ink),
-        Content::Audio(media) => player::audio(s, t, view, event, media),
+        Content::Audio(media) => col()
+            .gap(4.0)
+            .child(player::audio(s, t, view, event, media))
+            .children(media.caption.as_ref().map(|caption| rich_text_in(t, caption, ink, style.layout.text()))),
         Content::File(media) => file(t, media),
         Content::Location { body } => location::content(s, t, view, event, body),
         Content::Poll(poll) => polls::content(s, t, view, event, poll),

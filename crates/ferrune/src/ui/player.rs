@@ -535,9 +535,6 @@ pub fn audio(s: &State, t: &Theme, view: &RoomView, event: &EventRow, media: &Me
                 .children(media.voice.is_some().then(|| message::download_button(t, &format!("{}-save", event.id), media, 28.0))),
         );
     }
-    if let Some(caption) = &media.caption {
-        column = column.child(message::rich_text(t, caption, t.text_primary));
-    }
     column
 }
 
@@ -829,7 +826,7 @@ mod tests {
     #[ignore = "needs GStreamer"]
     fn keys_control_the_open_video() {
         let mut app = app("lightbox-video");
-        let mut press = |app: &mut Runtime<State>, key: Key, clock: f64| {
+        let press = |app: &mut Runtime<State>, key: Key, clock: f64| {
             app.key(key.into());
             app.frame(clock);
         };
