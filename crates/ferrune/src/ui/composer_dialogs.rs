@@ -1,6 +1,7 @@
 //! The composer's dialogs: adding a link, unknown commands, and what the commands `/help`
 //! and `/topic` show.
 
+use ferrune_l10n::tr;
 use rune::{El, ScrollSpec, TextEdit, Tx, col, row, text};
 use rune_kit::Dialog;
 
@@ -22,10 +23,10 @@ pub fn build(s: &State, session: &Session, t: &Theme, dialog: &ComposerDialog, l
         ComposerDialog::UnknownCommand { name, .. } => unknown(t, name, layer),
         ComposerDialog::Help => help(session, t, layer),
         ComposerDialog::Topic(topic) => {
-            let topic = topic.as_deref().unwrap_or("This room has no topic.");
+            let topic = topic.as_deref().unwrap_or(tr!("This room has no topic."));
             let body = text(topic).font(font::BODY_MD).color(t.text_primary).wrap().selectable(true);
-            let ok = button(t, "topic-close", "OK", Kind::Primary, false).on_press(close);
-            show(t, "topic", "Room topic", body, row().w_full().justify_end().child(ok), layer);
+            let ok = button(t, "topic-close", tr!("OK"), Kind::Primary, false).on_press(close);
+            show(t, "topic", tr!("Room topic"), body, row().w_full().justify_end().child(ok), layer);
         }
     }
 }
@@ -65,30 +66,30 @@ fn link(t: &Theme, exists: bool, label: &TextEdit, url: &TextEdit, layer: &mut V
         .w_full()
         .gap(16.0)
         .child(
-            col().gap(6.0).child(caption("Text")).child(
-                field(t, "link-text", label, "Text", font::BODY_MD)
+            col().gap(6.0).child(caption(tr!(ctx: "link", "Text"))).child(
+                field(t, "link-text", label, tr!(ctx: "link", "Text"), font::BODY_MD)
                     .on_edit_opt(|s: &mut State| link_fields(s).map(|fields| fields.0))
                     .on_submit(|_: &mut State, tx: &mut Tx| tx.focus("link-url", false)),
             ),
         )
         .child(
-            col().gap(6.0).child(caption("Link")).child(
+            col().gap(6.0).child(caption(tr!(ctx: "link", "Link"))).child(
                 field(t, "link-url", url, "https://", font::BODY_MD)
-                    .label("Link")
+                    .label(tr!(ctx: "link", "Link"))
                     .on_edit_opt(|s: &mut State| link_fields(s).map(|fields| fields.1))
                     .on_submit(|s: &mut State, tx: &mut Tx| set_link(s, true, tx)),
             ),
         );
     let mut footer = row().w_full().gap(8.0).justify_end();
     if exists {
-        footer = footer.child(button(t, "link-remove", "Remove", Kind::Tertiary, false).on_press(|s: &mut State, tx: &mut Tx| set_link(s, false, tx)));
+        footer = footer.child(button(t, "link-remove", tr!("Remove"), Kind::Tertiary, false).on_press(|s: &mut State, tx: &mut Tx| set_link(s, false, tx)));
     }
     let save = match ready {
-        true => button(t, "link-save", "Save", Kind::Primary, false).on_press(|s: &mut State, tx: &mut Tx| set_link(s, true, tx)),
-        false => button_disabled(t, "link-save", "Save", false),
+        true => button(t, "link-save", tr!("Save"), Kind::Primary, false).on_press(|s: &mut State, tx: &mut Tx| set_link(s, true, tx)),
+        false => button_disabled(t, "link-save", tr!("Save"), false),
     };
-    let footer = footer.child(button(t, "link-cancel", "Cancel", Kind::Secondary, false).on_press(close)).child(save);
-    show(t, "link", if exists { "Edit link" } else { "Create a link" }, body, footer, layer);
+    let footer = footer.child(button(t, "link-cancel", tr!("Cancel"), Kind::Secondary, false).on_press(close)).child(save);
+    show(t, "link", if exists { tr!("Edit link") } else { tr!("Create a link") }, body, footer, layer);
 }
 
 /// Writes the dialog's link into the composer it was opened from, or takes the link away.
@@ -114,9 +115,9 @@ fn unknown(t: &Theme, name: &str, layer: &mut Vec<El>) {
     let body = col()
         .w_full()
         .gap(12.0)
-        .child(line(format!("Unrecognised command: /{name}")))
-        .child(line("You can use /help to list available commands. Did you mean to send this as a message?".into()))
-        .child(line("Hint: Begin your message with // to start it with a slash.".into()).color(t.text_secondary));
+        .child(line(tr!("Unrecognised command: /{name}", name)))
+        .child(line(tr!("You can use /help to list available commands. Did you mean to send this as a message?").into()))
+        .child(line(tr!("Hint: Begin your message with // to start it with a slash.").into()).color(t.text_secondary));
     let dismiss = |s: &mut State, tx: &mut Tx| {
         if let Some(ComposerDialog::UnknownCommand { view, .. }) = take(s) {
             back_to(s, &view, tx);
@@ -126,27 +127,27 @@ fn unknown(t: &Theme, name: &str, layer: &mut Vec<El>) {
         .w_full()
         .gap(8.0)
         .justify_end()
-        .child(button(t, "unknown-command-cancel", "Cancel", Kind::Secondary, false).on_press(dismiss))
-        .child(button(t, "unknown-command-send", "Send as message", Kind::Primary, false).on_press(|s: &mut State, tx: &mut Tx| {
+        .child(button(t, "unknown-command-cancel", tr!("Cancel"), Kind::Secondary, false).on_press(dismiss))
+        .child(button(t, "unknown-command-send", tr!("Send as message"), Kind::Primary, false).on_press(|s: &mut State, tx: &mut Tx| {
             if let Some(ComposerDialog::UnknownCommand { view, .. }) = take(s) {
                 composer::send_as_message(s, &view, tx);
                 back_to(s, &view, tx);
             }
         }));
-    show(t, "unknown-command", "Unknown command", body, footer, layer);
+    show(t, "unknown-command", tr!("Unknown command"), body, footer, layer);
 }
 
 fn help(session: &Session, t: &Theme, layer: &mut Vec<El>) {
     let perms = session.room.as_ref().and_then(|room| room.details.as_ref()).map(|details| details.perms).unwrap_or_default();
     let mut body = col().key("command-list").w_full().h(480.0).gap(4.0).scroll(ScrollSpec::default());
     for (category, title) in Category::ALL {
-        body = body.child(text(title).role("heading").font(font::BODY_MD_SEMI).color(t.text_primary).pt(12.0).pb(4.0));
+        body = body.child(text(title.tr()).role("heading").font(font::BODY_MD_SEMI).color(t.text_primary).pt(12.0).pb(4.0));
         for command in COMMANDS.iter().filter(|command| command.category == category) {
             let color = if command.is_allowed(&perms) { t.text_primary } else { t.text_disabled };
             let names: Vec<String> = command.aliases.iter().map(|alias| format!("/{alias}")).collect();
-            let mut description = col().grow(1.0).shrink().child(text(command.description).font(font::BODY_MD).color(t.text_secondary).wrap());
+            let mut description = col().grow(1.0).shrink().child(text(command.description.tr()).font(font::BODY_MD).color(t.text_secondary).wrap());
             if !names.is_empty() {
-                description = description.child(text(format!("Aliases: {}", names.join(", "))).font(font::BODY_SM).color(t.text_secondary));
+                description = description.child(text(tr!("Aliases: {names}", names = names.join(", "))).font(font::BODY_SM).color(t.text_secondary));
             }
             body = body.child(
                 row()
@@ -158,5 +159,5 @@ fn help(session: &Session, t: &Theme, layer: &mut Vec<El>) {
             );
         }
     }
-    Dialog::new("command-help", "Commands").open(true).body_padded(true).width(640.0).fit().on_close(close).child(body).build(&t.kit(), layer);
+    Dialog::new("command-help", tr!("Commands")).open(true).body_padded(true).width(640.0).fit().on_close(close).child(body).build(&t.kit(), layer);
 }

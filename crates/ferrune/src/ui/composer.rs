@@ -10,6 +10,7 @@ use ferrune_core::{
     AttachmentUpdate, Command, Draft, DraftMode, DraftRequest, DraftUpdate, MessageBody, RestoredDraft, RestoredMode, UploadSource,
     vm::{Content, EventRow, TextKind, TimelineRow},
 };
+use ferrune_l10n::tr;
 use rune::{Block, ClipboardContent, Color, Cursor, El, FileDialogOptions, Key, KeyEvent, Mods, RichStyle, TextEdit, Tx, col, el, icon, row, text, text_input};
 
 use crate::{
@@ -462,14 +463,14 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
     let id = view.id.clone();
     let encrypted = session.room.as_ref().and_then(|room| room.details.as_ref()).is_some_and(|d| d.encrypted);
     let placeholder = match (&view.mode, view.is_thread, encrypted) {
-        (ComposerMode::Edit { row, .. }, ..) if event(row).is_some_and(|e| !matches!(e.content, Content::Text { .. })) => "Edit caption",
-        (ComposerMode::Edit { .. }, ..) => "Edit message",
-        (_, true, true) => "Reply to encrypted thread…",
-        (_, true, false) => "Reply to thread…",
-        (ComposerMode::Reply(_), false, true) => "Send an encrypted reply…",
-        (ComposerMode::Reply(_), false, false) => "Send a reply…",
-        (ComposerMode::Normal, false, true) => "Send an encrypted message…",
-        (ComposerMode::Normal, false, false) => "Send a message…",
+        (ComposerMode::Edit { row, .. }, ..) if event(row).is_some_and(|e| !matches!(e.content, Content::Text { .. })) => tr!("Edit caption"),
+        (ComposerMode::Edit { .. }, ..) => tr!("Edit message"),
+        (_, true, true) => tr!("Reply to encrypted thread…"),
+        (_, true, false) => tr!("Reply to thread…"),
+        (ComposerMode::Reply(_), false, true) => tr!("Send an encrypted reply…"),
+        (ComposerMode::Reply(_), false, false) => tr!("Send a reply…"),
+        (ComposerMode::Normal, false, true) => tr!("Send an encrypted message…"),
+        (ComposerMode::Normal, false, false) => tr!("Send a message…"),
     };
     let padding = if view.is_thread { 12.0 } else { 16.0 };
     let mut column = col().px(padding).pb(padding).pt(4.0).gap(4.0);
@@ -512,20 +513,20 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
         .on_submit(move |s: &mut State, tx: &mut Tx| send(s, &on_submit, tx));
 
     let (target, thread) = (id.clone(), view.is_thread);
-    let emoji = icon_button(t, &key(thread, "emoji-button"), &icons::REACTION, "Emoji", 32.0).on_press(move |s: &mut State, tx: &mut Tx| {
+    let emoji = icon_button(t, &key(thread, "emoji-button"), &icons::REACTION, tr!("Emoji"), 32.0).on_press(move |s: &mut State, tx: &mut Tx| {
         emoji_picker::open(s, emoji_picker::Target::Composer { view: target.clone(), thread }, tx);
     });
     let target = id.clone();
-    let attach = icon_button(t, &key(thread, "attach"), &icons::ATTACHMENT, "Attach files", 32.0).on_press(move |_: &mut State, tx: &mut Tx| {
+    let attach = icon_button(t, &key(thread, "attach"), &icons::ATTACHMENT, tr!("Attach files"), 32.0).on_press(move |_: &mut State, tx: &mut Tx| {
         let target = target.clone();
         tx.open_files(FileDialogOptions::default(), move |s: &mut State, answer, _: &mut Tx| match answer {
             Ok(Some(paths)) => uploads::stage(s, &target, paths.into_iter().map(UploadSource::File).collect()),
             Ok(None) => {}
-            Err(err) => s.toast(format!("Couldn't open the file chooser: {err}"), true),
+            Err(err) => s.toast(tr!("Couldn't open the file chooser: {err}", err), true),
         });
     });
     let shown = prefs.format_bar;
-    let mut formatting = icon_button(t, &key(thread, "format-toggle"), &icons::TEXT_FORMATTING, if shown { "Hide formatting" } else { "Show formatting" }, 32.0)
+    let mut formatting = icon_button(t, &key(thread, "format-toggle"), &icons::TEXT_FORMATTING, if shown { tr!("Hide formatting") } else { tr!("Show formatting") }, 32.0)
         .a11y_selected(shown)
         .on_press(|s: &mut State, tx: &mut Tx| {
             let shown = s.desktop.prefs.format_bar;
@@ -577,9 +578,9 @@ fn send_button(t: &Theme, view: &RoomView) -> El {
     let editing = matches!(view.mode, ComposerMode::Edit { .. });
     let ready = editing || !view.composer.text.trim().is_empty();
     let label = match (editing, view.is_thread) {
-        (true, _) => "Save changes",
-        (false, true) => "Send reply",
-        (false, false) => "Send message",
+        (true, _) => tr!("Save changes"),
+        (false, true) => tr!("Send reply"),
+        (false, false) => tr!("Send message"),
     };
     let id = view.id.clone();
     el().key(key(view.is_thread, "send"))
@@ -603,7 +604,7 @@ fn toolbar(t: &Theme, view: &RoomView) -> El {
     let buttons = Format::ALL.into_iter().map(|format| {
         let active = format::is_active(&view.composer, format);
         let id = view.id.clone();
-        let button = icon_button(t, &key(view.is_thread, &format!("format-{format:?}")), format.icon(), format.label(), 26.0)
+        let button = icon_button(t, &key(view.is_thread, &format!("format-{format:?}")), format.icon(), format.label().tr(), 26.0)
             .help(format.help())
             .a11y_selected(active)
             .on_press(move |s: &mut State, tx: &mut Tx| apply_format(s, &id, format, tx));
@@ -614,8 +615,8 @@ fn toolbar(t: &Theme, view: &RoomView) -> El {
         .key(key(view.is_thread, "format-mode"))
         .role("switch")
         .checked(rich)
-        .label("Rich text editor")
-        .help(if rich { "Switch to Markdown" } else { "Switch to the rich text editor" })
+        .label(tr!("Rich text editor"))
+        .help(if rich { tr!("Switch to Markdown") } else { tr!("Switch to the rich text editor") })
         .focusable(true)
         .cursor(Cursor::Pointer)
         .h(24.0)
@@ -623,7 +624,7 @@ fn toolbar(t: &Theme, view: &RoomView) -> El {
         .radius(6.0)
         .center()
         .hover_fill(t.bg_tertiary_hovered)
-        .child(text(if rich { "Rich text" } else { "Markdown" }).font(font::BODY_XS).color(t.text_secondary))
+        .child(text(if rich { tr!("Rich text") } else { "Markdown" }).font(font::BODY_XS).color(t.text_secondary))
         .on_press(move |s: &mut State, tx: &mut Tx| {
             set_rich(s, !rich, tx);
             tx.focus(composer.clone(), false);
@@ -631,7 +632,7 @@ fn toolbar(t: &Theme, view: &RoomView) -> El {
     row()
         .key(key(view.is_thread, "format-bar"))
         .role("toolbar")
-        .label("Formatting")
+        .label(tr!("Formatting"))
         .px(6.0)
         .py(4.0)
         .center_y()
@@ -649,8 +650,8 @@ fn mode_banner(t: &Theme, view: &RoomView) -> Option<El> {
     };
     let event = event(target)?;
     let title = match view.mode {
-        ComposerMode::Edit { .. } => "Editing".to_owned(),
-        _ => format!("Replying to {}", event.sender_name),
+        ComposerMode::Edit { .. } => tr!("Editing").to_owned(),
+        _ => tr!("Replying to {name}", name = event.sender_name),
     };
     let id = view.id.clone();
     Some(
@@ -665,7 +666,7 @@ fn mode_banner(t: &Theme, view: &RoomView) -> Option<El> {
             .child(icon(glyph, 16.0).color(t.icon_secondary))
             .child(text(title).font(font::BODY_SM_SEMI).color(t.text_primary))
             .child(text(event.content.summary().to_string()).font(font::BODY_SM).color(t.text_secondary).grow(1.0).shrink().truncate())
-            .child(icon_button(t, &key(view.is_thread, "composer-mode-cancel"), &icons::CLOSE, "Cancel", 24.0).on_press(move |s: &mut State| cancel_mode(s, &id))),
+            .child(icon_button(t, &key(view.is_thread, "composer-mode-cancel"), &icons::CLOSE, tr!("Cancel"), 24.0).on_press(move |s: &mut State| cancel_mode(s, &id))),
     )
 }
 
@@ -705,7 +706,7 @@ pub fn drop_target(column: El, t: &Theme, view: &RoomView) -> El {
                     .fill(t.bg_canvas.alpha(0.92))
                     .border(2.0, t.border_accent_subtle)
                     .child(el().size(64.0, 64.0).radius(32.0).center().fill(t.bg_accent_subtle).child(icon(&icons::ATTACHMENT, 32.0).color(t.icon_accent)))
-                    .child(text("Drop file here to upload").font(font::HEADING_SM).color(t.text_primary)),
+                    .child(text(tr!("Drop file here to upload")).font(font::HEADING_SM).color(t.text_primary)),
             ),
     )
 }

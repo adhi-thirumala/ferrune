@@ -9,6 +9,7 @@ use ferrune_core::{
     AvatarSource, BodyText, Command, MessageBody, Moderation, RoomAction, RoomEdit, RoomSettingsRequest, SettingsRequest,
     escape_html, vm::Permissions,
 };
+use ferrune_l10n::{Msg, msg, tr};
 use rune::{FileDialogOptions, Tx};
 use ruma::UserId;
 
@@ -30,20 +31,20 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [(Category, &'static str); 4] = [
-        (Category::Messages, "Messages"),
-        (Category::Actions, "Actions"),
-        (Category::Admin, "Admin"),
-        (Category::Advanced, "Advanced"),
+    pub const ALL: [(Category, Msg); 4] = [
+        (Category::Messages, msg!(ctx: "command category", "Messages")),
+        (Category::Actions, msg!(ctx: "command category", "Actions")),
+        (Category::Admin, msg!(ctx: "command category", "Admin")),
+        (Category::Advanced, msg!(ctx: "command category", "Advanced")),
     ];
 }
 
 pub struct SlashCommand {
     pub name: &'static str,
     pub aliases: &'static [&'static str],
-    /// The arguments as `/help` shows them; optional ones are in square brackets.
-    pub args: &'static str,
-    pub description: &'static str,
+    /// The arguments as `/help` shows them, if it takes any; optional ones are in square brackets.
+    pub args: Option<Msg>,
+    pub description: Msg,
     pub category: Category,
     /// Whether the room's power levels let the user run it.
     allowed: fn(&Permissions) -> bool,
@@ -80,8 +81,8 @@ const fn anyone(_: &Permissions) -> bool {
 
 const fn command(
     name: &'static str,
-    args: &'static str,
-    description: &'static str,
+    args: Option<Msg>,
+    description: Msg,
     category: Category,
     allowed: fn(&Permissions) -> bool,
     run: Run,
@@ -104,50 +105,50 @@ impl SlashCommand {
 
     pub fn usage(&self) -> String {
         match self.args {
-            "" => format!("/{}", self.name),
-            args => format!("/{} {args}", self.name),
+            None => format!("/{}", self.name),
+            Some(args) => format!("/{} {}", self.name, args.tr()),
         }
     }
 }
 
 pub static COMMANDS: &[SlashCommand] = &[
-    command("me", "<message>", "Displays action", Category::Messages, anyone, Run::Message(|args| (!args.text.is_empty()).then(|| args.body.emote()))),
-    command("shrug", "[<message>]", "Prepends ¯\\_(ツ)_/¯ to a plain-text message", Category::Messages, anyone, Run::Message(|args| prefixed("¯\\_(ツ)_/¯", args))),
-    command("tableflip", "[<message>]", "Prepends (╯°□°）╯︵ ┻━┻ to a plain-text message", Category::Messages, anyone, Run::Message(|args| prefixed("(╯°□°）╯︵ ┻━┻", args))),
-    command("unflip", "[<message>]", "Prepends ┬──┬ ノ( ゜-゜ノ) to a plain-text message", Category::Messages, anyone, Run::Message(|args| prefixed("┬──┬ ノ( ゜-゜ノ)", args))),
-    command("lenny", "[<message>]", "Prepends ( ͡° ͜ʖ ͡°) to a plain-text message", Category::Messages, anyone, Run::Message(|args| prefixed("( ͡° ͜ʖ ͡°)", args))),
-    command("plain", "<message>", "Sends a message as plain text, without interpreting it as Markdown", Category::Messages, anyone, Run::Message(|args| (!args.text.is_empty()).then(|| MessageBody::plain(args.text)))),
-    command("html", "<message>", "Sends a message as HTML, without interpreting it as Markdown", Category::Messages, anyone, Run::Message(|args| (!args.text.is_empty()).then(|| html(args.text.to_owned(), args.text)))),
-    command("spoiler", "<message>", "Sends the given message as a spoiler", Category::Messages, anyone, Run::Message(spoiler)),
-    command("rainbow", "<message>", "Sends the given message coloured as a rainbow", Category::Messages, anyone, Run::Message(rainbow)),
-    command("rainbowme", "<message>", "Sends the given emote coloured as a rainbow", Category::Messages, anyone, Run::Message(|args| rainbow(args).map(MessageBody::emote))),
-    command("topic", "[<topic>]", "Gets or sets the room topic", Category::Admin, anyone, Run::Action(topic)),
-    command("roomname", "<name>", "Sets the room name", Category::Admin, |p| p.edit_details, Run::Action(|s, args, _| {
+    command("me", Some(msg!("<message>")), msg!("Displays action"), Category::Messages, anyone, Run::Message(|args| (!args.text.is_empty()).then(|| args.body.emote()))),
+    command("shrug", Some(msg!("[<message>]")), msg!("Prepends ¯\\_(ツ)_/¯ to a plain-text message"), Category::Messages, anyone, Run::Message(|args| prefixed("¯\\_(ツ)_/¯", args))),
+    command("tableflip", Some(msg!("[<message>]")), msg!("Prepends (╯°□°）╯︵ ┻━┻ to a plain-text message"), Category::Messages, anyone, Run::Message(|args| prefixed("(╯°□°）╯︵ ┻━┻", args))),
+    command("unflip", Some(msg!("[<message>]")), msg!("Prepends ┬──┬ ノ( ゜-゜ノ) to a plain-text message"), Category::Messages, anyone, Run::Message(|args| prefixed("┬──┬ ノ( ゜-゜ノ)", args))),
+    command("lenny", Some(msg!("[<message>]")), msg!("Prepends ( ͡° ͜ʖ ͡°) to a plain-text message"), Category::Messages, anyone, Run::Message(|args| prefixed("( ͡° ͜ʖ ͡°)", args))),
+    command("plain", Some(msg!("<message>")), msg!("Sends a message as plain text, without interpreting it as Markdown"), Category::Messages, anyone, Run::Message(|args| (!args.text.is_empty()).then(|| MessageBody::plain(args.text)))),
+    command("html", Some(msg!("<message>")), msg!("Sends a message as HTML, without interpreting it as Markdown"), Category::Messages, anyone, Run::Message(|args| (!args.text.is_empty()).then(|| html(args.text.to_owned(), args.text)))),
+    command("spoiler", Some(msg!("<message>")), msg!("Sends the given message as a spoiler"), Category::Messages, anyone, Run::Message(spoiler)),
+    command("rainbow", Some(msg!("<message>")), msg!("Sends the given message coloured as a rainbow"), Category::Messages, anyone, Run::Message(rainbow)),
+    command("rainbowme", Some(msg!("<message>")), msg!("Sends the given emote coloured as a rainbow"), Category::Messages, anyone, Run::Message(|args| rainbow(args).map(MessageBody::emote))),
+    command("topic", Some(msg!("[<topic>]")), msg!("Gets or sets the room topic"), Category::Admin, anyone, Run::Action(topic)),
+    command("roomname", Some(msg!("<name>")), msg!("Sets the room name"), Category::Admin, |p| p.edit_details, Run::Action(|s, args, _| {
         edit(s, RoomEdit::Name(required(args)?))
     })),
-    command("nick", "<display_name>", "Changes your display name", Category::Actions, anyone, Run::Action(|s, args, _| {
+    command("nick", Some(msg!("<display_name>")), msg!("Changes your display name"), Category::Actions, anyone, Run::Action(|s, args, _| {
         s.send(Command::Settings(SettingsRequest::SetDisplayName(required(args)?)));
         Ok(())
     })),
-    command("myroomnick", "<display_name>", "Changes your display name in the current room only", Category::Actions, anyone, Run::Action(|s, args, _| {
+    command("myroomnick", Some(msg!("<display_name>")), msg!("Changes your display name in the current room only"), Category::Actions, anyone, Run::Action(|s, args, _| {
         act(s, RoomAction::Nick(Some(required(args)?)))
     }))
     .or(&["roomnick"]),
-    command("myroomavatar", "[<mxc_url>]", "Changes your profile picture in this current room only", Category::Actions, anyone, Run::Action(|s, args, tx| match args {
+    command("myroomavatar", Some(msg!("[<mxc_url>]")), msg!("Changes your profile picture in this current room only"), Category::Actions, anyone, Run::Action(|s, args, tx| match args {
         "" => {
             pick_image(tx, |s, path| s.send(Command::RoomAction(RoomAction::Avatar(AvatarSource::File(path)))));
             Ok(())
         }
         url => act(s, RoomAction::Avatar(AvatarSource::Uploaded(url.to_owned()))),
     })),
-    command("myavatar", "[<mxc_url>]", "Changes your profile picture in all rooms", Category::Actions, anyone, Run::Action(|s, args, tx| match args {
+    command("myavatar", Some(msg!("[<mxc_url>]")), msg!("Changes your profile picture in all rooms"), Category::Actions, anyone, Run::Action(|s, args, tx| match args {
         "" => {
             pick_image(tx, |s, path| s.send(Command::Settings(SettingsRequest::SetAvatar(path))));
             Ok(())
         }
         url => act(s, RoomAction::AccountAvatar(url.to_owned())),
     })),
-    command("invite", "<user-id> [<reason>]", "Invites user with given id to current room", Category::Actions, |p| p.invite, Run::Action(|s, args, _| {
+    command("invite", Some(msg!("<user-id> [<reason>]")), msg!("Invites user with given id to current room"), Category::Actions, |p| p.invite, Run::Action(|s, args, _| {
         let (user, reason) = user_and_rest(args)?;
         match reason {
             Some(reason) => act(s, RoomAction::Invite { user, reason }),
@@ -158,59 +159,59 @@ pub static COMMANDS: &[SlashCommand] = &[
             }
         }
     })),
-    command("join", "<room-address>", "Joins room with given address", Category::Actions, anyone, Run::Action(|s, args, _| {
+    command("join", Some(msg!("<room-address>")), msg!("Joins room with given address"), Category::Actions, anyone, Run::Action(|s, args, _| {
         let address = room_address(s, &required(args)?);
         s.send(Command::JoinByAddress { address, via: Box::new([]) });
         Ok(())
     }))
     .or(&["j", "goto"]),
-    command("part", "[<room-address>]", "Leave room", Category::Actions, anyone, Run::Action(leave)).or(&["leave"]),
-    command("remove", "<user-id> [<reason>]", "Removes user with given id from this room", Category::Admin, |p| p.kick, Run::Action(|s, args, _| moderate(s, args, Moderation::Kick)))
+    command("part", Some(msg!("[<room-address>]")), msg!("Leave room"), Category::Actions, anyone, Run::Action(leave)).or(&["leave"]),
+    command("remove", Some(msg!("<user-id> [<reason>]")), msg!("Removes user with given id from this room"), Category::Admin, |p| p.kick, Run::Action(|s, args, _| moderate(s, args, Moderation::Kick)))
         .or(&["kick"]),
-    command("ban", "<user-id> [<reason>]", "Bans user with given id", Category::Admin, |p| p.ban, Run::Action(|s, args, _| moderate(s, args, Moderation::Ban))),
-    command("unban", "<user-id>", "Unbans user with given ID", Category::Admin, |p| p.ban, Run::Action(|s, args, _| moderate(s, args, Moderation::Unban))),
-    command("ignore", "<user-id>", "Ignores a user, hiding their messages from you", Category::Actions, anyone, Run::Action(|s, args, _| ignore(s, args, true))),
-    command("unignore", "<user-id>", "Stops ignoring a user, showing their messages going forward", Category::Actions, anyone, Run::Action(|s, args, _| ignore(s, args, false))),
-    command("op", "<user-id> [<power-level>]", "Define the power level of a user", Category::Admin, |p| p.roles, Run::Action(|s, args, _| {
+    command("ban", Some(msg!("<user-id> [<reason>]")), msg!("Bans user with given id"), Category::Admin, |p| p.ban, Run::Action(|s, args, _| moderate(s, args, Moderation::Ban))),
+    command("unban", Some(msg!("<user-id>")), msg!("Unbans user with given ID"), Category::Admin, |p| p.ban, Run::Action(|s, args, _| moderate(s, args, Moderation::Unban))),
+    command("ignore", Some(msg!("<user-id>")), msg!("Ignores a user, hiding their messages from you"), Category::Actions, anyone, Run::Action(|s, args, _| ignore(s, args, true))),
+    command("unignore", Some(msg!("<user-id>")), msg!("Stops ignoring a user, showing their messages going forward"), Category::Actions, anyone, Run::Action(|s, args, _| ignore(s, args, false))),
+    command("op", Some(msg!("<user-id> [<power-level>]")), msg!("Define the power level of a user"), Category::Admin, |p| p.roles, Run::Action(|s, args, _| {
         let (user, level) = user_and_rest(args)?;
         let level = level.map_or(Ok(50), |level| level.parse()).map_err(|_| Failure::Usage)?;
         edit(s, RoomEdit::Role { user, level: Some(level) })
     })),
-    command("deop", "<user-id>", "Deops user with given id", Category::Admin, |p| p.roles, Run::Action(|s, args, _| {
+    command("deop", Some(msg!("<user-id>")), msg!("Deops user with given id"), Category::Admin, |p| p.roles, Run::Action(|s, args, _| {
         let user = user(args)?;
         edit(s, RoomEdit::Role { user, level: None })
     })),
-    command("msg", "<user-id> <message>", "Sends a message to the given user", Category::Actions, anyone, Run::Action(|s, args, _| {
+    command("msg", Some(msg!("<user-id> <message>")), msg!("Sends a message to the given user"), Category::Actions, anyone, Run::Action(|s, args, _| {
         let (user, body) = user_and_rest(args)?;
         act(s, RoomAction::Message { user, body: body.ok_or(Failure::Usage)? })
     })),
-    command("query", "<user-id>", "Opens chat with the given user", Category::Actions, anyone, Run::Action(|s, args, _| {
+    command("query", Some(msg!("<user-id>")), msg!("Opens chat with the given user"), Category::Actions, anyone, Run::Action(|s, args, _| {
         let user = user(args)?;
         s.send(Command::StartDm(user));
         Ok(())
     })),
-    command("converttodm", "", "Converts the room to a DM", Category::Actions, anyone, Run::Action(|s, args, _| {
+    command("converttodm", None, msg!("Converts the room to a DM"), Category::Actions, anyone, Run::Action(|s, args, _| {
         nothing(args)?;
         act(s, RoomAction::SetDirect(true))
     })),
-    command("converttoroom", "", "Converts the DM to a room", Category::Actions, anyone, Run::Action(|s, args, _| {
+    command("converttoroom", None, msg!("Converts the DM to a room"), Category::Actions, anyone, Run::Action(|s, args, _| {
         nothing(args)?;
         act(s, RoomAction::SetDirect(false))
     })),
-    command("discardsession", "", "Forces the current outbound group session in an encrypted room to be discarded", Category::Advanced, anyone, Run::Action(|s, args, _| {
+    command("discardsession", None, msg!("Forces the current outbound group session in an encrypted room to be discarded"), Category::Advanced, anyone, Run::Action(|s, args, _| {
         nothing(args)?;
         let encrypted = s.session().and_then(|s| s.room.as_ref()?.details.as_ref()).is_some_and(|details| details.encrypted);
         if !encrypted {
-            return Err(Failure::Message("This room isn't encrypted".into()));
+            return Err(Failure::Message(tr!("This room isn't encrypted").into()));
         }
         act(s, RoomAction::DiscardSession)
     })),
-    command("upgraderoom", "<new_version>", "Upgrades a room to a new version", Category::Admin, |p| p.upgrade, Run::Action(|s, args, _| {
+    command("upgraderoom", Some(msg!("<new_version>")), msg!("Upgrades a room to a new version"), Category::Admin, |p| p.upgrade, Run::Action(|s, args, _| {
         let (version, room) = (required(args)?, open_room(s)?);
         room_settings::open_upgrade(s, room, version.into());
         Ok(())
     })),
-    command("help", "", "Displays list of commands with usages and descriptions", Category::Advanced, anyone, Run::Action(|s, _, _| {
+    command("help", None, msg!("Displays list of commands with usages and descriptions"), Category::Advanced, anyone, Run::Action(|s, _, _| {
         composer::open_dialog(s, ComposerDialog::Help);
         Ok(())
     })),
@@ -269,7 +270,7 @@ pub enum Outcome {
 pub fn run(s: &mut State, command: &SlashCommand, text: &str, body: MessageBody, tx: &mut Tx) -> Result<Outcome, String> {
     let perms = s.session().and_then(|s| s.room.as_ref()?.details.as_ref()).map(|details| details.perms).unwrap_or_default();
     if !command.is_allowed(&perms) {
-        return Err(format!("You don't have permission to use /{} in this room", command.name));
+        return Err(tr!("You don't have permission to use /{command} in this room", command = command.name));
     }
     let text = text.trim();
     let result = match command.run {
@@ -277,7 +278,7 @@ pub fn run(s: &mut State, command: &SlashCommand, text: &str, body: MessageBody,
         Run::Action(action) => action(s, text, tx).map(|()| Outcome::Done),
     };
     result.map_err(|failure| match failure {
-        Failure::Usage => format!("Usage: {}", command.usage()),
+        Failure::Usage => tr!("Usage: {usage}", usage = command.usage()),
         Failure::Message(message) => message,
     })
 }
@@ -350,7 +351,7 @@ fn edit(s: &State, edit: RoomEdit) -> Action {
 }
 
 fn open_room(s: &State) -> Result<Arc<str>, Failure> {
-    s.session().and_then(|s| s.room.as_ref()).map(|room| room.id.clone()).ok_or_else(|| Failure::Message("No room is open".into()))
+    s.session().and_then(|s| s.room.as_ref()).map(|room| room.id.clone()).ok_or_else(|| Failure::Message(tr!("No room is open").into()))
 }
 
 fn required(args: &str) -> Result<String, Failure> {
@@ -375,7 +376,7 @@ fn user_and_rest(args: &str) -> Result<(Arc<str>, Option<String>), Failure> {
         return Err(Failure::Usage);
     }
     if <&UserId>::try_from(user).is_err() {
-        return Err(Failure::Message(format!("{user} isn't a user ID like @alice:example.org")));
+        return Err(Failure::Message(tr!("{user} isn't a user ID like @alice:example.org", user)));
     }
     Ok((user.into(), Some(rest.trim().to_owned()).filter(|rest| !rest.is_empty())))
 }
@@ -389,7 +390,7 @@ fn moderate(s: &State, args: &str, action: Moderation) -> Action {
 fn ignore(s: &mut State, args: &str, ignore: bool) -> Action {
     let user = user(args)?;
     if s.session().is_some_and(|session| session.account.user_id == user) {
-        return Err(Failure::Message("You can't ignore yourself".into()));
+        return Err(Failure::Message(tr!("You can't ignore yourself").into()));
     }
     s.send(Command::IgnoreUser { user, ignore });
     Ok(())
@@ -423,18 +424,18 @@ fn topic(s: &mut State, args: &str, _: &mut Tx) -> Action {
         return Ok(());
     }
     if !details.is_some_and(|details| details.perms.edit_details) {
-        return Err(Failure::Message("You don't have permission to change the topic of this room".into()));
+        return Err(Failure::Message(tr!("You don't have permission to change the topic of this room").into()));
     }
     edit(s, RoomEdit::Topic(args.to_owned()))
 }
 
 fn pick_image(tx: &mut Tx, picked: fn(&State, std::path::PathBuf)) {
-    let options = FileDialogOptions { title: "Choose a profile picture".into(), ..FileDialogOptions::default() }
-        .filter("Images", &["png", "jpg", "jpeg", "gif", "webp"]);
+    let options = FileDialogOptions { title: tr!("Choose a profile picture").into(), ..FileDialogOptions::default() }
+        .filter(tr!("Images"), &["png", "jpg", "jpeg", "gif", "webp"]);
     tx.open_file(options, move |s: &mut State, answer, _: &mut Tx| match answer {
         Ok(Some(path)) => picked(s, path),
         Ok(None) => {}
-        Err(err) => s.toast(format!("Couldn't open the file chooser: {err}"), true),
+        Err(err) => s.toast(tr!("Couldn't open the file chooser: {err}", err), true),
     });
 }
 

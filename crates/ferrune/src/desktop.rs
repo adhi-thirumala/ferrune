@@ -11,15 +11,19 @@ use std::{
 };
 
 use ferrune_core::{Command, Notify};
-use ferrune_l10n::Language;
+use ferrune_l10n::{Language, tr, trn};
 use rune::{
-    AppHandle, ColorScheme, ImageLimits, LoginItemStatus, Taskbar, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, Tx,
+    AppHandle, ColorScheme, ImageLimits, Label, LoginItemStatus, Taskbar, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, Tx,
     WindowHandle, WindowPlacement, prefs::Prefs,
 };
 use rune_notify::{Click, Identity, Notification, NotificationImage};
 use tracing::warn;
 
-use crate::{APP_ID, app::State, ui::navigate};
+use crate::{
+    APP_ID,
+    app::State,
+    ui::{navigate, settings},
+};
 
 /// Links the OS hands to Ferrune (`matrix:r/room:server`), and Windows notification clicks.
 pub const URL_SCHEME: &str = "matrix";
@@ -424,7 +428,8 @@ impl Desktop {
         tx.set_font_families(self.prefs.sans_families(), self.prefs.mono_families());
     }
 
-    /// Makes the chosen language, or the system's, the one the process speaks.
+    /// Makes the chosen language, or the system's, the one the process speaks, and names what the
+    /// system shows in it.
     pub fn apply_language(&self) {
         let language = self.prefs.language.unwrap_or(self.system_language);
         ferrune_l10n::set_language(language);
@@ -432,6 +437,18 @@ impl Desktop {
         rune::text::set_language(Some(language.tag()));
         // Rune's menu in text fields names the spellcheck dictionaries, where the system can.
         rune::labels::set_locale(language.tag());
+        rune::set_labels(rune_label);
+        self.show_badge();
+        if let Some(tray) = &self.tray {
+            tray.set_menu(tray_menu());
+        }
+        // The macOS menu bar asks for its names only when it is set.
+        if cfg!(target_os = "macos")
+            && let Some(app) = &self.app
+            && let Err(err) = app.set_menu([])
+        {
+            warn!("couldn't rename the menu bar: {err}");
+        }
     }
 
     /// Changes the preferences and saves the keys that changed, off the UI thread.
@@ -556,13 +573,16 @@ impl Desktop {
     /// Shows the count of notifying unread messages on the taskbar button or dock icon.
     pub fn set_badge(&mut self, count: u32) {
         self.badge = count;
+        self.show_badge();
+    }
+
+    fn show_badge(&self) {
         if let Some(window) = &self.window {
-            let description = match count {
+            let description = match self.badge {
                 0 => String::new(),
-                1 => "1 unread message".into(),
-                n => format!("{n} unread messages"),
+                n => trn!("{n} unread message", "{n} unread messages", n),
             };
-            window.set_taskbar(Taskbar::new().badge(count, description));
+            window.set_taskbar(Taskbar::new().badge(self.badge, description));
         }
     }
 
@@ -574,9 +594,9 @@ impl Desktop {
         let sound = self.prefs.sound && notify.sound;
         let body = match (self.prefs.previews || notify.event.is_none(), notify.is_dm) {
             (true, true) => notify.body.to_string(),
-            (true, false) => format!("{}: {}", notify.sender, notify.body),
-            (false, true) => "New message".into(),
-            (false, false) => format!("{} sent a message", notify.sender),
+            (true, false) => tr!("{sender}: {message}", sender = notify.sender, message = notify.body),
+            (false, true) => tr!("New message").into(),
+            (false, false) => tr!("{sender} sent a message", sender = notify.sender),
         };
         let spawned = rune::task::spawn("ferrune notify", move || {
             let title = if notify.is_dm { &notify.sender } else { &notify.room_name };
@@ -636,7 +656,7 @@ impl Desktop {
             let result = rune::set_login_item(enabled);
             app.update(move |s: &mut State, _| match result {
                 Ok(status) => s.desktop.login_item = Some(status),
-                Err(err) => s.toast(format!("Couldn't change launching at login: {err}"), true),
+                Err(err) => s.toast(tr!("Couldn't change launching at login: {err}", err), true),
             });
         });
         if let Err(err) = spawned {
@@ -661,10 +681,65 @@ pub fn register() {
     }
 }
 
+/// The tray icon's menu in the active language; the system keeps it until it is set again.
+fn tray_menu() -> Vec<TrayItem> {
+    vec![TrayItem::action("show", tr!("Show Ferrune")), TrayItem::Separator, TrayItem::action("quit", tr!("Quit"))]
+}
+
+/// What Rune itself puts on screen, in the active language: the menus of text fields and links,
+/// the macOS menu bar, and the buttons of dialogs and toasts. `None` leaves Rune's own name.
+fn rune_label(label: Label<'_>) -> Option<String> {
+    let name = match label {
+        Label::Cut => tr!("Cut"),
+        Label::Copy => tr!("Copy"),
+        Label::Paste => tr!("Paste"),
+        Label::SelectAll => tr!("Select All"),
+        Label::Undo => tr!("Undo"),
+        Label::Redo => tr!("Redo"),
+        Label::LearnSpelling => tr!("Learn Spelling"),
+        Label::NoGuesses => tr!("No Guesses Found"),
+        Label::Spellcheck => tr!("Spellcheck"),
+        Label::SpellcheckLanguages => tr!("Spellcheck Languages"),
+        // Windows has better names, and Rune's are English already.
+        Label::Language(tag) if !cfg!(windows) && ferrune_l10n::language() != Language::English => {
+            return Some(settings::language_name(tag));
+        }
+        Label::Key("Ctrl") => tr!(ctx: "key", "Ctrl"),
+        Label::Key("Shift") => tr!(ctx: "key", "Shift"),
+        Label::OpenLink => tr!("Open Link"),
+        Label::CopyLink => tr!("Copy Link"),
+        Label::ContextMenu => tr!("Context menu"),
+        Label::Close => tr!("Close"),
+        Label::Loading => tr!("Loading"),
+        Label::ZoomIn => tr!("Zoom in"),
+        Label::ZoomOut => tr!("Zoom out"),
+        Label::ZoomToFit => tr!("Zoom to fit"),
+        Label::Menu("Edit") => tr!(ctx: "menu bar", "Edit"),
+        Label::Menu("Window") => tr!(ctx: "menu bar", "Window"),
+        Label::Minimize => tr!(ctx: "menu bar", "Minimize"),
+        Label::Zoom => tr!(ctx: "menu bar", "Zoom"),
+        Label::BringAllToFront => tr!(ctx: "menu bar", "Bring All to Front"),
+        Label::StartDictation => tr!(ctx: "menu bar", "Start Dictation…"),
+        Label::EmojiAndSymbols => tr!(ctx: "menu bar", "Emoji & Symbols"),
+        Label::SpellingAndGrammar => tr!(ctx: "menu bar", "Spelling and Grammar"),
+        Label::CheckSpellingWhileTyping => tr!(ctx: "menu bar", "Check Spelling While Typing"),
+        Label::Substitutions => tr!(ctx: "menu bar", "Substitutions"),
+        Label::SmartQuotes => tr!(ctx: "menu bar", "Smart Quotes"),
+        Label::SmartDashes => tr!(ctx: "menu bar", "Smart Dashes"),
+        Label::TextReplacement => tr!(ctx: "menu bar", "Text Replacement"),
+        Label::About(app) => return Some(tr!(ctx: "menu bar", "About {app}", app)),
+        Label::Services => tr!(ctx: "menu bar", "Services"),
+        Label::Hide(app) => return Some(tr!(ctx: "menu bar", "Hide {app}", app)),
+        Label::HideOthers => tr!(ctx: "menu bar", "Hide Others"),
+        Label::ShowAll => tr!(ctx: "menu bar", "Show All"),
+        Label::Quit(app) => return Some(tr!(ctx: "menu bar", "Quit {app}", app)),
+        _ => return None,
+    };
+    Some(name.into())
+}
+
 fn install_tray(app: AppHandle<State>, icon: TrayIcon) -> Option<Tray> {
-    let spec = TraySpec::new(APP_ID, APP_NAME, icon)
-        .tooltip(APP_NAME)
-        .menu(vec![TrayItem::action("show", "Show Ferrune"), TrayItem::Separator, TrayItem::action("quit", "Quit")]);
+    let spec = TraySpec::new(APP_ID, APP_NAME, icon).tooltip(APP_NAME).menu(tray_menu());
     let tray = Tray::new(spec, move |event| match event {
         TrayEvent::Activate { token: Some(token) } => app.activate(token),
         TrayEvent::Activate { token: None } => app.open(),
@@ -739,6 +814,6 @@ pub fn on_open_url(s: &mut State, url: &str, _: &mut Tx) {
     }
     match s.session() {
         Some(_) => s.send(Command::OpenLink(url.to_owned())),
-        None => s.toast("Sign in to open Matrix links", true),
+        None => s.toast(tr!("Sign in to open Matrix links"), true),
     }
 }

@@ -5,6 +5,7 @@ use std::{borrow::Cow, sync::Arc};
 
 use emojis::{Emoji, Group};
 use ferrune_core::{Command, vm::ItemKey};
+use ferrune_l10n::{Msg, msg, tr, trn};
 use rune::{Align, Color, Cursor, El, ScrollSpec, Side, TextEdit, Tx, col, el, icon, row, text, text_input};
 
 use crate::{
@@ -19,16 +20,16 @@ const CELL: f32 = 40.0;
 /// Recently used emoji kept for the session, most recent first.
 const RECENT: usize = 2 * COLUMNS;
 
-const GROUPS: [(Group, &str, &str); 9] = [
-    (Group::SmileysAndEmotion, "😀", "Smileys & Emotion"),
-    (Group::PeopleAndBody, "👋", "People & Body"),
-    (Group::AnimalsAndNature, "🐱", "Animals & Nature"),
-    (Group::FoodAndDrink, "🍎", "Food & Drink"),
-    (Group::TravelAndPlaces, "✈️", "Travel & Places"),
-    (Group::Activities, "⚽", "Activities"),
-    (Group::Objects, "💡", "Objects"),
-    (Group::Symbols, "🔣", "Symbols"),
-    (Group::Flags, "🏁", "Flags"),
+const GROUPS: [(Group, &str, Msg); 9] = [
+    (Group::SmileysAndEmotion, "😀", msg!(ctx: "emoji category", "Smileys & Emotion")),
+    (Group::PeopleAndBody, "👋", msg!(ctx: "emoji category", "People & Body")),
+    (Group::AnimalsAndNature, "🐱", msg!(ctx: "emoji category", "Animals & Nature")),
+    (Group::FoodAndDrink, "🍎", msg!(ctx: "emoji category", "Food & Drink")),
+    (Group::TravelAndPlaces, "✈️", msg!(ctx: "emoji category", "Travel & Places")),
+    (Group::Activities, "⚽", msg!(ctx: "emoji category", "Activities")),
+    (Group::Objects, "💡", msg!(ctx: "emoji category", "Objects")),
+    (Group::Symbols, "🔣", msg!(ctx: "emoji category", "Symbols")),
+    (Group::Flags, "🏁", msg!(ctx: "emoji category", "Flags")),
 ];
 
 /// Where a picked emoji goes.
@@ -139,7 +140,7 @@ pub fn view(t: &Theme, emoji: &EmojiState) -> El {
     let mut popover = col()
         .key("emoji-picker")
         .role("dialog")
-        .label("Emoji picker")
+        .label(tr!("Emoji picker"))
         .w(COLUMNS as f32 * CELL + 24.0)
         .h(440.0)
         .radius(12.0)
@@ -156,8 +157,8 @@ pub fn view(t: &Theme, emoji: &EmojiState) -> El {
     let search = text_input(&picker.search, font::BODY_MD)
         .key("emoji-search")
         .single_line()
-        .label("Search")
-        .placeholder("Search", t.text_secondary)
+        .label(tr!("Search"))
+        .placeholder(tr!("Search"), t.text_secondary)
         .color(t.text_primary)
         .grow(1.0)
         .shrink()
@@ -188,18 +189,18 @@ pub fn view(t: &Theme, emoji: &EmojiState) -> El {
     let searching = !picker.search.text.trim().is_empty();
     let mut tabs = row().px(8.0).gap(2.0).pb(4.0).border_sides([0.0, 0.0, 1.0, 0.0], t.separator);
     if !emoji.recent.is_empty() {
-        tabs = tabs.child(tab(t, picker, Tab::Recent, "Frequently used", searching, icon(&icons::HISTORY, 18.0).color(t.icon_secondary)));
+        tabs = tabs.child(tab(t, picker, Tab::Recent, tr!("Frequently used"), searching, icon(&icons::HISTORY, 18.0).color(t.icon_secondary)));
     }
     for (group, glyph, name) in GROUPS {
-        tabs = tabs.child(tab(t, picker, Tab::Group(group), name, searching, text(glyph).font(font::BODY_LG)));
+        tabs = tabs.child(tab(t, picker, Tab::Group(group), name.tr(), searching, text(glyph).font(font::BODY_LG)));
     }
 
     let title = if searching {
-        Cow::Owned(format!("{} results", picker.shown.len()))
+        Cow::Owned(trn!("{n} result", "{n} results", picker.shown.len()))
     } else {
         Cow::Borrowed(match picker.tab {
-            Tab::Recent => "Frequently used",
-            Tab::Group(group) => GROUPS.iter().find(|(g, ..)| *g == group).map_or("", |(.., name)| *name),
+            Tab::Recent => tr!("Frequently used"),
+            Tab::Group(group) => GROUPS.iter().find(|(g, ..)| *g == group).map_or("", |(.., name)| name.tr()),
         })
     };
     let grid = col()
@@ -228,7 +229,7 @@ pub fn view(t: &Theme, emoji: &EmojiState) -> El {
                 .virtual_rows_version((picker.version, t.dark)),
         );
     let grid = if picker.shown.is_empty() {
-        col().grow(1.0).center().child(text("No emoji found").font(font::BODY_MD).color(t.text_secondary))
+        col().grow(1.0).center().child(text(tr!("No emoji found")).font(font::BODY_MD).color(t.text_secondary))
     } else {
         grid
     };
@@ -244,7 +245,7 @@ pub fn view(t: &Theme, emoji: &EmojiState) -> El {
                     .child(text(e.name()).font(font::BODY_MD_SEMI).color(t.text_primary).truncate())
                     .child(text(e.shortcode().map(|c| format!(":{c}:")).unwrap_or_default()).font(font::BODY_SM).color(t.text_secondary)),
             ),
-        None => row().center_y().child(text("Pick an emoji").font(font::BODY_MD).color(t.text_secondary)),
+        None => row().center_y().child(text(tr!("Pick an emoji")).font(font::BODY_MD).color(t.text_secondary)),
     };
     popover = popover
         .child(search)

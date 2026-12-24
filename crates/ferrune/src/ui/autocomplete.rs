@@ -3,6 +3,7 @@
 
 use emojis::Emoji;
 use ferrune_core::{Command, vm::Member};
+use ferrune_l10n::tr;
 use rune::{Align, Color, Cursor, El, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, row, text};
 
 use crate::{
@@ -101,7 +102,7 @@ pub fn refresh(s: &mut State, id: &str) {
             let suggestions = if in_name {
                 Some(commands::suggest(&query, &perms)).filter(|found| !found.is_empty()).map(Suggestions::Commands)
             } else {
-                commands::find(&query).filter(|command| edit.focus >= args && !command.args.is_empty()).map(Suggestions::Usage)
+                commands::find(&query).filter(|command| edit.focus >= args && command.args.is_some()).map(Suggestions::Usage)
             };
             let selected = view.autocomplete.as_ref().filter(|ac| ac.query == query).map_or(0, |ac| ac.selected);
             view.autocomplete = suggestions.map(|suggestions| Autocomplete { start: 0, query, suggestions, selected });
@@ -208,9 +209,9 @@ fn item_key(is_thread: bool, index: usize) -> String {
 /// The suggestion list above `view`'s composer.
 pub fn popup(s: &State, t: &Theme, view: &RoomView, ac: &Autocomplete) -> El {
     let title = match &ac.suggestions {
-        Suggestions::Members(_) => "Members",
-        Suggestions::Emoji(_) => "Emoji",
-        Suggestions::Commands(_) | Suggestions::Usage(_) => "Commands",
+        Suggestions::Members(_) => tr!("Members"),
+        Suggestions::Emoji(_) => tr!("Emoji"),
+        Suggestions::Commands(_) | Suggestions::Usage(_) => tr!("Commands"),
     };
     let item = |i: usize, lead: Option<El>, label: &str, detail: &str| {
         let selected = i == ac.selected;
@@ -249,7 +250,7 @@ pub fn popup(s: &State, t: &Theme, view: &RoomView, ac: &Autocomplete) -> El {
             })
             .collect(),
         Suggestions::Commands(commands) => {
-            commands.iter().enumerate().map(|(i, command)| item(i, None, &command.usage(), command.description)).collect()
+            commands.iter().enumerate().map(|(i, command)| item(i, None, &command.usage(), command.description.tr())).collect()
         }
         Suggestions::Usage(command) => vec![
             col()
@@ -258,7 +259,7 @@ pub fn popup(s: &State, t: &Theme, view: &RoomView, ac: &Autocomplete) -> El {
                 .py(6.0)
                 .gap(2.0)
                 .child(text(command.usage()).font(font::BODY_MD_MEDIUM).color(t.text_primary))
-                .child(text(command.description).font(font::BODY_SM).color(t.text_secondary).wrap()),
+                .child(text(command.description.tr()).font(font::BODY_SM).color(t.text_secondary).wrap()),
         ],
     };
     let mut list = col()
@@ -277,7 +278,7 @@ pub fn popup(s: &State, t: &Theme, view: &RoomView, ac: &Autocomplete) -> El {
         .border(1.0, t.separator)
         .shadow(4.0, 24.0, Color::BLACK.alpha(if t.dark { 0.5 } else { 0.15 }));
     if rows.is_empty() {
-        list = list.child(el().h(40.0).px(12.0).center_y().child(text("No matching members").font(font::BODY_MD).color(t.text_secondary)));
+        list = list.child(el().h(40.0).px(12.0).center_y().child(text(tr!("No matching members")).font(font::BODY_MD).color(t.text_secondary)));
     }
     list.children(rows)
 }

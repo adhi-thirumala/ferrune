@@ -7,6 +7,7 @@ use ferrune_core::{
     Command,
     vm::{Content, Media, MediaSize},
 };
+use ferrune_l10n::tr;
 use rune::{Color, Cursor, El, FileDialogOptions, Key, KeyEvent, SurfaceFit, Tx, col, el, icon, row, text};
 use rune_kit::{ImageZoom, Preview, Spinner};
 
@@ -135,7 +136,7 @@ fn round_button(key: &str, glyph: &'static rune::Icon, label: &str) -> El {
 fn download_button(media: &Media) -> El {
     let source = media.source.clone();
     let name = media.name.clone();
-    round_button("lightbox-download", &icons::DOWNLOAD, "Download").on_press(move |_: &mut State, tx: &mut Tx| {
+    round_button("lightbox-download", &icons::DOWNLOAD, tr!("Download")).on_press(move |_: &mut State, tx: &mut Tx| {
         let source = source.clone();
         let options = FileDialogOptions { file_name: Some(name.to_string()), ..Default::default() };
         tx.save_file(options, move |s: &mut State, answer, _: &mut Tx| {
@@ -180,17 +181,17 @@ fn header(s: &State, t: &Theme, lightbox: &Lightbox) -> El {
                 .shrink()
                 .child(text(lightbox.sender_name.as_ref()).font(font::BODY_MD_SEMI).color(INK).truncate())
                 .child(
-                    text(format!("{} · {}", time::divider(lightbox.ts), time::clock(lightbox.ts)))
+                    text(tr!("{date} · {time}", date = time::divider(lightbox.ts), time = time::clock(lightbox.ts)))
                         .font(font::BODY_SM)
                         .color(muted_ink()),
                 ),
         );
     if lightbox.video.is_none() {
         header = header
-            .child(round_button("lightbox-zoom-out", &icons::ZOOM_OUT, "Zoom out").on_press(|s: &mut State, tx: &mut Tx| zoom(s).zoom_out(tx)))
-            .child(round_button("lightbox-zoom-in", &icons::ZOOM_IN, "Zoom in").on_press(|s: &mut State, tx: &mut Tx| zoom(s).zoom_in(tx)));
+            .child(round_button("lightbox-zoom-out", &icons::ZOOM_OUT, tr!("Zoom out")).on_press(|s: &mut State, tx: &mut Tx| zoom(s).zoom_out(tx)))
+            .child(round_button("lightbox-zoom-in", &icons::ZOOM_IN, tr!("Zoom in")).on_press(|s: &mut State, tx: &mut Tx| zoom(s).zoom_in(tx)));
     }
-    header.child(download_button(&lightbox.media)).child(round_button("lightbox-close", &icons::CLOSE, "Close").on_press(close))
+    header.child(download_button(&lightbox.media)).child(round_button("lightbox-close", &icons::CLOSE, tr!("Close")).on_press(close))
 }
 
 fn image_stage(s: &State, t: &Theme, lightbox: &Lightbox) -> El {
@@ -208,9 +209,9 @@ fn image_stage(s: &State, t: &Theme, lightbox: &Lightbox) -> El {
         None => {
             let failed = s.images.failed(&media.source, MediaSize::Original);
             col().key("lightbox-stage").grow(1.0).w_full().center().gap(12.0).child(if failed {
-                text("Couldn't load this image").font(font::BODY_MD).color(muted_ink())
+                text(tr!("Couldn't load this image")).font(font::BODY_MD).color(muted_ink())
             } else {
-                text("Loading…").font(font::BODY_MD).color(muted_ink())
+                text(tr!("Loading…")).font(font::BODY_MD).color(muted_ink())
             })
         }
     }
@@ -238,11 +239,16 @@ fn video_stage(s: &State, lightbox: &Lightbox, video: &Track) -> [El; 2] {
         let video = video.clone();
         move |s: &mut State| player::toggle(s, &video, Place::Lightbox)
     };
-    let (glyph, label) = if status.playing { (&icons::PAUSE_SOLID, "Pause") } else { (&icons::PLAY_SOLID, "Play") };
+    let name = &lightbox.media.name;
+    let (glyph, label, stage_label) = if status.playing {
+        (&icons::PAUSE_SOLID, tr!("Pause"), tr!("Pause {name}", name))
+    } else {
+        (&icons::PLAY_SOLID, tr!("Play"), tr!("Play {name}", name))
+    };
     let mut stage = el()
         .key("lightbox-stage")
         .role("button")
-        .label(format!("{label} {}", lightbox.media.name))
+        .label(stage_label)
         .busy(status.loading)
         .focusable(true)
         .autofocus()
@@ -263,7 +269,7 @@ fn video_stage(s: &State, lightbox: &Lightbox, video: &Track) -> [El; 2] {
                 .center()
                 .gap(12.0)
                 .child(icon(&icons::ERROR, 32.0).color(INK))
-                .child(text(message).font(font::BODY_LG_SEMI).color(INK))
+                .child(text(message.tr()).font(font::BODY_LG_SEMI).color(INK))
                 .child(text(detail).font(font::BODY_SM).color(muted_ink()).max_w(560.0).wrap().align(rune::Align::Center)),
         );
     } else if status.loading {
@@ -273,13 +279,13 @@ fn video_stage(s: &State, lightbox: &Lightbox, video: &Track) -> [El; 2] {
     }
 
     let silent = state.muted || state.volume == 0.0;
-    let (volume_glyph, volume_label) = if silent { (&icons::VOLUME_OFF_SOLID, "Unmute") } else { (&icons::VOLUME_ON_SOLID, "Mute") };
+    let (volume_glyph, volume_label) = if silent { (&icons::VOLUME_OFF_SOLID, tr!(ctx: "sound", "Unmute")) } else { (&icons::VOLUME_ON_SOLID, tr!(ctx: "sound", "Mute")) };
     let (screen_glyph, screen_label) =
-        if lightbox.full_screen { (&icons::EXIT_FULL_SCREEN, "Exit full screen") } else { (&icons::FULL_SCREEN, "Full screen") };
+        if lightbox.full_screen { (&icons::EXIT_FULL_SCREEN, tr!("Exit full screen")) } else { (&icons::FULL_SCREEN, tr!("Full screen")) };
     let controls = row()
         .key("lightbox-controls")
         .role("toolbar")
-        .label("Video controls")
+        .label(tr!("Video controls"))
         .h(64.0)
         .px(16.0)
         .gap(12.0)
@@ -295,7 +301,7 @@ fn video_stage(s: &State, lightbox: &Lightbox, video: &Track) -> [El; 2] {
         .child(round_button("lightbox-mute", volume_glyph, volume_label).on_press(toggle_muted))
         .child(
             rune_kit::Slider::new("lightbox-volume", if silent { 0.0 } else { state.volume })
-                .label("Volume")
+                .label(tr!("Volume"))
                 .hide_label()
                 .control_size(rune_kit::ControlSize::Mini)
                 .width(96.0)

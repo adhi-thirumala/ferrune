@@ -39,6 +39,7 @@ pub mod url_preview;
 pub mod voice;
 mod widgets;
 
+use ferrune_l10n::tr;
 use rune::{Cx, El, Key, KeyEvent, Tx, col, el, icon, row, text};
 
 use crate::{
@@ -200,8 +201,8 @@ fn empty_room(t: &Theme, session: &Session) -> El {
         .center()
         .gap(8.0)
         .fill(t.bg_canvas)
-        .child(text(format!("Welcome, {name}")).font(font::HEADING_MD).color(t.text_primary))
-        .child(text("Pick a conversation from the list to start chatting.").font(font::BODY_MD).color(t.text_secondary))
+        .child(text(tr!("Welcome, {name}", name)).font(font::HEADING_MD).color(t.text_primary))
+        .child(text(tr!("Pick a conversation from the list to start chatting.")).font(font::BODY_MD).color(t.text_secondary))
 }
 
 fn close_account_menu(s: &mut State) {
@@ -235,20 +236,20 @@ fn account_menu(s: &State, t: &Theme, session: &Session, layer: &mut Vec<El>) {
         .on_close(close_account_menu)
         .custom(header)
         .separator()
-        .item(item("All settings", &icons::SETTINGS).on_select(|s: &mut State| settings::open(s, settings::Tab::Account)))
-        .item(item("Verify this device", &icons::VERIFIED).on_select(security::verify_this_device));
-    menu = menu.item(item("Rooms you've left", &icons::HISTORY).on_select(room_settings::open_left));
+        .item(item(tr!("All settings"), &icons::SETTINGS).on_select(|s: &mut State| settings::open(s, settings::Tab::Account)))
+        .item(item(tr!("Verify this device"), &icons::VERIFIED).on_select(security::verify_this_device));
+    menu = menu.item(item(tr!("Rooms you've left"), &icons::HISTORY).on_select(room_settings::open_left));
     match session.security.recovery {
         ferrune_core::vm::Recovery::Disabled => {
-            menu = menu.item(item("Set up recovery", &icons::KEY).on_select(|s: &mut State| s.send(ferrune_core::Command::EnableRecovery)));
+            menu = menu.item(item(tr!("Set up recovery"), &icons::KEY).on_select(|s: &mut State| s.send(ferrune_core::Command::EnableRecovery)));
         }
         ferrune_core::vm::Recovery::Enabled => {
-            menu = menu.item(item("Change recovery key", &icons::KEY).on_select(|s: &mut State| s.send(ferrune_core::Command::ResetRecoveryKey)));
+            menu = menu.item(item(tr!("Change recovery key"), &icons::KEY).on_select(|s: &mut State| s.send(ferrune_core::Command::ResetRecoveryKey)));
         }
         _ => {}
     }
     menu.item(
-        item("Sign out", &icons::SIGN_OUT).danger(true).on_select(|s: &mut State| {
+        item(tr!("Sign out"), &icons::SIGN_OUT).danger(true).on_select(|s: &mut State| {
             if let Some(session) = s.session_mut() {
                 session.dialog = Some(Dialog::ConfirmLogout);
             }

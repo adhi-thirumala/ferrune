@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use ferrune_core::{Command, vm::RoomSummary};
+use ferrune_l10n::tr;
 use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, row, text};
 
 use crate::{
@@ -88,7 +89,7 @@ fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn view(s: &State, t: &Theme, switcher: &Switcher, layer: &mut Vec<El>) {
-    let input = field(t, "switcher-search", &switcher.query, "Search for rooms and people", font::BODY_MD)
+    let input = field(t, "switcher-search", &switcher.query, tr!("Search for rooms and people"), font::BODY_MD)
         .autofocus()
         .on_edit_opt(|s: &mut State| switcher_mut(s).map(|switcher| &mut switcher.query))
         .on_input_change(|s: &mut State, _: &mut Tx| {
@@ -98,10 +99,10 @@ pub fn view(s: &State, t: &Theme, switcher: &Switcher, layer: &mut Vec<El>) {
         });
     let mut list = col().key(RESULTS).role("listbox").gap(2.0).grow(1.0).min_h(0.0).scroll(ScrollSpec::default());
     if switcher.rooms.is_empty() && !switcher.query.text.trim().is_empty() {
-        list = list.child(text("No rooms match your search").font(font::BODY_MD).color(t.text_secondary).py(12.0));
+        list = list.child(text(tr!("No rooms match your search")).font(font::BODY_MD).color(t.text_secondary).py(12.0));
     }
     list = list.children(switcher.rooms.iter().enumerate().map(|(i, room)| result(s, t, i, room, i == switcher.selected)));
-    rune_kit::Dialog::new("switcher", "Switch to")
+    rune_kit::Dialog::new("switcher", tr!("Switch to"))
         .open(true)
         .body_padded(true)
         .width(520.0)
@@ -128,7 +129,7 @@ fn result(s: &State, t: &Theme, i: usize, room: &RoomSummary, selected: bool) ->
         .child(avatar(s, t, &room.id, &room.name, room.avatar.as_ref(), 28.0))
         .child(text(room.name.as_ref()).font(font::BODY_MD_MEDIUM).color(t.text_primary).grow(1.0).shrink().truncate());
     if room.is_invite {
-        line = line.child(text("Invite").font(font::BODY_SM).color(t.text_secondary));
+        line = line.child(text(tr!(ctx: "invited room", "Invite")).font(font::BODY_SM).color(t.text_secondary));
     } else if room.unread_mentions > 0 {
         line = line.child(badge(t, room.unread_mentions, true));
     } else if room.unread_notifications > 0 {

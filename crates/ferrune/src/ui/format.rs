@@ -7,6 +7,7 @@
 use std::{ops::Range, sync::Arc};
 
 use ferrune_core::{BodyText, MessageBody, markdown_to_html, vm::RichText};
+use ferrune_l10n::{Msg, msg, tr};
 use rune::{Block, Icon, Mark, MarkRange, TextEdit};
 use ruma::{MatrixToUri, UserId, matrix_uri::MatrixId};
 
@@ -41,18 +42,18 @@ impl Format {
         Format::Link,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> Msg {
         match self {
-            Format::Bold => "Bold",
-            Format::Italic => "Italic",
-            Format::Underline => "Underline",
-            Format::Strike => "Strikethrough",
-            Format::Code => "Code",
-            Format::CodeBlock => "Code block",
-            Format::Quote => "Quote",
-            Format::Bullets => "Bulleted list",
-            Format::Numbers => "Numbered list",
-            Format::Link => "Link",
+            Format::Bold => msg!(ctx: "formatting", "Bold"),
+            Format::Italic => msg!(ctx: "formatting", "Italic"),
+            Format::Underline => msg!(ctx: "formatting", "Underline"),
+            Format::Strike => msg!(ctx: "formatting", "Strikethrough"),
+            Format::Code => msg!(ctx: "formatting", "Code"),
+            Format::CodeBlock => msg!(ctx: "formatting", "Code block"),
+            Format::Quote => msg!(ctx: "formatting", "Quote"),
+            Format::Bullets => msg!(ctx: "formatting", "Bulleted list"),
+            Format::Numbers => msg!(ctx: "formatting", "Numbered list"),
+            Format::Link => msg!(ctx: "formatting", "Link"),
         }
     }
 
@@ -90,16 +91,16 @@ impl Format {
     /// The label with its shortcut, for the button's tooltip.
     pub fn help(self) -> String {
         match self.shortcut() {
-            None => self.label().to_owned(),
+            None => self.label().tr().to_owned(),
             Some((key, shift)) => {
                 let key = key.to_ascii_uppercase();
                 let keys = match (cfg!(target_os = "macos"), shift) {
                     (true, true) => format!("⇧⌘{key}"),
                     (true, false) => format!("⌘{key}"),
-                    (false, true) => format!("Ctrl+Shift+{key}"),
-                    (false, false) => format!("Ctrl+{key}"),
+                    (false, true) => tr!("Ctrl+Shift+{key}", key),
+                    (false, false) => tr!("Ctrl+{key}", key),
                 };
-                format!("{} ({keys})", self.label())
+                tr!("{label} ({keys})", label = self.label().tr(), keys)
             }
         }
     }

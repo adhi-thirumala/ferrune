@@ -6,6 +6,7 @@ use ferrune_core::{
     ActionRequest, ActionUpdate, Command,
     vm::{Content, EventRow, ItemKey, RoomDetails, RoomSummary, SendState},
 };
+use ferrune_l10n::tr;
 use rune::{Color, Cursor, El, PointerPress, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{Dialog, Menu, MenuItem, Placement};
 
@@ -166,9 +167,9 @@ pub fn apply(s: &mut State, update: ActionUpdate, tx: &mut Tx) {
         ActionUpdate::Permalink { result, .. } => match result {
             Ok(link) => {
                 tx.copy(link.to_string());
-                s.toast("Link copied", false);
+                s.toast(tr!("Link copied"), false);
             }
-            Err(err) => s.toast(format!("Couldn't copy the link: {err}"), true),
+            Err(err) => s.toast(tr!("Couldn't copy the link: {err}", err), true),
         },
         ActionUpdate::Source { event_id, room_id, result } => {
             if let Some(source) = source_mut(s).filter(|source| source.event_id == event_id) {
@@ -204,7 +205,7 @@ pub fn apply(s: &mut State, update: ActionUpdate, tx: &mut Tx) {
                     if let Some(session) = s.session_mut() {
                         session.features.message_menu.report = None;
                     }
-                    s.toast("Message reported", false);
+                    s.toast(tr!("Message reported"), false);
                     if ignore {
                         s.send(Command::IgnoreUser { user: sender, ignore: true });
                     }
@@ -226,7 +227,7 @@ pub fn apply(s: &mut State, update: ActionUpdate, tx: &mut Tx) {
                     if let Some(session) = s.session_mut() {
                         session.features.message_menu.report_room = None;
                     }
-                    s.toast("Room reported", false);
+                    s.toast(tr!("Room reported"), false);
                 }
                 Err(err) => {
                     if let Some(report) = report_room_mut(s) {
@@ -249,8 +250,8 @@ pub fn button(t: &Theme, view: &RoomView, event: &EventRow) -> Option<El> {
     Some(
         el().key(format!("message-menu-{}-trigger", event.id))
             .role("button")
-            .label("More actions")
-            .help("More actions")
+            .label(tr!("More actions"))
+            .help(tr!("More actions"))
             .expanded(open)
             .focusable(true)
             .cursor(Cursor::Pointer)
@@ -431,7 +432,7 @@ fn menu(
     let (view_id, row_id) = (view.id.clone(), event.id.clone());
     let can_delete = event.own || details.is_some_and(|details| details.can_redact_others);
     let mut menu = Menu::new(format!("message-menu-{}", event.id))
-        .label("Message actions")
+        .label(tr!("Message actions"))
         .placement(Placement::BottomEnd)
         .gutter(4.0)
         .min_width(200.0)
@@ -443,7 +444,7 @@ fn menu(
     let mut entries = false;
     if can_forward(event) {
         let (v, r) = (view_id.clone(), row_id.clone());
-        menu = menu.item(item("Forward", &icons::FORWARD).on_select(move |s: &mut State| {
+        menu = menu.item(item(tr!("Forward"), &icons::FORWARD).on_select(move |s: &mut State| {
             close_menu(s);
             open_forward(s, &v, &r);
         }));
@@ -452,12 +453,12 @@ fn menu(
     if event.event_id.is_some() && !matches!(event.content, Content::Redacted) {
         let event_id = event.event_id.clone().expect("checked above");
         let (v, id) = (view_id.clone(), event_id.clone());
-        menu = menu.item(item("Copy link to message", &icons::LINK).on_select(move |s: &mut State| {
+        menu = menu.item(item(tr!("Copy link to message"), &icons::LINK).on_select(move |s: &mut State| {
             close_menu(s);
             s.send_in(&v, Command::MessageAction(ActionRequest::Permalink { event_id: id.clone() }));
         }));
         let (v, r) = (view_id.clone(), row_id.clone());
-        menu = menu.item(item("View source", &icons::CODE).on_select(move |s: &mut State| {
+        menu = menu.item(item(tr!("View source"), &icons::CODE).on_select(move |s: &mut State| {
             close_menu(s);
             open_source(s, &v, &r);
         }));
@@ -471,13 +472,13 @@ fn menu(
         }
         if failed {
             let (v, key) = (view_id.clone(), event.item.clone());
-            menu = menu.item(item("Resend", &icons::SEND_SOLID).on_select(move |s: &mut State| {
+            menu = menu.item(item(tr!("Resend"), &icons::SEND_SOLID).on_select(move |s: &mut State| {
                 close_menu(s);
                 s.send_in(&v, Command::RetrySend(key.clone()));
             }));
         }
         let (v, key) = (view_id.clone(), event.item.clone());
-        menu = menu.item(item("Cancel", &icons::CLOSE).on_select(move |s: &mut State| {
+        menu = menu.item(item(tr!("Cancel"), &icons::CLOSE).on_select(move |s: &mut State| {
             close_menu(s);
             s.send_in(&v, Command::CancelSend(key.clone()));
         }));
@@ -492,14 +493,14 @@ fn menu(
         }
         if can_remove {
             let (v, r) = (view_id.clone(), row_id.clone());
-            menu = menu.item(item("Remove", &icons::DELETE).danger(true).on_select(move |s: &mut State| {
+            menu = menu.item(item(tr!("Remove"), &icons::DELETE).danger(true).on_select(move |s: &mut State| {
                 close_menu(s);
                 open_remove(s, &v, &r);
             }));
         }
         if can_report {
             let (v, r) = (view_id.clone(), row_id.clone());
-            menu = menu.item(item("Report content", &icons::WARNING).on_select(move |s: &mut State| {
+            menu = menu.item(item(tr!("Report content"), &icons::WARNING).on_select(move |s: &mut State| {
                 close_menu(s);
                 open_report(s, &v, &r);
             }));
@@ -510,7 +511,7 @@ fn menu(
 
 fn forward_dialog(s: &State, t: &Theme, forward: &Forward, layer: &mut Vec<El>) {
     let view_id = forward.view.clone();
-    let search = field(t, "forward-search", &forward.query, "Search for rooms", font::BODY_MD)
+    let search = field(t, "forward-search", &forward.query, tr!("Search for rooms"), font::BODY_MD)
         .autofocus()
         .on_edit_opt(|s: &mut State| forward_mut(s).map(|forward| &mut forward.query))
         .on_input_change(move |s: &mut State, _: &mut Tx| {
@@ -525,9 +526,9 @@ fn forward_dialog(s: &State, t: &Theme, forward: &Forward, layer: &mut Vec<El>) 
         .child(text(forward.sender_name.as_ref()).font(font::BODY_SM_SEMI).color(t.text_primary))
         .child(text(forward.preview.as_ref()).font(font::BODY_MD).color(t.text_primary).wrap());
     let list = if !forward.loaded {
-        col().grow(1.0).center().child(text("Loading rooms…").font(font::BODY_MD).color(t.text_secondary))
+        col().grow(1.0).center().child(text(tr!("Loading rooms…")).font(font::BODY_MD).color(t.text_secondary))
     } else if forward.rooms.is_empty() {
-        col().grow(1.0).center().child(text("No rooms match your search").font(font::BODY_MD).color(t.text_secondary))
+        col().grow(1.0).center().child(text(tr!("No rooms match your search")).font(font::BODY_MD).color(t.text_secondary))
     } else {
         col()
             .key("forward-rooms")
@@ -541,11 +542,11 @@ fn forward_dialog(s: &State, t: &Theme, forward: &Forward, layer: &mut Vec<El>) 
     let body = col()
         .gap(12.0)
         .h(420.0)
-        .child(text("Send this message to another room.").font(font::BODY_SM).color(t.text_secondary))
+        .child(text(tr!("Send this message to another room.")).font(font::BODY_SM).color(t.text_secondary))
         .child(preview)
         .child(search)
         .child(list);
-    Dialog::new("forward", "Forward message")
+    Dialog::new("forward", tr!("Forward message"))
         .open(true)
         .body_padded(true)
         .width(520.0)
@@ -570,23 +571,23 @@ fn forward_room(s: &State, t: &Theme, forward: &Forward, room: &RoomSummary) -> 
         s.send_in(&view_id, Command::MessageAction(ActionRequest::Forward { event_id: event_id.clone(), target: target.clone() }));
     };
     let trailing = match forward.status.get(&room.id) {
-        None => push_button(t, &format!("forward-send-{}", room.id), "Send", Kind::Primary, false).on_press(send.clone()),
-        Some(ForwardStatus::Sending) => push_button_disabled(t, &format!("forward-send-{}", room.id), "Sending…", false),
+        None => push_button(t, &format!("forward-send-{}", room.id), tr!("Send"), Kind::Primary, false).on_press(send.clone()),
+        Some(ForwardStatus::Sending) => push_button_disabled(t, &format!("forward-send-{}", room.id), tr!("Sending…"), false),
         Some(ForwardStatus::Sent) => row()
             .key(format!("forward-sent-{}", room.id))
             .role("status")
-            .label("Sent")
+            .label(tr!(ctx: "message", "Sent"))
             .gap(4.0)
             .center_y()
             .child(icon(&icons::CHECK, 16.0).color(t.icon_success))
-            .child(text("Sent").font(font::BODY_SM_SEMI).color(t.text_secondary)),
+            .child(text(tr!(ctx: "message", "Sent")).font(font::BODY_SM_SEMI).color(t.text_secondary)),
         Some(ForwardStatus::Failed(err)) => row()
             .gap(8.0)
             .center_y()
             .child(icon(&icons::ERROR, 16.0).color(t.icon_critical).help(err.as_ref()))
-            .child(text("Failed").font(font::BODY_SM).color(t.text_critical).help(err.as_ref()))
+            .child(text(tr!(ctx: "message", "Failed")).font(font::BODY_SM).color(t.text_critical).help(err.as_ref()))
             .child(
-                push_button(t, &format!("forward-retry-{}", room.id), "Retry", Kind::Secondary, false).on_press(send),
+                push_button(t, &format!("forward-retry-{}", room.id), tr!("Retry"), Kind::Secondary, false).on_press(send),
             ),
     };
     row()
@@ -612,7 +613,7 @@ fn source_dialog(t: &Theme, source: &SourceView, layer: &mut Vec<El>) {
     let mut body = col().gap(12.0).w(680.0).child(
         row()
             .gap(8.0)
-            .child(text("Event ID").font(font::BODY_SM_MEDIUM).color(t.text_secondary).w(72.0))
+            .child(text(tr!("Event ID")).font(font::BODY_SM_MEDIUM).color(t.text_secondary).min_w(72.0))
             .child(
                 text(source.event_id.as_ref())
                     .font(font::CODE)
@@ -627,7 +628,7 @@ fn source_dialog(t: &Theme, source: &SourceView, layer: &mut Vec<El>) {
         body = body.child(
             row()
                 .gap(8.0)
-                .child(text("Room ID").font(font::BODY_SM_MEDIUM).color(t.text_secondary).w(72.0))
+                .child(text(tr!("Room ID")).font(font::BODY_SM_MEDIUM).color(t.text_secondary).min_w(72.0))
                 .child(
                     text(room_id.as_ref())
                         .font(font::CODE)
@@ -646,9 +647,12 @@ fn source_dialog(t: &Theme, source: &SourceView, layer: &mut Vec<El>) {
             .gap(4.0)
             .children([SourceTab::Original, SourceTab::Decrypted].into_iter().map(|tab| {
                 let selected = source.tab == tab;
-                let label = if tab == SourceTab::Original { "Original event" } else { "Decrypted event" };
+                let (name, label) = match tab {
+                    SourceTab::Original => ("Original event", tr!("Original event")),
+                    SourceTab::Decrypted => ("Decrypted event", tr!("Decrypted event")),
+                };
                 row()
-                    .key(format!("source-tab-{label}"))
+                    .key(format!("source-tab-{name}"))
                     .role("tab")
                     .label(label)
                     .checked(selected)
@@ -670,15 +674,15 @@ fn source_dialog(t: &Theme, source: &SourceView, layer: &mut Vec<El>) {
         body = body.child(tabs);
     }
     if let Some(err) = &source.error {
-        body = body.child(text(format!("Couldn't load the event source: {err}")).font(font::BODY_SM).color(t.text_critical).wrap());
+        body = body.child(text(tr!("Couldn't load the event source: {err}", err)).font(font::BODY_SM).color(t.text_critical).wrap());
     }
     let content = if source.loading {
-        col().grow(1.0).center().h(320.0).child(text("Loading event source…").font(font::BODY_MD).color(t.text_secondary))
+        col().grow(1.0).center().h(320.0).child(text(tr!("Loading event source…")).font(font::BODY_MD).color(t.text_secondary))
     } else if let Some(json) = json {
         col()
             .key("source-json")
             .role("textbox")
-            .label("Event JSON")
+            .label(tr!("Event JSON"))
             .h(320.0)
             .padding(12.0)
             .radius(8.0)
@@ -691,15 +695,15 @@ fn source_dialog(t: &Theme, source: &SourceView, layer: &mut Vec<El>) {
     let copy = json.map(str::to_owned);
     let actions = row().justify_end().gap(8.0).child(
         match copy {
-            Some(copy) => push_button(t, "source-copy", "Copy", Kind::Secondary, true).on_press(move |s: &mut State, tx: &mut Tx| {
+            Some(copy) => push_button(t, "source-copy", tr!("Copy"), Kind::Secondary, true).on_press(move |s: &mut State, tx: &mut Tx| {
                 tx.copy(copy.clone());
-                s.toast("Event source copied", false);
+                s.toast(tr!("Event source copied"), false);
             }),
-            None => push_button_disabled(t, "source-copy", "Copy", true),
+            None => push_button_disabled(t, "source-copy", tr!("Copy"), true),
         },
     );
     body = body.child(content).child(actions);
-    Dialog::new("source", "View source")
+    Dialog::new("source", tr!("View source"))
         .open(true)
         .body_padded(true)
         .width(760.0)
@@ -715,9 +719,9 @@ fn source_dialog(t: &Theme, source: &SourceView, layer: &mut Vec<El>) {
 
 fn report_dialog(t: &Theme, report: &Report, layer: &mut Vec<El>) {
     let submit = if report.busy {
-        push_button_disabled(t, "report-submit", "Reporting…", true)
+        push_button_disabled(t, "report-submit", tr!("Reporting…"), true)
     } else {
-        push_button(t, "report-submit", "Report", Kind::Destructive, true).on_press(|s: &mut State| {
+        push_button(t, "report-submit", tr!("Report"), Kind::Destructive, true).on_press(|s: &mut State| {
             let Some((view, event_id, reason)) = report_mut(s).map(|report| {
                 report.busy = true;
                 report.error = None;
@@ -731,21 +735,21 @@ fn report_dialog(t: &Theme, report: &Report, layer: &mut Vec<El>) {
     let mut body = col()
         .gap(12.0)
         .child(
-            text("Report this message to your homeserver's administrators.")
+            text(tr!("Report this message to your homeserver's administrators."))
                 .font(font::BODY_MD)
                 .color(t.text_secondary)
                 .wrap(),
         )
         .child(
-            field(t, "report-reason", &report.reason, "Reason (optional)", font::BODY_MD)
+            field(t, "report-reason", &report.reason, tr!("Reason (optional)"), font::BODY_MD)
                 .autofocus()
                 .on_edit_opt(|s: &mut State| report_mut(s).map(|report| &mut report.reason)),
         )
         .child(crate::ui::settings::toggle(
             t,
             "report-ignore",
-            "Ignore this user",
-            Some("Hide their messages from you and stop their notifications."),
+            tr!("Ignore this user"),
+            Some(tr!("Hide their messages from you and stop their notifications.")),
             report.ignore,
             !report.busy,
             |s, on, _| {
@@ -755,21 +759,21 @@ fn report_dialog(t: &Theme, report: &Report, layer: &mut Vec<El>) {
             },
         ));
     if let Some(err) = &report.error {
-        body = body.child(text(format!("Couldn't report the message: {err}")).font(font::BODY_SM).color(t.text_critical).wrap());
+        body = body.child(text(tr!("Couldn't report the message: {err}", err)).font(font::BODY_SM).color(t.text_critical).wrap());
     }
     body = body.child(
         row()
             .gap(12.0)
             .justify_end()
             .pt(8.0)
-            .child(push_button(t, "report-cancel", "Cancel", Kind::Secondary, true).on_press(|s: &mut State| {
+            .child(push_button(t, "report-cancel", tr!("Cancel"), Kind::Secondary, true).on_press(|s: &mut State| {
                 if let Some(session) = s.session_mut() {
                     session.features.message_menu.report = None;
                 }
             }))
             .child(submit),
     );
-    Dialog::new("report", "Report content")
+    Dialog::new("report", tr!("Report content"))
         .open(true)
         .body_padded(true)
         .width(480.0)
@@ -785,9 +789,9 @@ fn report_dialog(t: &Theme, report: &Report, layer: &mut Vec<El>) {
 
 fn report_room_dialog(t: &Theme, report: &RoomReport, layer: &mut Vec<El>) {
     let submit = if report.busy {
-        push_button_disabled(t, "report-room-submit", "Reporting…", true)
+        push_button_disabled(t, "report-room-submit", tr!("Reporting…"), true)
     } else {
-        push_button(t, "report-room-submit", "Report", Kind::Destructive, true).on_press(|s: &mut State| {
+        push_button(t, "report-room-submit", tr!("Report"), Kind::Destructive, true).on_press(|s: &mut State| {
             let Some((room, reason)) = report_room_mut(s).map(|report| {
                 report.busy = true;
                 report.error = None;
@@ -801,32 +805,32 @@ fn report_room_dialog(t: &Theme, report: &RoomReport, layer: &mut Vec<El>) {
     let mut body = col()
         .gap(12.0)
         .child(
-            text("Report this room to your homeserver's administrators.")
+            text(tr!("Report this room to your homeserver's administrators."))
                 .font(font::BODY_MD)
                 .color(t.text_secondary)
                 .wrap(),
         )
         .child(
-            field(t, "report-room-reason", &report.reason, "Reason (optional)", font::BODY_MD)
+            field(t, "report-room-reason", &report.reason, tr!("Reason (optional)"), font::BODY_MD)
                 .autofocus()
                 .on_edit_opt(|s: &mut State| report_room_mut(s).map(|report| &mut report.reason)),
         );
     if let Some(err) = &report.error {
-        body = body.child(text(format!("Couldn't report the room: {err}")).font(font::BODY_SM).color(t.text_critical).wrap());
+        body = body.child(text(tr!("Couldn't report the room: {err}", err)).font(font::BODY_SM).color(t.text_critical).wrap());
     }
     body = body.child(
         row()
             .gap(12.0)
             .justify_end()
             .pt(8.0)
-            .child(push_button(t, "report-room-cancel", "Cancel", Kind::Secondary, true).on_press(|s: &mut State| {
+            .child(push_button(t, "report-room-cancel", tr!("Cancel"), Kind::Secondary, true).on_press(|s: &mut State| {
                 if let Some(session) = s.session_mut() {
                     session.features.message_menu.report_room = None;
                 }
             }))
             .child(submit),
     );
-    Dialog::new("report-room", "Report room")
+    Dialog::new("report-room", tr!("Report room"))
         .open(true)
         .body_padded(true)
         .width(480.0)
@@ -844,13 +848,13 @@ fn remove_dialog(t: &Theme, remove: &Remove, layer: &mut Vec<El>) {
     let body = col()
         .gap(12.0)
         .child(
-            text("This removes the message for everyone in the room. You can optionally give a reason.")
+            text(tr!("This removes the message for everyone in the room. You can optionally give a reason."))
                 .font(font::BODY_MD)
                 .color(t.text_secondary)
                 .wrap(),
         )
         .child(
-            field(t, "remove-reason", &remove.reason, "Reason (optional)", font::BODY_MD)
+            field(t, "remove-reason", &remove.reason, tr!("Reason (optional)"), font::BODY_MD)
                 .autofocus()
                 .on_edit_opt(|s: &mut State| remove_mut(s).map(|remove| &mut remove.reason)),
         )
@@ -859,12 +863,12 @@ fn remove_dialog(t: &Theme, remove: &Remove, layer: &mut Vec<El>) {
                 .gap(12.0)
                 .justify_end()
                 .pt(8.0)
-                .child(push_button(t, "remove-cancel", "Cancel", Kind::Secondary, true).on_press(|s: &mut State| {
+                .child(push_button(t, "remove-cancel", tr!("Cancel"), Kind::Secondary, true).on_press(|s: &mut State| {
                     if let Some(session) = s.session_mut() {
                         session.features.message_menu.remove = None;
                     }
                 }))
-                .child(push_button(t, "remove-submit", "Remove", Kind::Destructive, true).on_press(|s: &mut State| {
+                .child(push_button(t, "remove-submit", tr!("Remove"), Kind::Destructive, true).on_press(|s: &mut State| {
                     let Some((view, item, reason)) = remove_mut(s).map(|remove| {
                         let reason = Some(remove.reason.text.trim().to_owned()).filter(|reason| !reason.is_empty());
                         (remove.view.clone(), remove.item.clone(), reason)
@@ -877,7 +881,7 @@ fn remove_dialog(t: &Theme, remove: &Remove, layer: &mut Vec<El>) {
                     s.send_in(&view, Command::Redact { item, reason });
                 })),
         );
-    Dialog::new("remove-message", "Remove message")
+    Dialog::new("remove-message", tr!("Remove message"))
         .open(true)
         .body_padded(true)
         .width(480.0)

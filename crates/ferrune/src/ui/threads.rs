@@ -4,6 +4,7 @@
 use std::{borrow::Cow, sync::Arc};
 
 use ferrune_core::{Command, Event, ThreadSummary, vm::Pagination};
+use ferrune_l10n::{language, tr, trn};
 use rune::{Cursor, El, ScrollPos, ScrollSpec, Tx, VisibleRows, col, el, icon, row, text};
 
 use crate::{
@@ -77,8 +78,8 @@ pub fn list_panel(room: &RoomView, t: &Theme) -> El {
     let right = &room.right;
     let body = if right.threads.is_empty() {
         let message = match right.threads_pagination {
-            Pagination::ReachedStart => "No threads yet. Reply in a thread to keep a conversation tidy.",
-            _ => "Loading threads…",
+            Pagination::ReachedStart => tr!("No threads yet. Reply in a thread to keep a conversation tidy."),
+            _ => tr!("Loading threads…"),
         };
         col().grow(1.0).center().padding(24.0).child(text(message).font(font::BODY_MD).color(t.text_secondary).wrap().align(rune::Align::Center))
     } else {
@@ -101,11 +102,11 @@ pub fn list_panel(room: &RoomView, t: &Theme) -> El {
                     }
                 },
             )
-            .virtual_rows_version((right.threads_version, t.dark));
+            .virtual_rows_version((right.threads_version, t.dark, language() as u8));
         col()
             .key("thread-list")
             .role("list")
-            .label("Threads")
+            .label(tr!("Threads"))
             .w_full()
             .grow(1.0)
             .min_h(0.0)
@@ -120,11 +121,11 @@ pub fn list_panel(room: &RoomView, t: &Theme) -> El {
             })
             .child(rows)
     };
-    col().w_full().h_full().child(panel_header(t, "Threads", Some(Panel::Info))).child(body)
+    col().w_full().h_full().child(panel_header(t, tr!("Threads"), Some(Panel::Info))).child(body)
 }
 
 fn thread_row(s: &State, t: &Theme, thread: &ThreadSummary) -> El {
-    let replies = format!("{} {}", thread.replies, if thread.replies == 1 { "reply" } else { "replies" });
+    let replies = trn!("{n} reply", "{n} replies", thread.replies);
     let mut footer = row()
         .gap(6.0)
         .center_y()
@@ -132,7 +133,7 @@ fn thread_row(s: &State, t: &Theme, thread: &ThreadSummary) -> El {
         .child(text(replies).font(font::BODY_SM_SEMI).color(t.text_primary));
     if let Some(latest) = &thread.latest {
         footer = footer.child(
-            text(format!("{}: {}", latest.sender_name, latest.text)).font(font::BODY_SM).color(t.text_secondary).shrink().truncate(),
+            text(tr!("{sender}: {message}", sender = latest.sender_name, message = latest.text)).font(font::BODY_SM).color(t.text_secondary).shrink().truncate(),
         );
     }
     let ts = thread.latest.as_ref().map_or(thread.ts, |latest| latest.ts);
@@ -140,7 +141,7 @@ fn thread_row(s: &State, t: &Theme, thread: &ThreadSummary) -> El {
     row()
         .key(format!("thread-row-{}", thread.root))
         .role("listitem")
-        .label(format!("{}: {}", thread.sender_name, thread.text))
+        .label(tr!("{sender}: {message}", sender = thread.sender_name, message = thread.text))
         .focusable(true)
         .cursor(Cursor::Pointer)
         .h(THREAD_ROW_H - 4.0)
@@ -196,12 +197,12 @@ pub fn thread_panel(s: &State, session: &Session, room: &RoomView, thread: &Room
         .on_visible_rows_detail(|s: &mut State, rows: VisibleRows| navigate::on_visible_thread_rows(s, &rows));
     let mut header = col().w_full();
     if thread.pagination == Pagination::Loading {
-        header = header.child(row().h(40.0).center().child(text("Loading…").font(font::BODY_SM).color(t.text_secondary)));
+        header = header.child(row().h(40.0).center().child(text(tr!("Loading…")).font(font::BODY_SM).color(t.text_secondary)));
     }
     let timeline = col()
         .key("thread-timeline")
         .role("log")
-        .label("Thread")
+        .label(tr!("Thread"))
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::stick_bottom())
@@ -223,7 +224,7 @@ pub fn thread_panel(s: &State, session: &Session, room: &RoomView, thread: &Room
         })
         .child(header)
         .child(rows);
-    let mut column = col().w_full().h_full().child(panel_header(t, "Thread", Some(Panel::Threads))).child(timeline);
+    let mut column = col().w_full().h_full().child(panel_header(t, tr!("Thread"), Some(Panel::Threads))).child(timeline);
     let can_send = room.details.as_ref().is_none_or(|d| d.can_send && !d.tombstoned);
     if can_send {
         column = composer::drop_target(column.child(composer::view(s, session, thread, t)), t, thread);
@@ -238,7 +239,7 @@ fn open_thread(s: &State) -> Option<&RoomView> {
 /// The "Threads" button of the room header, highlighted while the thread panels are open.
 pub fn header_button(t: &Theme, room: &RoomView) -> El {
     let open = matches!(room.right.open, Panel::Threads | Panel::Thread);
-    let mut b = icon_button(t, "room-threads", &icons::THREADS, "Threads", 32.0)
+    let mut b = icon_button(t, "room-threads", &icons::THREADS, tr!("Threads"), 32.0)
         .a11y_selected(open)
         .on_press(move |s: &mut State| if open { show(s, Panel::Closed) } else { open_list(s) });
     if open {

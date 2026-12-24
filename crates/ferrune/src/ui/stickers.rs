@@ -6,6 +6,7 @@ use ferrune_core::{
     Command, Sticker, StickerPack, StickerRequest, StickerUpdate,
     vm::{Media, MediaRef, MediaSize},
 };
+use ferrune_l10n::{tr, trn};
 use rune::{
     Align, Color, Cursor, El, FileDialogOptions, Key, KeyEvent, ScrollSpec, Side, SurfaceFit, TextEdit, Tx, col, el, icon, row, text,
     text_input,
@@ -39,12 +40,14 @@ struct Recent {
 struct Entry {
     key: String,
     pack_id: Arc<str>,
-    pack_name: Arc<str>,
+    /// `None` once the pack is gone.
+    pack_name: Option<Arc<str>>,
     sticker: Sticker,
 }
 
 struct Section {
-    title: Arc<str>,
+    /// The pack's name; `None` for the recently used stickers.
+    title: Option<Arc<str>>,
     rows: Vec<Vec<usize>>,
 }
 
@@ -110,7 +113,7 @@ impl StickerState {
         let mut sections: Vec<Section> = Vec::new();
         let mut rows: Vec<Vec<usize>> = Vec::new();
 
-        let mut add_section = |title: Arc<str>, items: Vec<Entry>| {
+        let mut add_section = |title: Option<Arc<str>>, items: Vec<Entry>| {
             if items.is_empty() {
                 return;
             }
@@ -129,11 +132,7 @@ impl StickerState {
                 .recent
                 .iter()
                 .map(|recent| {
-                    let pack_name = self
-                        .packs
-                        .iter()
-                        .find(|pack| pack.id == recent.pack)
-                        .map_or_else(|| Arc::from("Stickers"), |pack| pack.name.clone());
+                    let pack_name = self.packs.iter().find(|pack| pack.id == recent.pack).map(|pack| pack.name.clone());
                     Entry {
                         key: format!("sticker-recent-{}-{}", recent.pack, recent.sticker.shortcode),
                         pack_id: recent.pack.clone(),
@@ -142,7 +141,7 @@ impl StickerState {
                     }
                 })
                 .collect();
-            add_section(Arc::from("Recently used"), items);
+            add_section(None, items);
         }
 
         for pack in &self.packs {
@@ -160,11 +159,11 @@ impl StickerState {
                 .map(|sticker| Entry {
                     key: format!("sticker-{}-{}", pack.id, sticker.shortcode),
                     pack_id: pack.id.clone(),
-                    pack_name: pack.name.clone(),
+                    pack_name: Some(pack.name.clone()),
                     sticker: sticker.clone(),
                 })
                 .collect();
-            add_section(pack.name.clone(), items);
+            add_section(Some(pack.name.clone()), items);
         }
 
         picker.entries = entries;
@@ -266,7 +265,7 @@ pub fn button(t: &Theme, view: &RoomView) -> Option<El> {
     let view_id = view.id.clone();
     let anchor = anchor_key(view);
     Some(
-        icon_button(t, &anchor, &icons::STICKER, "Stickers", 32.0)
+        icon_button(t, &anchor, &icons::STICKER, tr!("Stickers"), 32.0)
             .on_press(move |s: &mut State, tx: &mut Tx| open(s, view_id.clone(), tx)),
     )
 }
@@ -448,8 +447,8 @@ fn picker_view(s: &State, t: &Theme, state: &StickerState) -> El {
     let search = text_input(&picker.search, font::BODY_MD)
         .key("sticker-search")
         .single_line()
-        .label("Search stickers")
-        .placeholder("Search stickers", t.text_secondary)
+        .label(tr!("Search stickers"))
+        .placeholder(tr!("Search stickers"), t.text_secondary)
         .color(t.text_primary)
         .grow(1.0)
         .shrink()
@@ -495,18 +494,18 @@ fn picker_view(s: &State, t: &Theme, state: &StickerState) -> El {
                 .child(icon(&icons::SEARCH, 18.0).color(t.icon_secondary))
                 .child(search),
         )
-        .child(icon_button(t, "stickers-manage-open", &icons::SETTINGS, "Manage stickers", 32.0).on_press(|s: &mut State| open_manage(s)));
+        .child(icon_button(t, "stickers-manage-open", &icons::SETTINGS, tr!("Manage stickers"), 32.0).on_press(|s: &mut State| open_manage(s)));
 
     let searching = !picker.search.text.trim().is_empty();
     let mut content = col().key("sticker-packs").grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).px(12.0).pb(12.0);
     if searching {
-        content = content.child(text(format!("{} results", picker.entries.len())).font(font::BODY_SM_SEMI).color(t.text_secondary).py(8.0));
+        content = content.child(text(trn!("{n} result", "{n} results", picker.entries.len())).font(font::BODY_SM_SEMI).color(t.text_secondary).py(8.0));
     }
     if picker.entries.is_empty() {
         content = content.child(empty_state(t, searching));
     } else {
         for section in &picker.sections {
-            content = content.child(text(section.title.as_ref()).font(font::BODY_SM_SEMI).color(t.text_secondary).py(8.0));
+            content = content.child(text(section.title.as_deref().unwrap_or(tr!("Recently used"))).font(font::BODY_SM_SEMI).color(t.text_secondary).py(8.0));
             for row_indices in &section.rows {
                 let mut line = row().gap(GAP);
                 for &index in row_indices {
@@ -527,13 +526,17 @@ fn picker_view(s: &State, t: &Theme, state: &StickerState) -> El {
                 .shrink()
                 .child(text(entry.sticker.body.as_ref()).font(font::BODY_MD_SEMI).color(t.text_primary).truncate())
                 .child(
-                    text(format!(":{}: · {}", entry.sticker.shortcode, entry.pack_name))
+                    text(tr!(
+                        ":{shortcode}: · {pack}",
+                        shortcode = entry.sticker.shortcode,
+                        pack = entry.pack_name.as_deref().unwrap_or(tr!("Stickers"))
+                    ))
                         .font(font::BODY_SM)
                         .color(t.text_secondary)
                         .truncate(),
                 ),
         ),
-        None => row().center_y().child(text("Pick a sticker").font(font::BODY_MD).color(t.text_secondary)),
+        None => row().center_y().child(text(tr!("Pick a sticker")).font(font::BODY_MD).color(t.text_secondary)),
     };
 
     let body = col()
@@ -547,7 +550,7 @@ fn picker_view(s: &State, t: &Theme, state: &StickerState) -> El {
     let popover = col()
         .key("sticker-picker")
         .role("dialog")
-        .label("Stickers")
+        .label(tr!("Stickers"))
         .w(WIDTH)
         .h(480.0)
         .radius(12.0)
@@ -564,7 +567,7 @@ fn picker_view(s: &State, t: &Theme, state: &StickerState) -> El {
 
 fn empty_state(t: &Theme, searching: bool) -> El {
     if searching {
-        return col().py(48.0).center().child(text("No stickers match your search").font(font::BODY_MD).color(t.text_secondary));
+        return col().py(48.0).center().child(text(tr!("No stickers match your search")).font(font::BODY_MD).color(t.text_secondary));
     }
     col()
         .py(32.0)
@@ -578,16 +581,16 @@ fn empty_state(t: &Theme, searching: bool) -> El {
                 .center()
                 .child(icon(&icons::STICKER, 24.0).color(t.icon_secondary)),
         )
-        .child(text("No stickers yet").font(font::BODY_MD_SEMI).color(t.text_primary))
+        .child(text(tr!("No stickers yet")).font(font::BODY_MD_SEMI).color(t.text_primary))
         .child(
-            text("Add images to your own sticker pack, or enable a pack from a room. Stickers work in every room, including encrypted ones.")
+            text(tr!("Add images to your own sticker pack, or enable a pack from a room. Stickers work in every room, including encrypted ones."))
                 .font(font::BODY_SM)
                 .color(t.text_secondary)
                 .wrap()
                 .align(Align::Center),
         )
         .child(
-            compound_button(t, "stickers-empty-manage", "Manage stickers", Kind::Secondary, false).on_press(|s: &mut State| open_manage(s)),
+            compound_button(t, "stickers-empty-manage", tr!("Manage stickers"), Kind::Secondary, false).on_press(|s: &mut State| open_manage(s)),
         )
 }
 
@@ -642,7 +645,7 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
     let current_name = own.map_or("My stickers", |pack| pack.name.as_ref());
     let name_ready = !manage.name.text.trim().is_empty() && manage.name.text.trim() != current_name;
     let rename = if name_ready {
-        compound_button(t, "stickers-rename", "Rename", Kind::Secondary, false).on_press(|s: &mut State| {
+        compound_button(t, "stickers-rename", tr!("Rename"), Kind::Secondary, false).on_press(|s: &mut State| {
             let name = s
                 .session_mut()
                 .and_then(|session| session.features.stickers.manage.as_mut())
@@ -656,9 +659,9 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
             }
         })
     } else {
-        button_disabled(t, "stickers-rename", "Rename", false)
+        button_disabled(t, "stickers-rename", tr!("Rename"), false)
     };
-    let name_field = field(t, "stickers-pack-name", &manage.name, "Pack name", font::BODY_MD)
+    let name_field = field(t, "stickers-pack-name", &manage.name, tr!("Pack name"), font::BODY_MD)
         .on_edit_opt(|s: &mut State| s.session_mut().and_then(|session| session.features.stickers.manage.as_mut()).map(|manage| &mut manage.name))
         .on_input_change(|s: &mut State, _: &mut Tx| {
             if let Some(manage) = s.session_mut().and_then(|session| session.features.stickers.manage.as_mut()) {
@@ -683,13 +686,13 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
     let choose = compound_button(
         t,
         "stickers-add-choose",
-        if manage.add_path.is_some() { "Change image" } else { "Choose image" },
+        if manage.add_path.is_some() { tr!("Change image") } else { tr!("Choose image") },
         Kind::Secondary,
         false,
     )
     .on_press(|_: &mut State, tx: &mut Tx| {
-        let options = FileDialogOptions { title: "Choose a sticker image".into(), ..FileDialogOptions::default() }
-            .filter("Images", &["png", "jpg", "jpeg", "gif", "webp"]);
+        let options = FileDialogOptions { title: tr!("Choose a sticker image").into(), ..FileDialogOptions::default() }
+            .filter(tr!("Images"), &["png", "jpg", "jpeg", "gif", "webp"]);
         tx.open_file(options, |s: &mut State, result, _: &mut Tx| match result {
             Ok(Some(path)) => {
                 let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "sticker".into());
@@ -702,28 +705,28 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
                 }
             }
             Ok(None) => {}
-            Err(err) => s.toast(format!("Couldn't open the file chooser: {err}"), true),
+            Err(err) => s.toast(tr!("Couldn't open the file chooser: {err}", err), true),
         });
     });
-    let chosen = text(manage.add_name.as_deref().unwrap_or("No image chosen"))
+    let chosen = text(manage.add_name.as_deref().unwrap_or(tr!("No image chosen")))
         .font(font::BODY_SM)
         .color(if manage.add_path.is_some() { t.text_primary } else { t.text_secondary })
         .grow(1.0)
         .shrink()
         .truncate();
-    let shortcode = field(t, "stickers-add-shortcode", &manage.add_shortcode, "Shortcode", font::BODY_MD)
+    let shortcode = field(t, "stickers-add-shortcode", &manage.add_shortcode, tr!("Shortcode"), font::BODY_MD)
         .w(150.0)
         .on_edit_opt(|s: &mut State| {
             s.session_mut().and_then(|session| session.features.stickers.manage.as_mut()).map(|manage| &mut manage.add_shortcode)
         });
-    let body = field(t, "stickers-add-body", &manage.add_body, "Description (optional)", font::BODY_MD)
+    let body = field(t, "stickers-add-body", &manage.add_body, tr!("Description (optional)"), font::BODY_MD)
         .grow(1.0)
         .shrink()
         .on_edit_opt(|s: &mut State| {
             s.session_mut().and_then(|session| session.features.stickers.manage.as_mut()).map(|manage| &mut manage.add_body)
         });
     let add = if add_ready {
-        compound_button(t, "stickers-add-submit", "Add sticker", Kind::Primary, false).on_press(|s: &mut State| {
+        compound_button(t, "stickers-add-submit", tr!("Add sticker"), Kind::Primary, false).on_press(|s: &mut State| {
             let request = s
                 .session_mut()
                 .and_then(|session| session.features.stickers.manage.as_mut())
@@ -741,11 +744,11 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
             }
         })
     } else {
-        button_disabled(t, "stickers-add-submit", "Add sticker", false)
+        button_disabled(t, "stickers-add-submit", tr!("Add sticker"), false)
     };
     let add_form = col()
         .gap(8.0)
-        .child(text("Add a sticker").font(font::BODY_SM_SEMI).color(t.text_secondary))
+        .child(text(tr!("Add a sticker")).font(font::BODY_SM_SEMI).color(t.text_secondary))
         .child(row().gap(8.0).center_y().child(choose).child(chosen))
         .child(row().gap(8.0).child(shortcode).child(body).child(add));
 
@@ -757,7 +760,7 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
     }
     if own.is_none_or(|pack| pack.stickers.is_empty()) {
         list = list.child(
-            text("You haven't added any stickers yet. Choose an image above to make your first one.")
+            text(tr!("You haven't added any stickers yet. Choose an image above to make your first one."))
                 .font(font::BODY_SM)
                 .color(t.text_secondary)
                 .wrap(),
@@ -766,7 +769,7 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
 
     let my_section = col()
         .gap(12.0)
-        .child(text("My stickers").font(font::HEADING_SM).color(t.text_primary))
+        .child(text(tr!("My stickers")).font(font::HEADING_SM).color(t.text_primary))
         .child(row().gap(8.0).center_y().child(name_field).child(rename))
         .child(add_form)
         .child(list);
@@ -779,7 +782,7 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
         let on = pack.enabled;
         let toggle = Switch::new(on)
             .key(format!("sticker-pack-toggle-{}", pack.id))
-            .label(format!("Use {} in every room", pack.name))
+            .label(tr!("Use {pack} in every room", pack = pack.name))
             .hide_label()
             .flat()
             .track_on_color(t.bg_accent)
@@ -792,8 +795,8 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
             })
             .build(&t.kit());
         let thumb_media = pack.avatar.clone().or_else(|| pack.stickers.first().map(|sticker| sticker.media.clone()));
-        let source = pack.room_name.as_deref().unwrap_or("Room");
-        let count = if pack.stickers.len() == 1 { "1 sticker".to_owned() } else { format!("{} stickers", pack.stickers.len()) };
+        let room_name = pack.room_name.as_deref().unwrap_or(tr!("Room"));
+        let source = trn!("{room} · {n} sticker", "{room} · {n} stickers", pack.stickers.len(), room = room_name);
         let mut line = row()
             .key(format!("sticker-pack-{}", pack.id))
             .w_full()
@@ -809,7 +812,7 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
                     .grow(1.0)
                     .shrink()
                     .child(text(pack.name.as_ref()).font(font::BODY_MD_MEDIUM).color(t.text_primary).truncate())
-                    .child(text(format!("{source} · {count}")).font(font::BODY_SM).color(t.text_secondary).truncate()),
+                    .child(text(source).font(font::BODY_SM).color(t.text_secondary).truncate()),
             )
             .child(toggle);
         if let Some(attribution) = &pack.attribution {
@@ -819,7 +822,7 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
     }
     if !has_room_pack {
         room_list = room_list.child(
-            text("This room doesn't have any sticker packs yet. Packs added to this room or its spaces will appear here.")
+            text(tr!("This room doesn't have any sticker packs yet. Packs added to this room or its spaces will appear here."))
                 .font(font::BODY_SM)
                 .color(t.text_secondary)
                 .wrap(),
@@ -827,16 +830,16 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
     }
     let room_section = col()
         .gap(12.0)
-        .child(text("Room packs").font(font::HEADING_SM).color(t.text_primary))
+        .child(text(tr!("Room packs")).font(font::HEADING_SM).color(t.text_primary))
         .child(
-            text("Packs from this room and its parent spaces are available here. Turn one on to use it in every room.")
+            text(tr!("Packs from this room and its parent spaces are available here. Turn one on to use it in every room."))
                 .font(font::BODY_SM)
                 .color(t.text_secondary)
                 .wrap(),
         )
         .child(room_list);
 
-    Dialog::new("stickers-manage", "Stickers")
+    Dialog::new("stickers-manage", tr!("Stickers"))
         .open(true)
         .width(600.0)
         .fit()
@@ -848,7 +851,7 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
 
 fn own_row(s: &State, t: &Theme, manage: &Manage, sticker: &Sticker) -> El {
     if let Some(editing) = manage.editing.as_ref().filter(|editing| editing.shortcode == sticker.shortcode) {
-        let shortcode = field(t, "sticker-edit-shortcode", &editing.new_shortcode, "Shortcode", font::BODY_MD)
+        let shortcode = field(t, "sticker-edit-shortcode", &editing.new_shortcode, tr!("Shortcode"), font::BODY_MD)
             .w(150.0)
             .on_edit_opt(|s: &mut State| {
                 s.session_mut()
@@ -856,7 +859,7 @@ fn own_row(s: &State, t: &Theme, manage: &Manage, sticker: &Sticker) -> El {
                     .and_then(|manage| manage.editing.as_mut())
                     .map(|editing| &mut editing.new_shortcode)
             });
-        let body = field(t, "sticker-edit-body", &editing.body, "Description", font::BODY_MD)
+        let body = field(t, "sticker-edit-body", &editing.body, tr!("Description"), font::BODY_MD)
             .grow(1.0)
             .shrink()
             .on_edit_opt(|s: &mut State| {
@@ -865,7 +868,7 @@ fn own_row(s: &State, t: &Theme, manage: &Manage, sticker: &Sticker) -> El {
                     .and_then(|manage| manage.editing.as_mut())
                     .map(|editing| &mut editing.body)
             });
-        let save = compound_button(t, "sticker-edit-save", "Save", Kind::Primary, false).on_press(|s: &mut State| {
+        let save = compound_button(t, "sticker-edit-save", tr!("Save"), Kind::Primary, false).on_press(|s: &mut State| {
             let request = s
                 .session_mut()
                 .and_then(|session| session.features.stickers.manage.as_mut())
@@ -882,7 +885,7 @@ fn own_row(s: &State, t: &Theme, manage: &Manage, sticker: &Sticker) -> El {
                 s.send(Command::Sticker(request));
             }
         });
-        let cancel = compound_button(t, "sticker-edit-cancel", "Cancel", Kind::Tertiary, false).on_press(|s: &mut State| {
+        let cancel = compound_button(t, "sticker-edit-cancel", tr!("Cancel"), Kind::Tertiary, false).on_press(|s: &mut State| {
             if let Some(manage) = s.session_mut().and_then(|session| session.features.stickers.manage.as_mut()) {
                 manage.editing = None;
             }
@@ -914,7 +917,7 @@ fn own_row(s: &State, t: &Theme, manage: &Manage, sticker: &Sticker) -> El {
                 .child(text(sticker.body.as_ref()).font(font::BODY_SM).color(t.text_secondary).truncate()),
         )
         .child(
-            icon_button(t, &format!("sticker-edit-{}", sticker.shortcode), &icons::EDIT, "Edit sticker", 28.0).on_press(
+            icon_button(t, &format!("sticker-edit-{}", sticker.shortcode), &icons::EDIT, tr!("Edit sticker"), 28.0).on_press(
                 move |s: &mut State| {
                     if let Some(manage) = s.session_mut().and_then(|session| session.features.stickers.manage.as_mut()) {
                         manage.editing = Some(EditSticker {
@@ -927,7 +930,7 @@ fn own_row(s: &State, t: &Theme, manage: &Manage, sticker: &Sticker) -> El {
             ),
         )
         .child(
-            icon_button(t, &format!("sticker-delete-{}", sticker.shortcode), &icons::DELETE, "Delete sticker", 28.0).on_press(
+            icon_button(t, &format!("sticker-delete-{}", sticker.shortcode), &icons::DELETE, tr!("Delete sticker"), 28.0).on_press(
                 move |s: &mut State| {
                     s.send(Command::Sticker(StickerRequest::RemoveOwn { shortcode: remove_shortcode.to_string() }));
                 },

@@ -4,6 +4,7 @@
 use std::{borrow::Cow, sync::Arc};
 
 use ferrune_core::{Command, Highlighted, Indexing, SearchHit, SearchQuery, SearchRequest, SearchUpdate};
+use ferrune_l10n::{language, tr, trn};
 use rune::{Cursor, El, Key, KeyEvent, ScrollPos, ScrollSpec, Span, TextEdit, Tx, col, el, icon, rich, row, text};
 
 use crate::{
@@ -204,7 +205,7 @@ pub fn header_button(t: &Theme, view: &RoomView) -> Option<El> {
         return None;
     }
     let is_open = view.right.open == Panel::Search;
-    let mut b = icon_button(t, "room-search-messages", &icons::SEARCH, "Search messages", 32.0).a11y_selected(is_open).on_press(
+    let mut b = icon_button(t, "room-search-messages", &icons::SEARCH, tr!("Search messages"), 32.0).a11y_selected(is_open).on_press(
         move |s: &mut State, tx: &mut Tx| if is_open { room_info::show(s, Panel::Closed) } else { open(s, false, None, tx) },
     );
     if is_open {
@@ -219,7 +220,7 @@ pub fn room_list_entry(t: &Theme, session: &Session) -> Option<El> {
     if typed.is_empty() {
         return None;
     }
-    let label = format!("Search messages for “{typed}”");
+    let label = tr!("Search messages for “{query}”", query = typed);
     let typed = typed.to_owned();
     Some(
         row()
@@ -255,7 +256,7 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
             }
             close
         })
-        .child(room_info::panel_header(t, "Search", None))
+        .child(room_info::panel_header(t, tr!("Search"), None))
         .child(body(s, session, t))
 }
 
@@ -264,7 +265,7 @@ pub fn layer(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) {
     if !session.features.search.dialog {
         return;
     }
-    rune_kit::Dialog::new("search-dialog", "Search messages")
+    rune_kit::Dialog::new("search-dialog", tr!("Search messages"))
         .open(true)
         .width(600.0)
         .fit()
@@ -277,7 +278,7 @@ fn body(s: &State, session: &Session, t: &Theme) -> El {
     let search = &session.features.search;
     let room = session.room.as_ref().filter(|_| !search.dialog);
     let mut input = row().w_full().center_y().child(
-        field(t, FIELD, &search.field, "Search messages…", font::BODY_MD)
+        field(t, FIELD, &search.field, tr!("Search messages…"), font::BODY_MD)
             .autofocus()
             .pl(36.0)
             .pr(36.0)
@@ -288,7 +289,7 @@ fn body(s: &State, session: &Session, t: &Theme) -> El {
     input = input.child(icon(&icons::SEARCH, 20.0).color(t.icon_secondary).absolute(10.0, 10.0));
     if !search.field.text.is_empty() {
         input = input.child(
-            icon_button(t, "search-clear", &icons::CLOSE, "Clear search", 28.0).pin(None, Some(6.0), Some(6.0), None).on_press(
+            icon_button(t, "search-clear", &icons::CLOSE, tr!("Clear search"), 28.0).pin(None, Some(6.0), Some(6.0), None).on_press(
                 |s: &mut State, tx: &mut Tx| {
                     if let Some(search) = state_mut(s) {
                         search.field.replace_text("");
@@ -301,11 +302,11 @@ fn body(s: &State, session: &Session, t: &Theme) -> El {
     }
     let mut top = col().w_full().px(16.0).pt(12.0).pb(8.0).gap(10.0).child(input);
     if room.is_some() {
-        let scopes = [(false, "This room"), (true, "All rooms")];
+        let scopes = [(false, tr!("This room")), (true, tr!("All rooms"))];
         top = top.child(
             row()
                 .role("radiogroup")
-                .label("Where to search")
+                .label(tr!("Where to search"))
                 .gap(8.0)
                 .children(scopes.map(|(everywhere, label)| scope(t, label, everywhere, search.everywhere == everywhere))),
         );
@@ -316,7 +317,7 @@ fn body(s: &State, session: &Session, t: &Theme) -> El {
             top = top.child(note(t, &icons::HISTORY, indexing_text(search, room)));
         }
         if let Some(error) = &search.server_error {
-            let line = format!("Your homeserver couldn't search unencrypted rooms, so only messages already loaded on this device are shown: {error}");
+            let line = tr!("Your homeserver couldn't search unencrypted rooms, so only messages already loaded on this device are shown: {error}", error);
             top = top.child(note(t, &icons::WARNING, line));
         }
     }
@@ -325,11 +326,16 @@ fn body(s: &State, session: &Session, t: &Theme) -> El {
 
 fn indexing_text(search: &SearchState, room: Option<&str>) -> String {
     if room.is_some() && !search.everywhere {
-        return "Still indexing this room's older messages. More results may appear.".into();
+        return tr!("Still indexing this room's older messages. More results may appear.").into();
     }
     let total = search.indexing.total;
     let done = total.saturating_sub(search.indexing.rooms.len() as u32);
-    format!("Still indexing older messages: {done} of {total} encrypted rooms done. More results may appear.")
+    trn!(
+        "Still indexing older messages: {done} of {n} encrypted rooms done. More results may appear.",
+        "Still indexing older messages: {done} of {n} encrypted rooms done. More results may appear.",
+        total,
+        done
+    )
 }
 
 fn scope(t: &Theme, label: &'static str, everywhere: bool, selected: bool) -> El {
@@ -384,15 +390,15 @@ fn results(s: &State, search: &SearchState, room: Option<&str>, t: &Theme) -> El
             .child(text(detail).font(font::BODY_MD).color(t.text_secondary).wrap().align(rune::Align::Center))
     };
     if let Status::Failed(error) = &search.status {
-        return message(format!("Couldn't search messages: {error}"), "Trying again may help.")
-            .child(button(t, "search-retry", "Try again", Kind::Secondary, false).mt(8.0).on_press(start));
+        return message(tr!("Couldn't search messages: {error}", error), tr!("Trying again may help."))
+            .child(button(t, "search-retry", tr!("Try again"), Kind::Secondary, false).mt(8.0).on_press(start));
     }
     let Some(query) = &search.query else {
         let detail = match room.filter(|_| !search.everywhere) {
-            Some(_) => "Find messages in this room by the words in them.",
-            None => "Find messages in all your rooms by the words in them.",
+            Some(_) => tr!("Find messages in this room by the words in them."),
+            None => tr!("Find messages in all your rooms by the words in them."),
         };
-        return message("Search messages".into(), detail);
+        return message(tr!("Search messages").into(), detail);
     };
     if search.hits.is_empty() {
         if search.status == Status::Searching {
@@ -403,14 +409,14 @@ fn results(s: &State, search: &SearchState, room: Option<&str>, t: &Theme) -> El
                 .center()
                 .gap(12.0)
                 .child(rune_kit::Spinner::new().size(24.0).build(&t.kit()))
-                .child(text("Searching…").font(font::BODY_MD).color(t.text_secondary));
+                .child(text(tr!("Searching…")).font(font::BODY_MD).color(t.text_secondary));
         }
         let detail = if search.is_indexing(room) {
-            "Older messages are still being indexed and will appear here if they match."
+            tr!("Older messages are still being indexed and will appear here if they match.")
         } else {
-            "Check the spelling, or try fewer or different words."
+            tr!("Check the spelling, or try fewer or different words.")
         };
-        return message(format!("No messages match “{}”", query.text.trim()), detail);
+        return message(tr!("No messages match “{query}”", query = query.text.trim()), detail);
     }
     let rows = col()
         .key("search-rows")
@@ -431,11 +437,11 @@ fn results(s: &State, search: &SearchState, room: Option<&str>, t: &Theme) -> El
                 }
             },
         )
-        .virtual_rows_version((search.version, search.everywhere, s.dark.get()));
+        .virtual_rows_version((search.version, search.everywhere, s.dark.get(), language() as u8));
     let mut list = col()
         .key(RESULTS)
         .role("list")
-        .label("Search results")
+        .label(tr!("Search results"))
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -452,7 +458,7 @@ fn results(s: &State, search: &SearchState, room: Option<&str>, t: &Theme) -> El
         .child(rows);
     if search.status == Status::LoadingMore {
         list = list.child(
-            row().role("status").h(40.0).w_full().center().child(text("Loading more results…").font(font::BODY_SM).color(t.text_secondary)),
+            row().role("status").h(40.0).w_full().center().child(text(tr!("Loading more results…")).font(font::BODY_SM).color(t.text_secondary)),
         );
     }
     list
@@ -462,9 +468,9 @@ fn hit_row(s: &State, t: &Theme, hit: &SearchHit) -> El {
     let everywhere = s.session().is_some_and(|session| session.features.search.everywhere);
     let sent = time::seen(hit.ts);
     let label = if everywhere {
-        format!("{} in {}, {sent}: {}", hit.sender_name, hit.room_name, hit.text.text)
+        tr!("{sender} in {room}, {time}: {message}", sender = hit.sender_name, room = hit.room_name, time = sent, message = hit.text.text)
     } else {
-        format!("{}, {sent}: {}", hit.sender_name, hit.text.text)
+        tr!("{sender}, {time}: {message}", sender = hit.sender_name, time = sent, message = hit.text.text)
     };
     let mut content = col().grow(1.0).shrink().gap(2.0).child(
         row()

@@ -24,6 +24,8 @@ use crate::{
     ui::widgets::{Kind, button, button_disabled, icon_button},
 };
 
+pub(crate) use preferences::language_name;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Account,

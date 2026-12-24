@@ -7,6 +7,7 @@ use std::{
 };
 
 use ferrune_core::{Command, VOICE_RATE, VoiceMessage, VoiceRequest};
+use ferrune_l10n::tr;
 use rune::{Color, Cursor, El, RecordFormat, Recorder, RecorderConfig, RecorderState, Tx, el, icon, row, text};
 
 use crate::{
@@ -68,7 +69,7 @@ pub fn button(t: &Theme, view: &RoomView) -> Option<El> {
     }
     let id = view.id.clone();
     Some(
-        icon_button(t, &composer::key(view.is_thread, "record"), &icons::MIC_ON, "Record a voice message", 32.0)
+        icon_button(t, &composer::key(view.is_thread, "record"), &icons::MIC_ON, tr!("Record a voice message"), 32.0)
             .on_press(move |s: &mut State| start(s, id.clone())),
     )
 }
@@ -86,7 +87,7 @@ fn start(s: &mut State, view: Arc<str>) {
     let config = RecorderConfig::new(RecordFormat::Wav).sample_rate(VOICE_RATE).max_duration(MAX_LENGTH);
     let recorder = match Recorder::to_memory_with_config(config) {
         Ok(recorder) => recorder,
-        Err(err) => return s.toast(format!("Couldn't record a voice message: {err}"), true),
+        Err(err) => return s.toast(tr!("Couldn't record a voice message: {err}", err), true),
     };
     if let Some(waker) = s.waker.clone() {
         recorder.set_waker(waker);
@@ -115,8 +116,8 @@ fn finish(s: &mut State, view: &Arc<str>) {
             state.drafts.insert(view.clone(), Draft::Encoding);
             s.send(Command::EncodeVoice { id: view.clone(), wav });
         }
-        Ok(None) => s.toast("Couldn't record a voice message: nothing was recorded", true),
-        Err(err) => s.toast(format!("Couldn't record a voice message: {err}"), true),
+        Ok(None) => s.toast(tr!("Couldn't record a voice message: nothing was recorded"), true),
+        Err(err) => s.toast(tr!("Couldn't record a voice message: {err}", err), true),
     }
 }
 
@@ -136,7 +137,7 @@ pub fn encoded(s: &mut State, id: &str, voice: Result<VoiceMessage, String>) {
         Ok(voice) => *draft = Draft::Ready(voice),
         Err(err) => {
             state.drafts.remove(id);
-            s.toast(format!("Couldn't record a voice message: {err}"), true);
+            s.toast(tr!("Couldn't record a voice message: {err}", err), true);
         }
     }
 }
@@ -192,11 +193,11 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
         }
         RecorderState::Interrupted(reason) => {
             finish(s, &view);
-            format!("The recording ended early: {reason}")
+            tr!("The recording ended early: {reason}", reason)
         }
         RecorderState::Failed(reason) => {
             discard(s, &view);
-            format!("Couldn't record a voice message: {reason}")
+            tr!("Couldn't record a voice message: {err}", err = reason)
         }
         _ => {
             discard(s, &view);
@@ -216,14 +217,14 @@ pub fn panel(s: &State, t: &Theme, view: &RoomView) -> Option<El> {
     let draft = session.features.voice.drafts.get(&view.id)?;
     let key = composer::key(view.is_thread, "composer");
     let id = view.id.clone();
-    let delete = icon_button(t, &format!("{key}-voice-delete"), &icons::DELETE, "Delete the recording", 32.0).on_press({
+    let delete = icon_button(t, &format!("{key}-voice-delete"), &icons::DELETE, tr!("Delete the recording"), 32.0).on_press({
         let id = id.clone();
         move |s: &mut State| discard(s, &id)
     });
     let bar = row()
         .key(format!("{key}-voice"))
         .role("group")
-        .label("Voice message")
+        .label(tr!("Voice message"))
         .px(8.0)
         .py(4.0)
         .gap(8.0)
@@ -237,8 +238,8 @@ pub fn panel(s: &State, t: &Theme, view: &RoomView) -> Option<El> {
         Draft::Recording(recording) => bar.child(live(t, recording)).child(
             el().key(format!("{key}-voice-stop"))
                 .role("button")
-                .label("Stop recording")
-                .help("Stop recording")
+                .label(tr!("Stop recording"))
+                .help(tr!("Stop recording"))
                 .focusable(true)
                 .cursor(Cursor::Pointer)
                 .size(32.0, 32.0)
@@ -250,7 +251,7 @@ pub fn panel(s: &State, t: &Theme, view: &RoomView) -> Option<El> {
                 .on_press(move |s: &mut State| finish(s, &id)),
         ),
         Draft::Encoding => {
-            bar.busy(true).child(text("Preparing your voice message…").font(font::BODY_MD).color(t.text_secondary).grow(1.0).shrink())
+            bar.busy(true).child(text(tr!("Preparing your voice message…")).font(font::BODY_MD).color(t.text_secondary).grow(1.0).shrink())
         }
         Draft::Ready(voice) => {
             let track = Track::recording(format!("draft-{id}").into(), voice);
@@ -265,12 +266,12 @@ pub fn panel(s: &State, t: &Theme, view: &RoomView) -> Option<El> {
                 view.is_thread,
             );
             bar.child(el().grow(1.0).shrink().child(controls))
-                .children(failure.map(|(message, detail)| text(message).font(font::BODY_SM).color(t.text_critical).help(detail)))
+                .children(failure.map(|(message, detail)| text(message.tr()).font(font::BODY_SM).color(t.text_critical).help(detail)))
                 .child(
                     el().key(format!("{key}-voice-send"))
                         .role("button")
-                        .label("Send voice message")
-                        .help("Send voice message")
+                        .label(tr!("Send voice message"))
+                        .help(tr!("Send voice message"))
                         .focusable(true)
                         .cursor(Cursor::Pointer)
                         .size(32.0, 32.0)
@@ -288,7 +289,7 @@ pub fn panel(s: &State, t: &Theme, view: &RoomView) -> Option<El> {
 /// The red dot, length and latest levels of a recording in progress.
 fn live(t: &Theme, recording: &Recording) -> El {
     let starting = recording.recorder.state() == RecorderState::Starting;
-    let line = if starting { "Waiting for the microphone…".to_owned() } else { time::length(recording.recorder.elapsed()) };
+    let line = if starting { tr!("Waiting for the microphone…").to_owned() } else { time::length(recording.recorder.elapsed()) };
     let missing = LEVELS - recording.levels.len();
     let levels = std::iter::repeat_n(0.0, missing).chain(recording.levels.iter().copied()).map(|level| (level, false));
     let mut live = row()
@@ -300,7 +301,7 @@ fn live(t: &Theme, recording: &Recording) -> El {
         .child(
             text(line)
                 .role("timer")
-                .label("Recording length")
+                .label(tr!("Recording length"))
                 .font(font::BODY_MD)
                 .font_features([(*b"tnum", 1)])
                 .color(t.text_primary)

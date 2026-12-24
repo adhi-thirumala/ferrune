@@ -7,6 +7,7 @@ use ferrune_core::{
     AttachmentRequest, Command, MessageBody, StagedFile, Upload, UploadSource, file_size,
     vm::{Content, EventRow, MediaRef, MediaSize, SendState},
 };
+use ferrune_l10n::{tr, trn};
 use rune::{El, SurfaceFit, TextEdit, Tx, col, el, icon, row, text, text_input};
 use rune_kit::{Dialog, Progress};
 
@@ -151,8 +152,8 @@ pub fn dialog(s: &State, t: &Theme, uploads: &Uploads, layer: &mut Vec<El>) {
     let Some(staged) = uploads.files.front() else { return };
     let file = &staged.file;
     let title = match uploads.total {
-        1 => "Upload files".to_owned(),
-        total => format!("Upload files ({} of {total})", total - uploads.files.len() + 1),
+        1 => tr!("Upload files").to_owned(),
+        total => trn!("Upload files ({number} of {n})", "Upload files ({number} of {n})", total, number = total - uploads.files.len() + 1),
     };
     let too_large = uploads.too_large(file);
     let several = uploads.files.len() > 1;
@@ -169,7 +170,7 @@ pub fn dialog(s: &State, t: &Theme, uploads: &Uploads, layer: &mut Vec<El>) {
                     .child(text(file.name.as_ref()).font(font::BODY_MD_SEMI).color(t.text_primary).truncate())
                     .child(text(file_size(file.size)).font(font::BODY_SM).color(t.text_secondary)),
             )
-            .child(icon_button(t, "upload-remove", &icons::DELETE, "Remove this file", 32.0).on_press(skip)),
+            .child(icon_button(t, "upload-remove", &icons::DELETE, tr!("Remove this file"), 32.0).on_press(skip)),
     );
     body = match too_large {
         Some(limit) => body.child(
@@ -180,10 +181,10 @@ pub fn dialog(s: &State, t: &Theme, uploads: &Uploads, layer: &mut Vec<El>) {
                 .gap(8.0)
                 .child(icon(&icons::ERROR_SOLID, 16.0).color(t.icon_critical))
                 .child(
-                    text(format!(
-                        "This file is too large to upload. The file size limit is {} but this file is {}.",
-                        file_size(limit),
-                        file_size(file.size)
+                    text(tr!(
+                        "This file is too large to upload. The file size limit is {limit} but this file is {size}.",
+                        limit = file_size(limit),
+                        size = file_size(file.size)
                     ))
                     .font(font::BODY_MD)
                     .color(t.text_critical)
@@ -195,8 +196,8 @@ pub fn dialog(s: &State, t: &Theme, uploads: &Uploads, layer: &mut Vec<El>) {
         None => body.child(
             text_input(&uploads.caption, font::BODY_MD)
                 .key("upload-caption")
-                .label("Caption")
-                .placeholder("Add a caption…", t.text_secondary)
+                .label(tr!("Caption"))
+                .placeholder(tr!("Add a caption…"), t.text_secondary)
                 .color(t.text_primary)
                 .w_full()
                 .max_h(120.0)
@@ -214,16 +215,16 @@ pub fn dialog(s: &State, t: &Theme, uploads: &Uploads, layer: &mut Vec<El>) {
     let mut footer = row().w_full().gap(8.0).justify_end();
     if several || too_large.is_none() {
         footer = footer.child(
-            button(t, "upload-cancel", if several { "Cancel all" } else { "Cancel" }, Kind::Tertiary, false).on_press(composer_dialog_closed),
+            button(t, "upload-cancel", if several { tr!("Cancel all") } else { tr!("Cancel") }, Kind::Tertiary, false).on_press(composer_dialog_closed),
         );
     }
     if several {
-        footer = footer.child(button(t, "upload-all", "Upload all", Kind::Secondary, false).on_press(|s: &mut State, tx: &mut Tx| upload(s, true, tx)));
+        footer = footer.child(button(t, "upload-all", tr!("Upload all"), Kind::Secondary, false).on_press(|s: &mut State, tx: &mut Tx| upload(s, true, tx)));
     }
     footer = footer.child(match too_large {
-        Some(_) if several => button(t, "upload-skip", "Skip this file", Kind::Primary, false).on_press(skip),
-        Some(_) => button(t, "upload-skip", "Close", Kind::Primary, false).on_press(skip),
-        None => button(t, "upload-confirm", "Upload", Kind::Primary, false).on_press(|s: &mut State, tx: &mut Tx| upload(s, false, tx)),
+        Some(_) if several => button(t, "upload-skip", tr!("Skip this file"), Kind::Primary, false).on_press(skip),
+        Some(_) => button(t, "upload-skip", tr!("Close"), Kind::Primary, false).on_press(skip),
+        None => button(t, "upload-confirm", tr!("Upload"), Kind::Primary, false).on_press(|s: &mut State, tx: &mut Tx| upload(s, false, tx)),
     });
     Dialog::new("upload", title).open(true).body_padded(true).width(480.0).fit().on_close(composer_dialog_closed).child(body).footer(footer).build(&t.kit(), layer);
 }
@@ -234,7 +235,7 @@ fn preview(s: &State, t: &Theme, staged: &Staged) -> El {
     // Nothing to measure until it has been decoded.
     if let Some(pixels) = pixels.filter(|pixels| pixels.size().0 > 0) {
         let (w, h) = fit(pixels.size().0, pixels.size().1, 432.0, 240.0);
-        return frame.child(el().key("upload-preview").role("img").label("Preview").size(w, h).pixels_fit(&pixels, SurfaceFit::Fill));
+        return frame.child(el().key("upload-preview").role("img").label(tr!("Preview")).size(w, h).pixels_fit(&pixels, SurfaceFit::Fill));
     }
     let glyph = if staged.file.mime.starts_with("image/") { &icons::IMAGE } else { &icons::FILES };
     frame.child(icon(glyph, 48.0).color(t.icon_tertiary))
@@ -260,20 +261,20 @@ pub fn progress(t: &Theme, view: &RoomView, event: &EventRow) -> Option<El> {
             let (item, id) = (event.item.clone(), view.id.clone());
             return Some(
                 line.child(icon(&icons::ERROR, 16.0).color(t.icon_critical))
-                    .child(text("Upload failed").font(font::BODY_SM).color(t.text_critical).grow(1.0))
-                    .child(button(t, &format!("{}-upload-retry", event.id), "Retry", Kind::Secondary, false).on_press(move |s: &mut State| {
+                    .child(text(tr!("Upload failed")).font(font::BODY_SM).color(t.text_critical).grow(1.0))
+                    .child(button(t, &format!("{}-upload-retry", event.id), tr!("Retry"), Kind::Secondary, false).on_press(move |s: &mut State| {
                         s.send_in(&id, Command::RetrySend(item.clone()));
                     }))
-                    .child(button(t, &format!("{}-upload-delete", event.id), "Delete", Kind::Tertiary, false).on_press(cancel)),
+                    .child(button(t, &format!("{}-upload-delete", event.id), tr!("Delete"), Kind::Tertiary, false).on_press(cancel)),
             );
         }
         SendState::Remote | SendState::Sent => return None,
     };
     let percent = (sent * 100.0).round();
     Some(
-        line.child(Progress::new(Some(sent.clamp(0.0, 1.0))).label("Uploading").color(t.bg_accent).track_color(t.bg_subtle_primary).height(4.0).build(&t.kit()).grow(1.0))
-            .child(text(format!("{percent}%")).font(font::BODY_SM).color(t.text_secondary))
-            .child(icon_button(t, &format!("{}-upload-cancel", event.id), &icons::CLOSE, "Cancel upload", 24.0).on_press(cancel)),
+        line.child(Progress::new(Some(sent.clamp(0.0, 1.0))).label(tr!("Uploading")).color(t.bg_accent).track_color(t.bg_subtle_primary).height(4.0).build(&t.kit()).grow(1.0))
+            .child(text(tr!("{percent}%", percent)).font(font::BODY_SM).color(t.text_secondary))
+            .child(icon_button(t, &format!("{}-upload-cancel", event.id), &icons::CLOSE, tr!("Cancel upload"), 24.0).on_press(cancel)),
     )
 }
 

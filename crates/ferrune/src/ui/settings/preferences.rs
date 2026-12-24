@@ -191,7 +191,7 @@ const LANGUAGES: [(&str, Msg); 36] = [
     ("vi", msg!(ctx: "language", "Vietnamese")),
 ];
 
-fn language_name(tag: &str) -> String {
+pub(crate) fn language_name(tag: &str) -> String {
     let name = rune::spell::language_name(tag);
     // The system's names are in English.
     if name != tag && ferrune_l10n::language() == Language::English {

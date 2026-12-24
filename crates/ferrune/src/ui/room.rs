@@ -6,6 +6,7 @@ use ferrune_core::{
     Command,
     vm::{Pagination, RoomDetails},
 };
+use ferrune_l10n::{tr, trn};
 use rune::{
     El, ScrollPos, ScrollSpec, Tx, VisibleRows, col, el, icon, row, text,
 };
@@ -67,15 +68,15 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
 fn header(s: &State, t: &Theme, view: &RoomView, details: &RoomDetails) -> El {
     let subtitle: Cow<'_, str> = match &details.topic {
         Some(topic) if !topic.is_empty() => Cow::Borrowed(topic.lines().next().unwrap_or_default()),
-        _ if details.is_dm => Cow::Borrowed("Direct message"),
-        _ => Cow::Owned(format!("{} {}", details.joined_members, if details.joined_members == 1 { "member" } else { "members" })),
+        _ if details.is_dm => Cow::Borrowed(tr!("Direct message")),
+        _ => Cow::Owned(trn!("{n} member", "{n} members", details.joined_members)),
     };
     let mut title = row()
         .gap(6.0)
         .center_y()
         .child(text(details.name.as_ref()).font(font::BODY_LG_SEMI).color(t.text_primary).shrink().truncate());
     if details.encrypted {
-        title = title.child(icon(&icons::LOCK_SOLID, 14.0).color(t.icon_tertiary).help("Messages in this room are end-to-end encrypted"));
+        title = title.child(icon(&icons::LOCK_SOLID, 14.0).color(t.icon_tertiary).help(tr!("Messages in this room are end-to-end encrypted")));
     }
     row()
         .key("room-header")
@@ -106,31 +107,34 @@ fn knocked(t: &Theme, details: &RoomDetails) -> El {
         .gap(16.0)
         .padding(32.0)
         .child(icon(&icons::ASK_TO_JOIN, 40.0).color(t.icon_secondary))
-        .child(text("Request to join sent").font(font::HEADING_SM).color(t.text_primary))
+        .child(text(tr!("Request to join sent")).font(font::HEADING_SM).color(t.text_primary))
         .child(
-            text(format!("An admin of {} will need to approve your request before you can join.", details.name))
+            text(tr!("An admin of {room} will need to approve your request before you can join.", room = details.name))
                 .font(font::BODY_MD)
                 .color(t.text_secondary)
                 .wrap()
                 .align(rune::Align::Center),
         )
         .child(
-            button(t, "knock-cancel", "Cancel request", Kind::Secondary, true)
+            button(t, "knock-cancel", tr!("Cancel request"), Kind::Secondary, true)
                 .on_press(move |s: &mut State| s.send(Command::Knock(ferrune_core::KnockRequest::Cancel { room: id.clone() }))),
         )
 }
 
 fn invite(t: &Theme, details: &RoomDetails) -> El {
-    let who = details.inviter.as_deref().unwrap_or("Someone");
+    let invited = match details.inviter.as_deref() {
+        Some(who) => tr!("{who} invited you to {room}", who, room = details.name),
+        None => tr!("Someone invited you to {room}", room = details.name),
+    };
     let (accept, decline) = (details.id.clone(), details.id.clone());
     col().grow(1.0).center().gap(16.0).padding(32.0)
-        .child(text(format!("{who} invited you to {}", details.name)).font(font::HEADING_SM).color(t.text_primary).wrap())
-        .child(text("You can accept the invitation to start chatting, or decline it.").font(font::BODY_MD).color(t.text_secondary))
+        .child(text(invited).font(font::HEADING_SM).color(t.text_primary).wrap())
+        .child(text(tr!("You can accept the invitation to start chatting, or decline it.")).font(font::BODY_MD).color(t.text_secondary))
         .child(
             row()
                 .gap(12.0)
-                .child(button(t, "invite-decline", "Decline", Kind::Secondary, true).on_press(move |s: &mut State| room_settings::leave_now(s, decline.clone())))
-                .child(button(t, "invite-accept", "Accept", Kind::Primary, true).on_press(move |s: &mut State| s.send(Command::JoinRoom(accept.clone())))),
+                .child(button(t, "invite-decline", tr!("Decline"), Kind::Secondary, true).on_press(move |s: &mut State| room_settings::leave_now(s, decline.clone())))
+                .child(button(t, "invite-accept", tr!("Accept"), Kind::Primary, true).on_press(move |s: &mut State| s.send(Command::JoinRoom(accept.clone())))),
         )
 }
 
@@ -159,12 +163,12 @@ fn timeline(s: &State, view: &RoomView, t: &Theme) -> El {
         .on_visible_rows_detail(|s: &mut State, rows: VisibleRows| navigate::on_visible_rows(s, &rows));
     let mut header = col().w_full();
     if view.pagination == Pagination::Loading {
-        header = header.child(row().h(40.0).center().child(text("Loading older messages…").font(font::BODY_SM).color(t.text_secondary)));
+        header = header.child(row().h(40.0).center().child(text(tr!("Loading older messages…")).font(font::BODY_SM).color(t.text_secondary)));
     }
     let scroller = col()
         .key("timeline")
         .role("log")
-        .label("Message list")
+        .label(tr!("Message list"))
         .grow(1.0)
         .min_h(0.0)
         // History stays put as newer messages load below it.
@@ -202,9 +206,9 @@ pub fn page_near_edges(s: &mut State, pos: ScrollPos) {
 fn typing_line(t: &Theme, view: &RoomView) -> El {
     let names = &view.typing.names;
     let line = match names.len() {
-        1 => format!("{} is typing…", names[0]),
-        2 => format!("{} and {} are typing…", names[0], names[1]),
-        n => format!("{} and {} others are typing…", names[0], n - 1),
+        1 => tr!("{name} is typing…", name = names[0]),
+        2 => tr!("{first} and {second} are typing…", first = names[0], second = names[1]),
+        n => trn!("{name} and {n} other are typing…", "{name} and {n} others are typing…", n - 1, name = names[0]),
     };
     text(line).role("status").font(font::BODY_SM).color(t.text_secondary).px(72.0).py(2.0).truncate()
 }
