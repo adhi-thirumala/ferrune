@@ -14,6 +14,7 @@ use std::{
 };
 
 use eyeball_im::{Vector, VectorDiff};
+use ferrune_l10n::{msg, tr};
 use futures_util::{Stream, StreamExt};
 use matrix_sdk::{
     Room,
@@ -41,6 +42,7 @@ use crate::{
     engine::{Ctx, Internal, Task},
     language::converted,
     location, members, message_actions, polls, room_actions, room_admin, stickers,
+    problem::Problem,
     threads::{OpenThread, ThreadList},
     vm::{Pagination, RoomDetails, TimelineRow, Typing},
     voice,
@@ -158,7 +160,7 @@ impl OpenRoom {
         let live = match builder.build().await {
             Ok(timeline) => Arc::new(timeline),
             Err(err) => {
-                ctx.error("Couldn't open the timeline", err);
+                ctx.error(msg!("Couldn't open the timeline"), err);
                 return open;
             }
         };
@@ -232,7 +234,7 @@ impl OpenRoom {
                 if unread { around_unread(&room, &live, target, generation).await } else { find(&room, &live, target, generation).await }
             };
             let found = tokio::time::timeout(JUMP_TIMEOUT, find).await;
-            let found = found.unwrap_or_else(|_| Err("The server took too long to answer.".into()));
+            let found = found.unwrap_or_else(|_| Err(tr!("The server took too long to answer.").into()));
             ctx.internal(Internal::Timeline { generation, report: Report::Jump(found) });
         });
         self.jump = Some(Pending { generation, landing, _task: task });
@@ -314,7 +316,7 @@ impl OpenRoom {
             match result {
                 Ok(true) => {}
                 Ok(false) => ctx.emit(Event::PageLoaded { room: id, generation, newer }),
-                Err(err) => ctx.error(if newer { "Couldn't load newer messages" } else { "Couldn't load older messages" }, err),
+                Err(err) => ctx.error(if newer { msg!("Couldn't load newer messages") } else { msg!("Couldn't load older messages") }, err),
             }
         });
     }
@@ -336,7 +338,7 @@ impl OpenRoom {
             Command::JumpToUnread => match live.fully_read_event_id() {
                 Some(marker) => self.jump(marker, Landing::FirstUnread),
                 None => {
-                    let jump = Jump::Failed("You haven't read any messages in this room yet.".into());
+                    let jump = Jump::Failed(tr!("You haven't read any messages in this room yet.").into());
                     ctx.emit(Event::Jumped { room: self.id.clone(), jump });
                 }
             },
@@ -455,7 +457,7 @@ async fn find(room: &Room, live: &Timeline, mut event: OwnedEventId, generation:
     }
     let timeline = around(room, event.clone(), generation).await?;
     if timeline.item_by_event_id(&event).await.is_none() {
-        return Err("This event isn't a message.".into());
+        return Err(tr!("This event isn't a message.").into());
     }
     Ok(Found::Around { target: event, timeline })
 }
@@ -467,7 +469,7 @@ async fn around_unread(room: &Room, live: &Timeline, marker: OwnedEventId, gener
     }
     let timeline = around(room, marker.clone(), generation).await?;
     if timeline.is_threaded() {
-        return Err("The last message you read is in a thread.".into());
+        return Err(tr!("The last message you read is in a thread.").into());
     }
     Ok(Found::Around { target: marker, timeline })
 }
@@ -520,7 +522,7 @@ async fn open_pinned(ctx: Arc<Ctx>, room: &Room, id: Arc<str>) -> Option<(Arc<Ti
     let timeline = match room.timeline_builder().with_focus(TimelineFocus::PinnedEvents).build().await {
         Ok(timeline) => Arc::new(timeline),
         Err(err) => {
-            ctx.error("Couldn't load the pinned messages", err);
+            ctx.error(msg!("Couldn't load the pinned messages"), err);
             return None;
         }
     };
@@ -543,35 +545,35 @@ pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: C
                     _ => timeline.send(RoomMessageEventContent::from(content).into()).await.map(drop),
                 };
                 if let Err(err) = result {
-                    ctx.error("Couldn't send the message", err);
+                    ctx.error(msg!("Couldn't send the message"), err);
                 }
             });
         }
         Command::Edit { item, body, mentions } => {
             ctx.tasks().spawn(async move {
                 if let Err(err) = edit(&timeline, &item.0, body, &mentions).await {
-                    ctx.error("Couldn't edit the message", err);
+                    ctx.error(msg!("Couldn't edit the message"), err);
                 }
             });
         }
         Command::React { item, key } => {
             ctx.tasks().spawn(async move {
                 if let Err(err) = timeline.toggle_reaction(&item.0, &key).await {
-                    ctx.error("Couldn't react", err);
+                    ctx.error(msg!("Couldn't react"), err);
                 }
             });
         }
         Command::Redact { item, reason } => {
             ctx.tasks().spawn(async move {
                 if let Err(err) = timeline.redact(&item.0, reason.as_deref()).await {
-                    ctx.error("Couldn't delete the message", err);
+                    ctx.error(msg!("Couldn't delete the message"), err);
                 }
             });
         }
         Command::RetrySend(item) => {
             ctx.tasks().spawn(async move {
                 if let Err(err) = timeline.retry_send(&item.0, SendTarget::Event).await {
-                    ctx.error("Couldn't retry sending", err);
+                    ctx.error(msg!("Couldn't retry sending"), err);
                 }
                 // A network failure stops the room's whole queue until someone starts it again.
                 timeline.room().send_queue().set_enabled(true);
@@ -580,7 +582,7 @@ pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: C
         Command::CancelSend(item) => {
             ctx.tasks().spawn(async move {
                 if let Err(err) = timeline.abort_send(&item.0, SendTarget::Event).await {
-                    ctx.error("Couldn't cancel sending", err);
+                    ctx.error(msg!("Couldn't cancel sending"), err);
                 }
             });
         }
@@ -598,7 +600,7 @@ pub(crate) fn message_command(ctx: Arc<Ctx>, timeline: Arc<Timeline>, command: C
 }
 
 /// Replaces the text of message `id`, or the caption if it is a file.
-async fn edit(timeline: &Timeline, id: &TimelineEventItemId, body: MessageBody, mentions: &[Arc<str>]) -> Result<(), String> {
+async fn edit(timeline: &Timeline, id: &TimelineEventItemId, body: MessageBody, mentions: &[Arc<str>]) -> Result<(), Problem> {
     let items = timeline.items().await;
     let item = items.iter().filter_map(|item| item.as_event()).find(|event| event.identifier() == *id);
     let media = item.and_then(|event| event.content().as_message()).is_some_and(|message| {
@@ -616,10 +618,11 @@ async fn edit(timeline: &Timeline, id: &TimelineEventItemId, body: MessageBody, 
     match (timeline.edit(id, content()).await, id) {
         // A restored draft can edit a message the timeline hasn't loaded.
         (Err(TimelineError::EventNotInTimeline(_)), TimelineEventItemId::EventId(event)) => {
-            let content = timeline.room().make_edit_event(event, content()).await.map_err(|err| err.to_string())?;
-            timeline.send(content).await.map(drop).map_err(|err| err.to_string())
+            let content = timeline.room().make_edit_event(event, content()).await?;
+            timeline.send(content).await?;
+            Ok(())
         }
-        (result, _) => result.map_err(|err| err.to_string()),
+        (result, _) => result.map_err(Problem::from),
     }
 }
 
@@ -711,12 +714,18 @@ fn watch_typing(ctx: Arc<Ctx>, id: Arc<str>, room: &Room) -> Task {
     })
 }
 
-/// Refreshes the header when the room's name, topic, avatar or power levels change.
+/// Refreshes the header when the room's name, topic, avatar or power levels change, or the
+/// language, which the name of a room without one is in.
 fn watch_details(ctx: Arc<Ctx>, room: Room) -> Task {
     ctx.tasks().task(async move {
         let mut info = room.subscribe_info();
+        let mut language = ctx.language();
         let mut last = None;
-        while info.next().await.is_some() {
+        loop {
+            tokio::select! {
+                change = info.next() => if change.is_none() { break },
+                Ok(()) = language.changed() => {}
+            }
             let details = RoomDetails::load(&room).await;
             if last.as_ref() != Some(&details) {
                 last = Some(details.clone());

@@ -30,6 +30,7 @@ mod members;
 mod message_actions;
 mod notifications;
 mod polls;
+mod problem;
 mod room_actions;
 mod room_admin;
 mod room_settings;

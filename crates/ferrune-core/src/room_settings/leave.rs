@@ -2,9 +2,10 @@
 
 use std::{sync::Arc, time::Duration};
 
+use ferrune_l10n::trn;
 use matrix_sdk::{
     Client, Room, RoomMemberships, RoomState,
-    reqwest::Method,
+    reqwest::{self, Method},
     ruma::{
         OwnedUserId, UserId,
         api::client::{
@@ -27,8 +28,13 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use tracing::warn;
 
-use super::{RoomSettingsUpdate, config::display_name, emit, server_state};
-use crate::{engine::Ctx, vm::MediaRef};
+use super::{RoomSettingsUpdate, emit, server_state};
+use crate::{
+    convert::room_name,
+    engine::Ctx,
+    problem::{Problem, problem},
+    vm::MediaRef,
+};
 
 /// How long the sync may take to say we left before forgetting the room anyway.
 const LEFT: Duration = Duration::from_secs(5);
@@ -119,7 +125,7 @@ pub(super) async fn check_leave(room: &Room) -> LeaveCheck {
         && room.members(RoomMemberships::JOIN).await.is_ok_and(|members| members.len() <= 1);
     LeaveCheck {
         room: Arc::from(room.room_id().as_str()),
-        name: display_name(room),
+        name: room_name(room),
         alone,
         rejoin,
         last_admin: !alone && last_admin(room, own).await,
@@ -200,7 +206,7 @@ pub(super) fn left_rooms(client: &Client) -> Arc<[LeftRoom]> {
         .iter()
         .map(|room| LeftRoom {
             id: Arc::from(room.room_id().as_str()),
-            name: display_name(room),
+            name: room_name(room),
             avatar: room.avatar_url().map(|uri| MediaRef::plain(&uri)),
             is_space: room.is_space(),
             banned: room.state() == RoomState::Banned,
@@ -221,7 +227,7 @@ pub(super) async fn check_delete(room: &Room) -> matrix_sdk::Result<DeleteCheck>
     let others = members.iter().filter(|member| member.user_id() != own);
     Ok(DeleteCheck {
         room: Arc::from(room.room_id().as_str()),
-        name: display_name(room),
+        name: room_name(room),
         is_space: room.is_space(),
         others: others.clone().count(),
         blockers: others
@@ -242,7 +248,7 @@ fn can_close(power: &RoomPowerLevels, own: &UserId) -> bool {
 
 /// Closes and empties `room`, then leaves and forgets it. Every step looks at what the server
 /// still has, so running it again after a failure picks up where it stopped.
-pub(super) async fn delete(ctx: &Ctx, room: &Room, reason: Option<String>) -> Result<(), String> {
+pub(super) async fn delete(ctx: &Ctx, room: &Room, reason: Option<String>) -> Result<(), Problem> {
     let step = |step| emit(ctx, RoomSettingsUpdate::DeleteStep { room: Arc::from(room.room_id().as_str()), step });
     let updates = room.subscribe_to_updates();
     if room.state() == RoomState::Joined {
@@ -252,7 +258,7 @@ pub(super) async fn delete(ctx: &Ctx, room: &Room, reason: Option<String>) -> Re
         // rest is what reaches the members on other servers.
         match empty(room, reason.as_deref(), step).await {
             Err(err) if server.is_none() => return Err(err),
-            Err(err) => warn!("couldn't empty the room before erasing it: {err}"),
+            Err(err) => warn!("couldn't empty the room before erasing it: {}", err.log),
             Ok(()) => {}
         }
         if let Some(server) = server {
@@ -261,37 +267,37 @@ pub(super) async fn delete(ctx: &Ctx, room: &Room, reason: Option<String>) -> Re
         }
         step(DeleteStep::Leaving);
         // Someone the server removed can still "leave", which tells this device.
-        leave(room, reason).await.map_err(|err| err.to_string())?;
+        leave(room, reason).await?;
     } else {
         step(DeleteStep::Leaving);
     }
-    forget_once_left(room, updates).await.map_err(|err| err.to_string())
+    Ok(forget_once_left(room, updates).await?)
 }
 
-async fn empty(room: &Room, reason: Option<&str>, step: impl Fn(DeleteStep)) -> Result<(), String> {
+async fn empty(room: &Room, reason: Option<&str>, step: impl Fn(DeleteStep)) -> Result<(), Problem> {
     let client = room.client();
     let privacy = room.privacy_settings();
     // First, so nobody comes back while the rest runs.
     let rule = server_state(room, StateEventType::RoomJoinRules).await?;
     if rule.as_ref().and_then(|rule| rule.get("join_rule")).is_some_and(|rule| rule != "invite") {
-        privacy.update_join_rule(JoinRule::Invite).await.map_err(|err| err.to_string())?;
+        privacy.update_join_rule(JoinRule::Invite).await?;
     }
-    if privacy.get_room_visibility().await.map_err(|err| err.to_string())? == Visibility::Public {
-        privacy.update_room_visibility(Visibility::Private).await.map_err(|err| err.to_string())?;
+    if privacy.get_room_visibility().await? == Visibility::Public {
+        privacy.update_room_visibility(Visibility::Private).await?;
     }
     let published = server_state(room, StateEventType::RoomCanonicalAlias).await?.unwrap_or_default();
     if published.values().any(|value| value.as_str().is_some_and(|v| !v.is_empty()) || value.as_array().is_some_and(|v| !v.is_empty())) {
-        privacy.update_canonical_alias(None, Vec::new()).await.map_err(|err| err.to_string())?;
+        privacy.update_canonical_alias(None, Vec::new()).await?;
     }
-    let addresses = client.send(aliases::v3::Request::new(room.room_id().to_owned())).await.map_err(|err| err.to_string())?;
+    let addresses = client.send(aliases::v3::Request::new(room.room_id().to_owned())).await?;
     for alias in &addresses.aliases {
-        client.remove_room_alias(alias).await.map_err(|err| err.to_string())?;
+        client.remove_room_alias(alias).await?;
     }
 
     let others = present(room).await?;
     let total = others.len();
     let mut failed = None;
-    let mut failures = 0;
+    let mut failures = 0_usize;
     for (done, user) in others.iter().enumerate() {
         step(DeleteStep::Removing { done, total });
         if let Err(err) = room.kick_user(user, reason).await {
@@ -302,14 +308,23 @@ async fn empty(room: &Room, reason: Option<&str>, step: impl Fn(DeleteStep)) -> 
     }
     match failed {
         None => Ok(()),
-        Some(err) => Err(format!("{failures} of {total} people couldn't be removed ({err})")),
+        Some(reason) => Err(Problem::new(
+            trn!(
+                "{n} of {total} people couldn't be removed ({reason})",
+                "{n} of {total} people couldn't be removed ({reason})",
+                failures,
+                total,
+                reason,
+            ),
+            format!("{failures} of {total} people couldn't be removed ({reason})"),
+        )),
     }
 }
 
 /// Everyone in `room` besides the user, invited or asking to join included, as the server has it.
-async fn present(room: &Room) -> Result<Vec<OwnedUserId>, String> {
+async fn present(room: &Room) -> Result<Vec<OwnedUserId>, Problem> {
     let request = get_member_events::v3::Request::new(room.room_id().to_owned());
-    let response = room.client().send(request).await.map_err(|err| err.to_string())?;
+    let response = room.client().send(request).await?;
     let own = room.own_user_id();
     Ok(response
         .chunk
@@ -338,7 +353,7 @@ impl ServerAdmin {
     }
 
     /// Erases `room` from the server, removing its local members, and waits until it's done.
-    async fn erase(&self, room: &Room) -> Result<(), String> {
+    async fn erase(&self, room: &Room) -> Result<(), Problem> {
         let id = room.room_id().as_str();
         self.request(Method::DELETE, &["v2", "rooms", id], Some(json!({ "block": false, "purge": true }))).await?;
         loop {
@@ -350,29 +365,35 @@ impl ServerAdmin {
                 Some("complete") | None => return Ok(()),
                 Some("failed") => {
                     let error = status.and_then(|status| status.get("error")).and_then(Value::as_str);
-                    return Err(error.unwrap_or("the server couldn't erase the room").to_owned());
+                    return Err(match error {
+                        Some(error) => Problem::verbatim(error),
+                        None => problem!(tr!("the server couldn't erase the room")),
+                    });
                 }
                 Some(_) => {}
             }
         }
     }
 
-    async fn request(&self, method: Method, path: &[&str], body: Option<Value>) -> Result<Value, String> {
+    async fn request(&self, method: Method, path: &[&str], body: Option<Value>) -> Result<Value, Problem> {
         let mut url = self.client.homeserver();
-        url.path_segments_mut().map_err(|()| "the server has no web address")?.pop_if_empty().extend(["_synapse", "admin"]).extend(path);
+        url.path_segments_mut().map_err(|()| problem!(tr!("the server has no web address")))?.pop_if_empty().extend(["_synapse", "admin"]).extend(path);
         let mut request = self.client.http_client().raw().request(method, url).bearer_auth(&self.token);
         if let Some(body) = body {
             request = request.header("Content-Type", "application/json").body(body.to_string());
         }
         // The address stays out of the message; it names the room or user.
-        let response = request.send().await.map_err(|err| err.without_url().to_string())?;
+        let response = request.send().await.map_err(reqwest::Error::without_url)?;
         let status = response.status();
-        let body = response.bytes().await.map_err(|err| err.without_url().to_string())?;
+        let body = response.bytes().await.map_err(reqwest::Error::without_url)?;
         if !status.is_success() {
             let error = serde_json::from_slice::<Value>(&body).ok();
             let message = error.as_ref().and_then(|error| error.get("error")).and_then(Value::as_str);
-            return Err(message.map_or_else(|| format!("the server answered {status}"), str::to_owned));
+            return Err(match message {
+                Some(message) => Problem::verbatim(message),
+                None => problem!(tr!("the server answered {status}", status)),
+            });
         }
-        serde_json::from_slice(&body).map_err(|err| err.to_string())
+        Ok(serde_json::from_slice(&body)?)
     }
 }

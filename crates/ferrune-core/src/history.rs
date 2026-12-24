@@ -11,6 +11,7 @@ mod walk;
 
 use std::{collections::HashMap, sync::Arc};
 
+use ferrune_l10n::{msg, tr};
 use matrix_sdk::{
     Client, Room,
     ruma::{OwnedMxcUri, OwnedUserId},
@@ -26,6 +27,7 @@ pub use self::{
 use crate::{
     convert::{convert_content, one_line},
     engine::{Ctx, Task, room_id},
+    problem::problem,
     vm::Content,
 };
 
@@ -77,7 +79,7 @@ impl History {
                     return;
                 }
                 let Some(room) = self.client.get_room(&room_id(&id)) else {
-                    return self.ctx.error("Couldn't load the files", "unknown room");
+                    return self.ctx.error(msg!("Couldn't load the files"), problem!(tr!("unknown room")));
                 };
                 let (more, requests) = mpsc::unbounded_channel();
                 let task = self.ctx.tasks().task(files::browse(self.ctx.clone(), room, id.clone(), requests));
@@ -90,7 +92,7 @@ impl History {
             }
             HistoryRequest::Export(options) => {
                 let Some(room) = self.client.get_room(&room_id(&options.room)) else {
-                    return self.ctx.error("Couldn't export the chat", "unknown room");
+                    return self.ctx.error(msg!("Couldn't export the chat"), problem!(tr!("unknown room")));
                 };
                 self.export = Some(export::start(self.ctx.clone(), room, options));
             }
@@ -124,7 +126,7 @@ impl Names {
         let member = self.room.get_member_no_sync(user).await.ok().flatten();
         let display = match member.as_ref().map(|m| (one_line(m.name()), m.name_ambiguous())) {
             Some((name, false)) if !name.is_empty() => name,
-            Some((name, true)) if !name.is_empty() => format!("{name} ({user})").into(),
+            Some((name, true)) if !name.is_empty() => tr!("{name} ({user})", name, user).into(),
             _ => Arc::from(user.localpart()),
         };
         let name = Name { display, avatar: member.and_then(|m| m.avatar_url().map(ToOwned::to_owned)) };

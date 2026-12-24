@@ -7,6 +7,7 @@
 
 use std::{sync::Arc, time::Duration};
 
+use ferrune_l10n::tr;
 use matrix_sdk::{
     Client, Room,
     deserialized_responses::RawAnySyncOrStrippedTimelineEvent,
@@ -26,6 +27,7 @@ use tracing::warn;
 
 use crate::{
     Event,
+    convert::display_name,
     engine::{Ctx, Task},
 };
 
@@ -189,7 +191,7 @@ async fn describe(notification: Notification, room: &Room, client: &Client, sinc
             AnyStrippedStateEvent::RoomMember(member)
                 if member.content.membership == MembershipState::Invite && member.state_key == own =>
             {
-                (member.sender, None, String::from("invited you"))
+                (member.sender, None, tr!(ctx: "notification, after the sender's name", "invited you").into())
             }
             _ => return None,
         },
@@ -197,7 +199,7 @@ async fn describe(notification: Notification, room: &Room, client: &Client, sinc
     let member = room.get_member_no_sync(&sender).await.ok().flatten();
     let sender_name: Arc<str> = member.as_ref().map_or_else(|| Arc::from(sender.as_str()), |m| Arc::from(m.name()));
     let is_dm = room.is_direct().await.unwrap_or(false);
-    let room_name = room.display_name().await.map_or_else(|_| sender_name.clone(), |name| Arc::from(name.to_string()));
+    let room_name = room.display_name().await.map_or_else(|_| sender_name.clone(), |name| display_name(&name));
     let sender_avatar = member.as_ref().and_then(|m| m.avatar_url().map(ToOwned::to_owned));
     let avatar_uri = if is_dm { sender_avatar } else { room.avatar_url().or(sender_avatar) };
     let avatar = match avatar_uri {
@@ -223,18 +225,18 @@ fn message_body(event: &AnySyncTimelineEvent) -> Option<String> {
     Some(match event {
         AnySyncMessageLikeEvent::RoomMessage(SyncMessageLikeEvent::Original(message)) => match &message.content.msgtype {
             MessageType::Emote(emote) => format!("* {}", emote.body),
-            MessageType::Image(_) => "sent an image".into(),
-            MessageType::Video(_) => "sent a video".into(),
-            MessageType::Audio(_) => "sent an audio file".into(),
-            MessageType::File(_) => "sent a file".into(),
-            MessageType::Location(_) => "shared a location".into(),
-            MessageType::VerificationRequest(_) => "wants to verify".into(),
+            MessageType::Image(_) => tr!(ctx: "notification, after the sender's name", "sent an image").into(),
+            MessageType::Video(_) => tr!(ctx: "notification, after the sender's name", "sent a video").into(),
+            MessageType::Audio(_) => tr!(ctx: "notification, after the sender's name", "sent an audio file").into(),
+            MessageType::File(_) => tr!(ctx: "notification, after the sender's name", "sent a file").into(),
+            MessageType::Location(_) => tr!(ctx: "notification, after the sender's name", "shared a location").into(),
+            MessageType::VerificationRequest(_) => tr!(ctx: "notification, after the sender's name", "wants to verify").into(),
             other => other.body().to_owned(),
         },
-        AnySyncMessageLikeEvent::RoomEncrypted(_) => "Encrypted message".into(),
-        AnySyncMessageLikeEvent::Sticker(_) => "sent a sticker".into(),
-        AnySyncMessageLikeEvent::CallInvite(_) => "is calling you".into(),
-        AnySyncMessageLikeEvent::UnstablePollStart(_) | AnySyncMessageLikeEvent::PollStart(_) => "started a poll".into(),
+        AnySyncMessageLikeEvent::RoomEncrypted(_) => tr!("Encrypted message").into(),
+        AnySyncMessageLikeEvent::Sticker(_) => tr!(ctx: "notification, after the sender's name", "sent a sticker").into(),
+        AnySyncMessageLikeEvent::CallInvite(_) => tr!(ctx: "notification, after the sender's name", "is calling you").into(),
+        AnySyncMessageLikeEvent::UnstablePollStart(_) | AnySyncMessageLikeEvent::PollStart(_) => tr!(ctx: "notification, after the sender's name", "started a poll").into(),
         _ => return None,
     })
 }

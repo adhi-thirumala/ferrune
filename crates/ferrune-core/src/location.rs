@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use ferrune_l10n::msg;
 use matrix_sdk::ruma::{
     EventId, MilliSecondsSinceUnixEpoch,
     events::{
@@ -53,7 +54,7 @@ pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: LocationRe
             _ => timeline.send(content.with_relation(None).into()).await.map(drop),
         };
         if let Err(err) = result {
-            ctx.error("Couldn't share the location", err);
+            ctx.error(msg!("Couldn't share the location"), err);
         }
     });
 }

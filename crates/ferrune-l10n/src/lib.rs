@@ -160,6 +160,11 @@ impl Msg {
     pub fn tr(self) -> &'static str {
         text(self.context, self.text)
     }
+
+    /// The message in English, for log lines only: what a person sees comes from [`Msg::tr`].
+    pub fn english(self) -> &'static str {
+        self.text
+    }
 }
 
 /// A count [`trn!`] takes.

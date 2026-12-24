@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use ferrune_l10n::msg;
 use matrix_sdk::{Room, RoomMemberships, ruma::UserId};
 
 use crate::{
@@ -18,7 +19,7 @@ const LIMIT: usize = 8;
 pub(crate) async fn search(ctx: Arc<Ctx>, room: Room, id: Arc<str>, query: String) {
     match find(&room, &query).await {
         Ok(members) => ctx.emit(Event::Members { room: id, query, members }),
-        Err(err) => ctx.error("Couldn't load room members", err),
+        Err(err) => ctx.error(msg!("Couldn't load room members"), err),
     }
 }
 

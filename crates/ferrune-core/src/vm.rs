@@ -7,6 +7,7 @@
 use std::{ops::Range, sync::Arc};
 
 use ferrune_call::VideoFeed;
+use ferrune_l10n::tr;
 use matrix_sdk::ruma::{MxcUri, events::room::MediaSource};
 use matrix_sdk_base::crypto::matrix_sdk_qrcode;
 use matrix_sdk_ui::timeline::TimelineEventItemId;
@@ -147,16 +148,17 @@ impl RoomFilter {
         RoomFilter::LowPriority,
     ];
 
+    /// What the chip says, in the app's language.
     pub fn label(self) -> &'static str {
         match self {
-            RoomFilter::All => "All",
-            RoomFilter::Unreads => "Unreads",
-            RoomFilter::People => "People",
-            RoomFilter::Rooms => "Rooms",
-            RoomFilter::Mentions => "Mentions",
-            RoomFilter::Invites => "Invites",
-            RoomFilter::Favourites => "Favourites",
-            RoomFilter::LowPriority => "Low priority",
+            RoomFilter::All => tr!(ctx: "room filter", "All"),
+            RoomFilter::Unreads => tr!("Unreads"),
+            RoomFilter::People => tr!("People"),
+            RoomFilter::Rooms => tr!("Rooms"),
+            RoomFilter::Mentions => tr!("Mentions"),
+            RoomFilter::Invites => tr!("Invites"),
+            RoomFilter::Favourites => tr!("Favourites"),
+            RoomFilter::LowPriority => tr!("Low priority"),
         }
     }
 }
@@ -300,16 +302,16 @@ impl Content {
         match self {
             Content::Text { body, kind: TextKind::Emote, .. } => format!("* {}", body.plain()).into(),
             Content::Text { body, .. } => body.plain().into(),
-            Content::Image(m) => caption_or(m, "Image"),
-            Content::Video(m) => caption_or(m, "Video"),
-            Content::Audio(m) => caption_or(m, if m.voice.is_some() { "Voice message" } else { "Audio" }),
-            Content::File(m) => caption_or(m, "File"),
-            Content::Sticker(m) => caption_or(m, "Sticker"),
-            Content::Location(l) => l.description.clone().unwrap_or_else(|| "Shared location".into()),
-            Content::LiveLocation(_) => "Live location".into(),
-            Content::Poll(poll) => format!("Poll: {}", poll.question).into(),
-            Content::Redacted => "Message deleted".into(),
-            Content::Undecryptable { .. } => "Unable to decrypt message".into(),
+            Content::Image(m) => caption_or(m, tr!("Image")),
+            Content::Video(m) => caption_or(m, tr!("Video")),
+            Content::Audio(m) => caption_or(m, if m.voice.is_some() { tr!("Voice message") } else { tr!("Audio") }),
+            Content::File(m) => caption_or(m, tr!("File")),
+            Content::Sticker(m) => caption_or(m, tr!("Sticker")),
+            Content::Location(l) => l.description.clone().unwrap_or_else(|| tr!("Shared location").into()),
+            Content::LiveLocation(_) => tr!("Live location").into(),
+            Content::Poll(poll) => tr!("Poll: {question}", question = poll.question).into(),
+            Content::Redacted => tr!("Message deleted").into(),
+            Content::Undecryptable { .. } => tr!("Unable to decrypt message").into(),
             Content::State { text, .. } | Content::Call(text) | Content::Unsupported(text) => text.clone(),
         }
     }

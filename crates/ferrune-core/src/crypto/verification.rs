@@ -11,6 +11,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use ferrune_l10n::{Msg, msg, tr};
 use ferrune_call::{CallError, QrScanner, VideoFeed};
 use futures_util::{
     StreamExt,
@@ -42,6 +43,7 @@ use super::Setup;
 use crate::{
     Event,
     engine::{Ctx, Task},
+    problem::{Problem, problem},
     vm::{ScanCamera, Verification, VerificationPeer, VerificationStage as Stage},
 };
 
@@ -52,8 +54,77 @@ const METHODS: [VerificationMethod; 4] = [
     VerificationMethod::ReciprocateV1,
 ];
 
-const MISMATCH: &str = "The two sides don't match, so this verification isn't secure. Someone may be intercepting your \
-                        connection, or one of the devices or homeservers may be compromised.";
+const MISMATCH: Msg = msg!(
+    "The two sides don't match, so this verification isn't secure. Someone may be intercepting your connection, or one of the devices or homeservers may be compromised."
+);
+
+/// The names the specification gives the emoji of a verification, by their number.
+const EMOJI: [Msg; 64] = [
+    msg!(ctx: "emoji", "Dog"),
+    msg!(ctx: "emoji", "Cat"),
+    msg!(ctx: "emoji", "Lion"),
+    msg!(ctx: "emoji", "Horse"),
+    msg!(ctx: "emoji", "Unicorn"),
+    msg!(ctx: "emoji", "Pig"),
+    msg!(ctx: "emoji", "Elephant"),
+    msg!(ctx: "emoji", "Rabbit"),
+    msg!(ctx: "emoji", "Panda"),
+    msg!(ctx: "emoji", "Rooster"),
+    msg!(ctx: "emoji", "Penguin"),
+    msg!(ctx: "emoji", "Turtle"),
+    msg!(ctx: "emoji", "Fish"),
+    msg!(ctx: "emoji", "Octopus"),
+    msg!(ctx: "emoji", "Butterfly"),
+    msg!(ctx: "emoji", "Flower"),
+    msg!(ctx: "emoji", "Tree"),
+    msg!(ctx: "emoji", "Cactus"),
+    msg!(ctx: "emoji", "Mushroom"),
+    msg!(ctx: "emoji", "Globe"),
+    msg!(ctx: "emoji", "Moon"),
+    msg!(ctx: "emoji", "Cloud"),
+    msg!(ctx: "emoji", "Fire"),
+    msg!(ctx: "emoji", "Banana"),
+    msg!(ctx: "emoji", "Apple"),
+    msg!(ctx: "emoji", "Strawberry"),
+    msg!(ctx: "emoji", "Corn"),
+    msg!(ctx: "emoji", "Pizza"),
+    msg!(ctx: "emoji", "Cake"),
+    msg!(ctx: "emoji", "Heart"),
+    msg!(ctx: "emoji", "Smiley"),
+    msg!(ctx: "emoji", "Robot"),
+    msg!(ctx: "emoji", "Hat"),
+    msg!(ctx: "emoji", "Glasses"),
+    msg!(ctx: "emoji", "Spanner"),
+    msg!(ctx: "emoji", "Santa"),
+    msg!(ctx: "emoji", "Thumbs Up"),
+    msg!(ctx: "emoji", "Umbrella"),
+    msg!(ctx: "emoji", "Hourglass"),
+    msg!(ctx: "emoji", "Clock"),
+    msg!(ctx: "emoji", "Gift"),
+    msg!(ctx: "emoji", "Light Bulb"),
+    msg!(ctx: "emoji", "Book"),
+    msg!(ctx: "emoji", "Pencil"),
+    msg!(ctx: "emoji", "Paperclip"),
+    msg!(ctx: "emoji", "Scissors"),
+    msg!(ctx: "emoji", "Lock"),
+    msg!(ctx: "emoji", "Key"),
+    msg!(ctx: "emoji", "Hammer"),
+    msg!(ctx: "emoji", "Telephone"),
+    msg!(ctx: "emoji", "Flag"),
+    msg!(ctx: "emoji", "Train"),
+    msg!(ctx: "emoji", "Bicycle"),
+    msg!(ctx: "emoji", "Aeroplane"),
+    msg!(ctx: "emoji", "Rocket"),
+    msg!(ctx: "emoji", "Trophy"),
+    msg!(ctx: "emoji", "Ball"),
+    msg!(ctx: "emoji", "Guitar"),
+    msg!(ctx: "emoji", "Trumpet"),
+    msg!(ctx: "emoji", "Bell"),
+    msg!(ctx: "emoji", "Anchor"),
+    msg!(ctx: "emoji", "Headphones"),
+    msg!(ctx: "emoji", "Folder"),
+    msg!(ctx: "emoji", "Pin"),
+];
 
 /// Who to verify with.
 #[derive(Debug)]
@@ -118,9 +189,9 @@ impl Verifier {
 
     /// Asks `target` to verify.
     pub fn verify(&self, target: Target, setup: Setup) {
-        let failed = "Couldn't start the verification";
+        let failed = msg!("Couldn't start the verification");
         let Some(mut answers) = self.slot.claim() else {
-            return self.ctx.error(failed, "finish the one in progress first");
+            return self.ctx.error(failed, problem!(tr!("finish the one in progress first")));
         };
         let (ctx, client) = (self.ctx.clone(), self.client.clone());
         ctx.tasks().spawn(async move {
@@ -159,31 +230,27 @@ impl Verifier {
     }
 }
 
-async fn request(client: &Client, target: Target) -> Result<VerificationRequest, String> {
+async fn request(client: &Client, target: Target) -> Result<VerificationRequest, Problem> {
     let encryption = client.encryption();
-    let own = client.user_id().ok_or("not logged in")?;
+    let own = client.user_id().ok_or_else(|| problem!(tr!("not logged in")))?;
     let user = match target {
         Target::Device(device) => {
             let device = encryption
                 .get_device(own, <&DeviceId>::from(&*device))
-                .await
-                .map_err(|err| err.to_string())?
-                .ok_or("this session has no encryption keys yet")?;
-            return device.request_verification_with_methods(METHODS.to_vec()).await.map_err(|err| err.to_string());
+                .await?
+                .ok_or_else(|| problem!(tr!("this session has no encryption keys yet")))?;
+            return Ok(device.request_verification_with_methods(METHODS.to_vec()).await?);
         }
         Target::OwnDevices => own.to_owned(),
-        Target::User(user) => UserId::parse(&*user).map_err(|err| err.to_string())?,
+        Target::User(user) => UserId::parse(&*user)?,
     };
     // Asks the server for someone we share no encrypted room with.
-    let identity = match encryption.get_user_identity(&user).await.map_err(|err| err.to_string())? {
+    let identity = match encryption.get_user_identity(&user).await? {
         Some(identity) => Some(identity),
-        None => encryption.request_user_identity(&user).await.map_err(|err| err.to_string())?,
+        None => encryption.request_user_identity(&user).await?,
     };
-    identity
-        .ok_or("this user hasn't set up encryption yet")?
-        .request_verification_with_methods(METHODS.to_vec())
-        .await
-        .map_err(|err| err.to_string())
+    let identity = identity.ok_or_else(|| problem!(tr!("this user hasn't set up encryption yet")))?;
+    Ok(identity.request_verification_with_methods(METHODS.to_vec()).await?)
 }
 
 fn own_peer(client: &Client) -> VerificationPeer {
@@ -281,7 +348,7 @@ enum Scan {
     Code(Vec<u8>),
     CameraFailed(CallError),
     /// A picture without a readable code.
-    NoCode(Arc<str>),
+    NoCode(Problem),
 }
 
 /// Progress of the method in use.
@@ -357,7 +424,7 @@ impl Flow {
                 Ok(Some(end)) => break end,
                 Err(err) => {
                     warn!("verification failed: {err}");
-                    break End::Cancelling(Arc::from(format!("Something went wrong: {err}")));
+                    break End::Cancelling(Arc::from(tr!("Something went wrong: {reason}", reason = err)));
                 }
             }
             step = tokio::select! {
@@ -433,7 +500,7 @@ impl Flow {
         let code = if reciprocate { self.request.generate_qr_code().await? } else { None };
         if code.is_none() && !scan {
             if !emoji {
-                return Ok(Some(End::Cancelling("The other side supports no way to verify that Ferrune knows.".into())));
+                return Ok(Some(End::Cancelling(tr!("The other side supports no way to verify that Ferrune knows.").into())));
             }
             // Nothing to choose. The side that asked starts, so that both don't.
             if self.request.we_started() {
@@ -506,10 +573,13 @@ impl Flow {
                 return Ok(Some(self.cancelled(&info)));
             }
             Progress::Sas(SasState::KeysExchanged { emojis: Some(emojis), .. }) => {
-                Stage::Emoji(emojis.emojis.iter().map(|e| (Arc::from(e.symbol), Arc::from(e.description))).collect())
+                let name = |index: u8| EMOJI[usize::from(index)].tr();
+                Stage::Emoji(
+                    emojis.emojis.iter().zip(emojis.indices).map(|(e, index)| (Arc::from(e.symbol), Arc::from(name(index)))).collect(),
+                )
             }
             Progress::Sas(SasState::KeysExchanged { emojis: None, .. }) => {
-                return Ok(Some(End::Cancelling("The other side can't compare emoji.".into())));
+                return Ok(Some(End::Cancelling(tr!("The other side can't compare emoji.").into())));
             }
             Progress::Sas(SasState::Created { .. } | SasState::Started { .. } | SasState::Accepted { .. }) => {
                 return Ok(None);
@@ -544,7 +614,7 @@ impl Flow {
                 self.ctx.tasks().spawn(async move { drop(found.send(scan_image(path).await)) });
             }
             (Answer::Shield(true), State::Scanned(qr)) => qr.confirm().await?,
-            (Answer::Shield(false), State::Scanned(_)) => return Ok(Some(End::Cancelling(MISMATCH.into()))),
+            (Answer::Shield(false), State::Scanned(_)) => return Ok(Some(End::Cancelling(MISMATCH.tr().into()))),
             (Answer::Emoji(true), State::Comparing(sas)) => sas.confirm().await?,
             (Answer::Emoji(false), State::Comparing(sas)) => sas.mismatch().await?,
             // The verification moved on while the user answered.
@@ -572,7 +642,7 @@ impl Flow {
             Scan::NoCode(reason) => self.hint(reason),
             Scan::Code(code) => {
                 let Ok(code) = QrVerificationData::from_bytes(code) else {
-                    return self.hint("That isn't a verification code. Scan the code the other side shows.".into());
+                    return self.hint(problem!(tr!("That isn't a verification code. Scan the code the other side shows.")));
                 };
                 match self.request.scan_qr_code(code).await {
                     Ok(Some(qr)) => {
@@ -583,13 +653,13 @@ impl Flow {
                     // The request moved on meanwhile; its change says where to.
                     Ok(None) => Ok(None),
                     Err(Error::QrCodeScanError(err)) => match *err {
-                        ScanError::KeyMismatch { .. } => Ok(Some(End::Cancelling(MISMATCH.into()))),
+                        ScanError::KeyMismatch { .. } => Ok(Some(End::Cancelling(MISMATCH.tr().into()))),
                         ScanError::FlowIdMismatch { .. } => {
-                            self.hint("That code is from another verification. Scan the code shown now.".into())
+                            self.hint(problem!(tr!("That code is from another verification. Scan the code shown now.")))
                         }
                         err => {
                             warn!("can't use the scanned code: {err}");
-                            self.hint("That code can't verify this device. Compare emoji instead.".into())
+                            self.hint(problem!(tr!("That code can't verify this device. Compare emoji instead.")))
                         }
                     },
                     Err(err) => Err(err),
@@ -600,15 +670,15 @@ impl Flow {
 
     /// Tells the user what was wrong with a code or picture; the search goes on. The camera sees
     /// the same wrong code many times a second, which is told once.
-    fn hint(&mut self, hint: Arc<str>) -> Step {
+    fn hint(&mut self, hint: Problem) -> Step {
         let State::Choosing { scanning: Some(scanning), .. } = &mut self.state else {
-            self.ctx.error("Couldn't scan the code", hint);
+            self.ctx.error(msg!("Couldn't scan the code"), hint);
             return Ok(None);
         };
-        if scanning.hint.as_ref() == Some(&hint) {
+        if scanning.hint.as_deref() == Some(&*hint.shown) {
             return Ok(None);
         }
-        scanning.hint = Some(hint);
+        scanning.hint = Some(hint.shown.into());
         self.show_choice()
     }
 
@@ -618,11 +688,11 @@ impl Flow {
             // Another device of ours answered it, or they took back a request we hadn't answered.
             CancelCode::Accepted => return End::Quietly,
             _ if unanswered => return End::Quietly,
-            CancelCode::User if info.cancelled_by_us() => "You cancelled the verification.".into(),
-            CancelCode::User if self.peer.own => "The verification was cancelled on your other device.".into(),
-            CancelCode::User => format!("{} cancelled the verification.", self.peer.name).into(),
-            CancelCode::Timeout => "The verification timed out. Start it again when both sides are ready.".into(),
-            CancelCode::KeyMismatch | CancelCode::MismatchedSas | CancelCode::MismatchedCommitment => MISMATCH.into(),
+            CancelCode::User if info.cancelled_by_us() => tr!("You cancelled the verification.").into(),
+            CancelCode::User if self.peer.own => tr!("The verification was cancelled on your other device.").into(),
+            CancelCode::User => tr!("{who} cancelled the verification.", who = self.peer.name).into(),
+            CancelCode::Timeout => tr!("The verification timed out. Start it again when both sides are ready.").into(),
+            CancelCode::KeyMismatch | CancelCode::MismatchedSas | CancelCode::MismatchedCommitment => MISMATCH.tr().into(),
             _ => Arc::from(info.reason()),
         };
         End::Showing(Stage::Cancelled(reason))
@@ -645,22 +715,24 @@ async fn scan_camera(scans: mpsc::UnboundedSender<Scan>) {
 
 async fn scan_image(path: PathBuf) -> Scan {
     let read = tokio::task::spawn_blocking(move || {
-        let file = std::fs::read(path).map_err(|err| format!("The picture couldn't be opened: {err}"))?;
-        ferrune_call::read_qr_code(&file).map_err(|_| "That file isn't a picture Ferrune can read.".to_owned())
+        let file = std::fs::read(path).map_err(|err| problem!(tr!("The picture couldn't be opened: {reason}", reason = err)))?;
+        ferrune_call::read_qr_code(&file).map_err(|_| problem!(tr!("That file isn't a picture Ferrune can read.")))
     });
     match read.await {
         Ok(Ok(Some(code))) => Scan::Code(code),
-        Ok(Err(problem)) => Scan::NoCode(problem.into()),
-        Ok(Ok(None)) | Err(_) => Scan::NoCode("There is no readable QR code in that picture.".into()),
+        Ok(Err(problem)) => Scan::NoCode(problem),
+        Ok(Ok(None)) | Err(_) => Scan::NoCode(problem!(tr!("There is no readable QR code in that picture."))),
     }
 }
 
 fn camera_problem(err: &CallError) -> Arc<str> {
     match err {
-        CallError::NoCamera => "No camera was found.".into(),
+        CallError::NoCamera => tr!("No camera was found.").into(),
         CallError::CameraDenied => {
-            "Ferrune isn't allowed to use the camera. You can allow it in your system's privacy settings.".into()
+            tr!("Ferrune isn't allowed to use the camera. You can allow it in your system's privacy settings.").into()
         }
-        err => format!("The camera couldn't be used ({err}). Check that no other app is using it.").into(),
+        err => {
+            tr!("The camera couldn't be used ({reason}). Check that no other app is using it.", reason = err.text()).into()
+        }
     }
 }

@@ -2,6 +2,7 @@
 
 use std::{collections::HashSet, sync::Arc};
 
+use ferrune_l10n::msg;
 use matrix_sdk::{
     room::edit::EditedContent,
     ruma::{
@@ -22,7 +23,11 @@ use matrix_sdk::{
 };
 use matrix_sdk_ui::timeline::{Timeline, TimelineItemKind};
 
-use crate::{engine::Ctx, vm::ItemKey};
+use crate::{
+    engine::Ctx,
+    problem::{Problem, problem},
+    vm::ItemKey,
+};
 
 /// An answer the UI sends when creating or editing a poll.
 #[derive(Debug)]
@@ -54,29 +59,29 @@ pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: PollReques
         PollRequest::Vote { event, answers } => {
             ctx.tasks().spawn(async move {
                 let Ok(event_id) = EventId::parse(&*event) else {
-                    return ctx.error("Couldn't vote", "unknown poll");
+                    return ctx.error(msg!("Couldn't vote"), problem!(tr!("unknown poll")));
                 };
                 let Some(item) = timeline.item_by_event_id(&event_id).await else {
-                    return ctx.error("Couldn't vote", "the poll is no longer in the timeline");
+                    return ctx.error(msg!("Couldn't vote"), problem!(tr!("the poll is no longer in the timeline")));
                 };
                 let Some(poll) = item.content().as_poll() else {
-                    return ctx.error("Couldn't vote", "this event isn't a poll");
+                    return ctx.error(msg!("Couldn't vote"), problem!(tr!("this event isn't a poll")));
                 };
                 let results = poll.results();
                 if results.end_time.is_some() {
-                    return ctx.error("Couldn't vote", "this poll has ended");
+                    return ctx.error(msg!("Couldn't vote"), problem!(tr!("this poll has ended")));
                 }
                 let known: Vec<&str> = results.answers.iter().map(|answer| answer.id.as_str()).collect();
                 let max = usize::try_from(results.max_selections).unwrap_or(usize::MAX);
                 if answers.len() > max || answers.iter().any(|answer| !known.contains(&&**answer)) {
-                    return ctx.error("Couldn't vote", "the selected answers aren't valid for this poll");
+                    return ctx.error(msg!("Couldn't vote"), problem!(tr!("the selected answers aren't valid for this poll")));
                 }
                 let content = UnstablePollResponseEventContent::new(
                     answers.iter().map(|answer| answer.to_string()).collect(),
                     event_id,
                 );
                 if let Err(err) = timeline.send(AnyMessageLikeEventContent::UnstablePollResponse(content)).await {
-                    ctx.error("Couldn't vote", err);
+                    ctx.error(msg!("Couldn't vote"), err);
                 }
             });
         }
@@ -86,25 +91,25 @@ pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: PollReques
                     answers.into_vec().into_iter().map(|text| PollAnswerInput { id: None, text }).collect();
                 let (block, fallback) = match build_poll(&question, &inputs, disclosed, max_selections) {
                     Ok(poll) => poll,
-                    Err(err) => return ctx.error("Couldn't create the poll", err),
+                    Err(err) => return ctx.error(msg!("Couldn't create the poll"), err),
                 };
                 let content = NewUnstablePollStartEventContent::plain_text(fallback, block);
                 let content = AnyMessageLikeEventContent::UnstablePollStart(UnstablePollStartEventContent::New(content));
                 if let Err(err) = timeline.send(content).await {
-                    ctx.error("Couldn't create the poll", err);
+                    ctx.error(msg!("Couldn't create the poll"), err);
                 }
             });
         }
         PollRequest::End { event } => {
             ctx.tasks().spawn(async move {
                 let Ok(event_id) = EventId::parse(&*event) else {
-                    return ctx.error("Couldn't end the poll", "unknown poll");
+                    return ctx.error(msg!("Couldn't end the poll"), problem!(tr!("unknown poll")));
                 };
                 let Some(item) = timeline.item_by_event_id(&event_id).await else {
-                    return ctx.error("Couldn't end the poll", "the poll is no longer in the timeline");
+                    return ctx.error(msg!("Couldn't end the poll"), problem!(tr!("the poll is no longer in the timeline")));
                 };
                 let Some(poll) = item.content().as_poll() else {
-                    return ctx.error("Couldn't end the poll", "this event isn't a poll");
+                    return ctx.error(msg!("Couldn't end the poll"), problem!(tr!("this event isn't a poll")));
                 };
                 if poll.results().end_time.is_some() {
                     return;
@@ -116,11 +121,11 @@ pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: PollReques
                     .ok()
                     .is_some_and(|power| power.user_can_redact_event_of_other(room.own_user_id()));
                 if !item.is_own() && !moderator {
-                    return ctx.error("Couldn't end the poll", "only the poll's creator can end it");
+                    return ctx.error(msg!("Couldn't end the poll"), problem!(tr!("only the poll's creator can end it")));
                 }
                 let content = UnstablePollEndEventContent::new("The poll has closed.", event_id);
                 if let Err(err) = timeline.send(AnyMessageLikeEventContent::UnstablePollEnd(content)).await {
-                    ctx.error("Couldn't end the poll", err);
+                    ctx.error(msg!("Couldn't end the poll"), err);
                 }
             });
         }
@@ -137,17 +142,17 @@ pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: PollReques
                 };
                 if !editable {
                     return ctx.error(
-                        "Couldn't edit the poll",
-                        "a poll can only be edited by its creator before anyone votes or it ends",
+                        msg!("Couldn't edit the poll"),
+                        problem!(tr!("a poll can only be edited by its creator before anyone votes or it ends")),
                     );
                 }
                 let (block, fallback) = match build_poll(&question, &answers, disclosed, max_selections) {
                     Ok(poll) => poll,
-                    Err(err) => return ctx.error("Couldn't edit the poll", err),
+                    Err(err) => return ctx.error(msg!("Couldn't edit the poll"), err),
                 };
                 let content = EditedContent::PollStart { fallback_text: fallback, new_content: block };
                 if let Err(err) = timeline.edit(&key.0, content).await {
-                    ctx.error("Couldn't edit the poll", err);
+                    ctx.error(msg!("Couldn't edit the poll"), err);
                 }
             });
         }
@@ -161,27 +166,27 @@ fn build_poll(
     answers: &[PollAnswerInput],
     disclosed: bool,
     max_selections: u32,
-) -> Result<(UnstablePollStartContentBlock, String), String> {
+) -> Result<(UnstablePollStartContentBlock, String), Problem> {
     let question = question.trim();
     if question.is_empty() {
-        return Err("Add a question".into());
+        return Err(problem!(tr!("Add a question")));
     }
     if answers.len() < 2 {
-        return Err("Add at least two options".into());
+        return Err(problem!(tr!("Add at least two options")));
     }
     if answers.len() > 20 {
-        return Err("You can only have up to 20 options".into());
+        return Err(problem!(tr!("You can only have up to 20 options")));
     }
     let texts: Vec<String> = answers.iter().map(|answer| answer.text.trim().to_owned()).collect();
     if texts.iter().any(String::is_empty) {
-        return Err("Poll options can't be empty".into());
+        return Err(problem!(tr!("Poll options can't be empty")));
     }
     let mut used: HashSet<String> = HashSet::new();
     for answer in answers {
         if let Some(id) = answer.id.as_deref().filter(|id| !id.is_empty())
             && !used.insert(id.to_owned())
         {
-            return Err("Poll options must be unique".into());
+            return Err(problem!(tr!("Poll options must be unique")));
         }
     }
     let fallback = fallback_text(question, &texts);
@@ -201,7 +206,7 @@ fn build_poll(
         poll_answers.push(UnstablePollAnswer::new(id, text));
     }
     let count = poll_answers.len();
-    let answers = UnstablePollAnswers::try_from(poll_answers).map_err(|_| "Add at least two options".to_owned())?;
+    let answers = UnstablePollAnswers::try_from(poll_answers).map_err(|_| problem!(tr!("Add at least two options")))?;
     let mut block = UnstablePollStartContentBlock::new(question, answers);
     block.kind = if disclosed { PollKind::Disclosed } else { PollKind::Undisclosed };
     let max = max_selections.clamp(1, u32::try_from(count).unwrap_or(1));

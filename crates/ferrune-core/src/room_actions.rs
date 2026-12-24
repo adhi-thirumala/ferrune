@@ -2,6 +2,7 @@
 
 use std::{path::PathBuf, sync::Arc};
 
+use ferrune_l10n::{msg, tr};
 use matrix_sdk::{
     Client, Room, RoomState,
     ruma::{
@@ -16,7 +17,12 @@ use matrix_sdk::{
     },
 };
 
-use crate::{Event, engine::Ctx, room_settings};
+use crate::{
+    Event,
+    engine::Ctx,
+    problem::{Problem, problem},
+    room_settings,
+};
 
 /// What the UI asks for.
 #[derive(Debug)]
@@ -51,14 +57,14 @@ pub(crate) fn handle(ctx: Arc<Ctx>, room: Room, action: RoomAction) {
     let tasks = ctx.tasks();
     tasks.spawn(async move {
         let failed = match &action {
-            RoomAction::Nick(_) => "Couldn't change your name in this room",
-            RoomAction::Avatar(_) => "Couldn't change your avatar in this room",
-            RoomAction::AccountAvatar(_) => "Couldn't change your avatar",
-            RoomAction::Invite { .. } => "Couldn't invite the user",
-            RoomAction::SetDirect(_) => "Couldn't convert the room",
-            RoomAction::DiscardSession => "Couldn't discard the encryption session",
-            RoomAction::Leave(_) => "Couldn't leave the room",
-            RoomAction::Message { .. } => "Couldn't send the message",
+            RoomAction::Nick(_) => msg!("Couldn't change your name in this room"),
+            RoomAction::Avatar(_) => msg!("Couldn't change your avatar in this room"),
+            RoomAction::AccountAvatar(_) => msg!("Couldn't change your avatar"),
+            RoomAction::Invite { .. } => msg!("Couldn't invite the user"),
+            RoomAction::SetDirect(_) => msg!("Couldn't convert the room"),
+            RoomAction::DiscardSession => msg!("Couldn't discard the encryption session"),
+            RoomAction::Leave(_) => msg!("Couldn't leave the room"),
+            RoomAction::Message { .. } => msg!("Couldn't send the message"),
         };
         match run(&room, action).await {
             Ok(Done::Quiet) => {}
@@ -76,13 +82,13 @@ enum Done {
     Navigate(OwnedRoomId),
 }
 
-async fn run(room: &Room, action: RoomAction) -> Result<Done, String> {
+async fn run(room: &Room, action: RoomAction) -> Result<Done, Problem> {
     let client = room.client();
     match action {
         RoomAction::Nick(name) => {
             let name = match name {
                 Some(name) => Some(name),
-                None => client.account().get_display_name().await.map_err(|err| err.to_string())?,
+                None => client.account().get_display_name().await?,
             };
             edit_own_member(room, |content| content.displayname = name).await?;
             Ok(Done::Quiet)
@@ -96,55 +102,56 @@ async fn run(room: &Room, action: RoomAction) -> Result<Done, String> {
             Ok(Done::Quiet)
         }
         RoomAction::AccountAvatar(url) => {
-            client.account().set_avatar_url(Some(&mxc(&url)?)).await.map_err(|err| err.to_string())?;
-            Ok(Done::Notice("Avatar updated".into()))
+            client.account().set_avatar_url(Some(&mxc(&url)?)).await?;
+            Ok(Done::Notice(tr!("Avatar updated").into()))
         }
         RoomAction::Invite { user, reason } => {
-            let user = UserId::parse(&*user).map_err(|err| err.to_string())?;
+            let user = UserId::parse(&*user)?;
             // The invite endpoint's request has no reason in ruma; the membership event does.
             let mut content = RoomMemberEventContent::new(MembershipState::Invite);
             content.reason = Some(reason);
-            room.send_state_event_for_key(&user, content).await.map_err(|err| err.to_string())?;
-            Ok(Done::Notice(format!("Invited {user}")))
+            room.send_state_event_for_key(&user, content).await?;
+            Ok(Done::Notice(tr!("Invited {user}", user)))
         }
         RoomAction::SetDirect(direct) => {
-            room.set_is_direct(direct).await.map_err(|err| err.to_string())?;
-            Ok(Done::Notice(if direct { "This room is now a direct chat" } else { "This direct chat is now a room" }.into()))
+            room.set_is_direct(direct).await?;
+            let notice = if direct { tr!("This room is now a direct chat") } else { tr!("This direct chat is now a room") };
+            Ok(Done::Notice(notice.into()))
         }
         RoomAction::DiscardSession => {
-            room.discard_room_key().await.map_err(|err| err.to_string())?;
-            Ok(Done::Notice("New messages in this room will use a new encryption session".into()))
+            room.discard_room_key().await?;
+            Ok(Done::Notice(tr!("New messages in this room will use a new encryption session").into()))
         }
         RoomAction::Leave(address) => {
-            let target = RoomOrAliasId::parse(&address).map_err(|_| format!("{address} isn't a room address like #room:example.org"))?;
+            let target = RoomOrAliasId::parse(&address)
+                .map_err(|_| problem!(tr!("{address} isn't a room address like #room:example.org", address)))?;
             let id = match OwnedRoomId::try_from(target) {
                 Ok(id) => id,
-                Err(alias) => client.resolve_room_alias(&alias).await.map_err(|err| err.to_string())?.room_id,
+                Err(alias) => client.resolve_room_alias(&alias).await?.room_id,
             };
             let room = client.get_room(&id).filter(|room| matches!(room.state(), RoomState::Joined | RoomState::Invited));
-            let room = room.ok_or_else(|| format!("you aren't in {address}"))?;
-            room_settings::leave(&room, None).await.map_err(|err| err.to_string())?;
-            Ok(Done::Notice(format!("You left {address}")))
+            let room = room.ok_or_else(|| problem!(tr!("you aren't in {room}", room = address)))?;
+            room_settings::leave(&room, None).await?;
+            Ok(Done::Notice(tr!("You left {room}", room = address)))
         }
         RoomAction::Message { user, body } => {
-            let user = UserId::parse(&*user).map_err(|err| err.to_string())?;
+            let user = UserId::parse(&*user)?;
             let room = match client.get_dm_room(&user) {
                 Some(room) => room,
-                None => client.create_dm(&user).await.map_err(|err| err.to_string())?,
+                None => client.create_dm(&user).await?,
             };
-            room.send_queue().send(RoomMessageEventContent::text_plain(body).into()).await.map_err(|err| err.to_string())?;
+            room.send_queue().send(RoomMessageEventContent::text_plain(body).into()).await?;
             Ok(Done::Navigate(room.room_id().to_owned()))
         }
     }
 }
 
 /// Changes our member event of `room`, leaving the account's profile alone.
-async fn edit_own_member(room: &Room, edit: impl FnOnce(&mut RoomMemberEventContent)) -> Result<(), String> {
+async fn edit_own_member(room: &Room, edit: impl FnOnce(&mut RoomMemberEventContent)) -> Result<(), Problem> {
     let user = room.own_user_id();
     let event = room
         .get_state_event(StateEventType::RoomMember, user.as_str())
-        .await
-        .map_err(|err| err.to_string())?
+        .await?
         .and_then(|raw| raw.deserialize().ok())
         .and_then(|event| match event.as_sync() {
             Some(AnySyncStateEvent::RoomMember(event)) => event.as_original().map(|event| event.content.clone()),
@@ -152,19 +159,19 @@ async fn edit_own_member(room: &Room, edit: impl FnOnce(&mut RoomMemberEventCont
         });
     let mut content = event.unwrap_or_else(|| RoomMemberEventContent::new(MembershipState::Join));
     edit(&mut content);
-    room.send_state_event_for_key(user, content).await.map_err(|err| err.to_string())?;
+    room.send_state_event_for_key(user, content).await?;
     Ok(())
 }
 
-fn mxc(url: &str) -> Result<OwnedMxcUri, String> {
+fn mxc(url: &str) -> Result<OwnedMxcUri, Problem> {
     let url = <&MxcUri>::from(url);
-    url.validate().map_err(|_| format!("{url} isn't an mxc: address"))?;
+    url.validate().map_err(|_| problem!(tr!("{address} isn't an mxc: address", address = url)))?;
     Ok(url.to_owned())
 }
 
-async fn upload(client: &Client, path: PathBuf) -> Result<OwnedMxcUri, String> {
+async fn upload(client: &Client, path: PathBuf) -> Result<OwnedMxcUri, Problem> {
     let mime = mime_guess::from_path(&path).first().filter(|mime| mime.type_() == mime_guess::mime::IMAGE);
-    let mime = mime.ok_or("choose a PNG, JPEG, GIF or WebP image")?;
-    let data = tokio::fs::read(&path).await.map_err(|err| err.to_string())?;
-    client.media().upload(&mime, data, None).await.map(|response| response.content_uri).map_err(|err| err.to_string())
+    let mime = mime.ok_or_else(|| problem!(tr!("choose a PNG, JPEG, GIF or WebP image")))?;
+    let data = tokio::fs::read(&path).await?;
+    Ok(client.media().upload(&mime, data, None).await?.content_uri)
 }

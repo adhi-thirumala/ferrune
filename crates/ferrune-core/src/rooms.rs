@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use eyeball_im::VectorDiff;
+use ferrune_l10n::msg;
 use futures_util::{StreamExt, future::join_all};
 use matrix_sdk::{
     Client,
@@ -168,7 +169,7 @@ impl RoomList {
 async fn run(ctx: Arc<Ctx>, service: Arc<RoomListService>, mut ops: mpsc::UnboundedReceiver<ListOp>) {
     let list = match service.all_rooms().await {
         Ok(list) => list,
-        Err(err) => return ctx.error("Couldn't load the room list", err),
+        Err(err) => return ctx.error(msg!("Couldn't load the room list"), err),
     };
     let mut loading = list.loading_state();
     let (stream, controller) = list.entries_with_dynamic_adapters(PAGE);

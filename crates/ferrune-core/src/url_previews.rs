@@ -14,6 +14,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use ferrune_l10n::msg;
 use matrix_sdk::{
     Client, Room,
     ruma::{
@@ -29,6 +30,7 @@ use tokio::sync::Semaphore;
 use crate::{
     Event,
     engine::Ctx,
+    problem::{Problem, problem},
     vm::{Block, Content, Inline, InlineStyle, MediaRef, RichText, TextKind},
 };
 
@@ -167,22 +169,22 @@ impl UrlPreviews {
         let (ctx, client, shared) = (self.ctx.clone(), self.client.clone(), self.shared.clone());
         self.ctx.tasks().spawn(async move {
             let Some(room_obj) = client.get_room(&crate::engine::room_id(&room)) else {
-                ctx.error("Couldn't update link previews", "unknown room");
+                ctx.error(msg!("Couldn't update link previews"), problem!(tr!("unknown room")));
                 return;
             };
             let content = Raw::new(&json!({ "disable": !enabled }))
                 .map(|raw| raw.cast_unchecked::<AnyRoomAccountDataEventContent>())
-                .map_err(|err| err.to_string());
+                .map_err(Problem::from);
             let result = match content {
                 Ok(content) => {
-                    room_obj.set_account_data_raw(RoomAccountDataEventType::from(PREVIEW_URLS_EVENT), content).await.map_err(|err| err.to_string())
+                    room_obj.set_account_data_raw(RoomAccountDataEventType::from(PREVIEW_URLS_EVENT), content).await.map_err(Problem::from)
                 }
                 Err(err) => Err(err),
             };
             match result {
                 Ok(_) => ctx.emit(Event::UrlPreview(PreviewUpdate::Room { room, enabled: Some(enabled) })),
                 Err(err) => {
-                    ctx.error("Couldn't update link previews", err);
+                    ctx.error(msg!("Couldn't update link previews"), err);
                     let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
                     match previous {
                         Some(previous) => state.rooms.insert(room.clone(), previous),

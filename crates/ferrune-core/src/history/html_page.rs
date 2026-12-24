@@ -6,6 +6,7 @@
 
 use std::io::{self, Write};
 
+use ferrune_l10n::{date, tr, trn};
 use jiff::civil::Date;
 use url::Url;
 
@@ -30,9 +31,10 @@ impl Sheet for Html {
     fn start(&mut self, out: &mut dyn Write, about: &About) -> io::Result<()> {
         self.clock = about.clock;
         let room = escape(&about.room);
+        let language = ferrune_l10n::language().tag();
         write!(
             out,
-            "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
+            "<!DOCTYPE html>\n<html lang=\"{language}\">\n<head>\n<meta charset=\"utf-8\">\n\
              <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; \
              img-src 'self' file: data:; media-src 'self' file:; base-uri 'none'; form-action 'none'\">\n\
              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
@@ -42,14 +44,15 @@ impl Sheet for Html {
         if let Some(topic) = &about.topic {
             writeln!(out, "<p class=\"topic\">{}</p>", escape(topic))?;
         }
-        writeln!(
-            out,
-            "<p class=\"about\">Exported by <bdi title=\"{}\">{}</bdi> on {}. Messages: {}.</p>\n</header>\n<main>",
-            escape(&about.by_id),
-            escape(&about.by),
-            about.clock.date_time(&about.at),
+        let exported = trn!(
+            "Exported by {name} on {date}. Messages: {n}.",
+            "Exported by {name} on {date}. Messages: {n}.",
             about.messages,
-        )
+            name = SLOT,
+            date = about.clock.date_time(&about.at),
+        );
+        let by = format!("<bdi title=\"{}\">{}</bdi>", escape(&about.by_id), escape(&about.by));
+        writeln!(out, "<p class=\"about\">{}</p>\n</header>\n<main>", markup(&exported, &by))
     }
 
     fn entry(&mut self, out: &mut dyn Write, entry: &Entry) -> io::Result<()> {
@@ -57,7 +60,7 @@ impl Sheet for Html {
         if self.day != Some(day) {
             self.day = Some(day);
             self.last = None;
-            writeln!(out, "<h2 class=\"day\"><span>{}</span></h2>", entry.at.strftime("%A, %-d %B %Y"))?;
+            writeln!(out, "<h2 class=\"day\"><span>{}</span></h2>", escape(&date::weekday_with_year(day)))?;
         }
         let number = entry.number;
         if let Body::State(line) = &entry.body {
@@ -94,21 +97,20 @@ impl Sheet for Html {
             )?;
         }
         if let Some(thread) = &entry.thread {
-            quote(out, "thread", "In the thread of ", thread)?;
+            quote(out, "thread", tr!("In the thread of {name}", name = SLOT), thread)?;
         }
         if let Some(reply) = &entry.reply {
-            quote(out, "reply", "", reply)?;
+            quote(out, "reply", SLOT.into(), reply)?;
         }
         body(out, &entry.body, &name)?;
         if let Some(edited) = entry.item.edited {
             let at = jiff::Timestamp::from_millisecond(edited).map(|ts| ts.to_zoned_datetime(entry.at.time_zone().clone()));
-            let title = at.map(|at| self.clock.date_time(&at)).unwrap_or_default();
-            write!(out, "<span class=\"edited\" title=\"{title}\">(edited)</span>")?;
+            let title = at.map(|at| escape(&self.clock.date_time(&at))).unwrap_or_default();
+            write!(out, "<span class=\"edited\" title=\"{title}\">{}</span>", escape(tr!("(edited)")))?;
         }
-        match entry.item.thread_replies {
-            0 => {}
-            1 => write!(out, "<div class=\"replies\">1 reply in thread</div>")?,
-            n => write!(out, "<div class=\"replies\">{n} replies in thread</div>")?,
+        if entry.item.thread_replies > 0 {
+            let replies = trn!("{n} reply in thread", "{n} replies in thread", entry.item.thread_replies);
+            write!(out, "<div class=\"replies\">{}</div>", escape(&replies))?;
         }
         if !entry.reactions.is_empty() {
             write!(out, "<ul class=\"reactions\">")?;
@@ -130,17 +132,28 @@ fn time(entry: &Entry, clock: Clock) -> String {
         "<a class=\"time\" href=\"#m{}\"><time datetime=\"{}\" title=\"{}\">{}</time></a>",
         entry.number,
         entry.at.strftime("%Y-%m-%dT%H:%M:%S%:z"),
-        clock.date_time(&entry.at),
-        clock.time(&entry.at),
+        escape(&clock.date_time(&entry.at)),
+        escape(&clock.time(&entry.at)),
     )
 }
 
-fn quote(out: &mut dyn Write, class: &str, lead: &str, quote: &Quote) -> io::Result<()> {
+/// Stands for a piece of markup while a message is filled in: a character no text needs, being
+/// for private use.
+const SLOT: &str = "\u{E000}";
+
+/// `text`, escaped, with `html` in the place of the [`SLOT`].
+fn markup(text: &str, html: &str) -> String {
+    escape(text).replacen(SLOT, html, 1)
+}
+
+/// `lead` has a [`SLOT`] for the name.
+fn quote(out: &mut dyn Write, class: &str, lead: String, quote: &Quote) -> io::Result<()> {
     let (open, close) = match quote.number {
         Some(number) => (format!("<a class=\"quote {class}\" href=\"#m{number}\">"), "</a>"),
         None => (format!("<div class=\"quote {class}\">"), "</div>"),
     };
-    write!(out, "{open}{lead}<b><bdi>{}</bdi></b> <bdi>{}</bdi>{close}", escape(&quote.name), escape(&quote.text))
+    let name = format!("<b><bdi>{}</bdi></b>", escape(&quote.name));
+    write!(out, "{open}{} <bdi>{}</bdi>{close}", markup(&lead, &name), escape(&quote.text))
 }
 
 fn body(out: &mut dyn Write, body: &Body, name: &str) -> io::Result<()> {
@@ -166,34 +179,39 @@ fn body(out: &mut dyn Write, body: &Body, name: &str) -> io::Result<()> {
             for (answer, votes) in &poll.answers {
                 write!(out, "<li><span>{}</span>", escape(answer))?;
                 if let Some(votes) = votes {
-                    let label = if *votes == 1 { "1 vote".to_owned() } else { format!("{votes} votes") };
+                    let label = escape(&trn!("{n} vote", "{n} votes", *votes));
                     write!(out, "<span class=\"votes\">{label}</span><meter value=\"{votes}\" max=\"{most}\"></meter>")?;
                 }
                 write!(out, "</li>")?;
             }
-            write!(out, "</ul><p class=\"note\">{}</p></div>", if poll.ended { "The poll has ended." } else { "The poll was still open." })
+            let state = if poll.ended { tr!("The poll has ended.") } else { tr!("The poll was still open.") };
+            write!(out, "</ul><p class=\"note\">{}</p></div>", escape(state))
         }
         Body::Location(location) => {
-            write!(out, "<div class=\"card\"><div><b>Location</b><br>{}", escape(location.description.as_ref().unwrap_or(&location.body)))?;
+            let about = location.description.as_ref().unwrap_or(&location.body);
+            write!(out, "<div class=\"card\"><div><b>{}</b><br>{}", escape(tr!("Location")), escape(about))?;
             if let Some(place) = location.place {
                 let (lat, lon) = (place.latitude(), place.longitude());
                 write!(
                     out,
                     "<br><a href=\"https://www.openstreetmap.org/?mlat={lat}&amp;mlon={lon}#map=16/{lat}/{lon}\" \
-                     rel=\"noopener noreferrer\" target=\"_blank\">Open {lat}, {lon} in OpenStreetMap</a>"
+                     rel=\"noopener noreferrer\" target=\"_blank\">{}</a>",
+                    escape(&tr!("Open {latitude}, {longitude} in OpenStreetMap", latitude = lat, longitude = lon)),
                 )?;
             }
             write!(out, "</div></div>")
         }
         Body::State(line) | Body::Note(line) => write!(out, "<p class=\"note\">{}</p>", escape(line)),
-        Body::Undecryptable(why) => write!(out, "<p class=\"note\">Unable to decrypt: {}</p>", escape(why)),
-        Body::Redacted => write!(out, "<p class=\"note\">Message deleted</p>"),
+        Body::Undecryptable(why) => {
+            write!(out, "<p class=\"note\">{}</p>", escape(&tr!("Unable to decrypt: {reason}", reason = why)))
+        }
+        Body::Redacted => write!(out, "<p class=\"note\">{}</p>", escape(tr!("Message deleted"))),
     }
 }
 
 fn file(out: &mut dyn Write, kind: FileKind, media: &Media, saved: &Saved) -> io::Result<()> {
     let name = escape(&media.name);
-    let size = media.size.map(file_size).unwrap_or_default();
+    let size = media.size.map(|size| escape(&file_size(size))).unwrap_or_default();
     match (saved, kind) {
         (Saved::At(path), FileKind::Image) => {
             let href = href(path);
@@ -215,7 +233,7 @@ fn file(out: &mut dyn Write, kind: FileKind, media: &Media, saved: &Saved) -> io
             write!(out, "</div></div>")?;
         }
         (Saved::Not(why), _) => {
-            write!(out, "<div class=\"card\"><div><b><bdi>{name}</bdi></b><br><small>{size} {why}</small></div></div>")?;
+            write!(out, "<div class=\"card\"><div><b><bdi>{name}</bdi></b><br><small>{size} {}</small></div></div>", escape(why))?;
         }
     }
     if let Some(caption) = &media.caption {
@@ -390,6 +408,13 @@ mod tests {
         let mut out = Vec::new();
         inline(&mut out, &text).expect("writing to memory");
         assert_eq!(String::from_utf8_lossy(&out), "<b>ab</b><b><i>cd</i></b><i>ef</i>");
+    }
+
+    #[test]
+    fn markup_in_a_sentence_leaves_the_rest_escaped() {
+        let sentence = format!("<i>In</i> the \"thread\" of {SLOT}");
+        let name = format!("<b>{}</b>", escape(&format!("<Ann>{SLOT}")));
+        assert_eq!(markup(&sentence, &name), format!("&lt;i&gt;In&lt;/i&gt; the &quot;thread&quot; of <b>&lt;Ann&gt;{SLOT}</b>"));
     }
 
     #[test]

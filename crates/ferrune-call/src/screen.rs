@@ -10,6 +10,7 @@ use std::{
     time::Duration,
 };
 
+use ferrune_l10n::tr;
 use livekit::webrtc::{
     desktop_capturer::{CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions},
     native::yuv_helper,
@@ -70,11 +71,11 @@ pub fn screen_sources() -> Vec<ScreenSource> {
     let mut sources = Vec::new();
     #[cfg(target_os = "linux")]
     if wayland() {
-        sources.push(ScreenSource { id: 0, title: "Choose what to share".into(), kind: ScreenSourceKind::Picker });
+        sources.push(ScreenSource { id: 0, title: tr!("Choose what to share").into(), kind: ScreenSourceKind::Picker });
         return sources;
     }
     #[cfg(target_os = "macos")]
-    sources.push(ScreenSource { id: 0, title: "Choose what to share".into(), kind: ScreenSourceKind::Picker });
+    sources.push(ScreenSource { id: 0, title: tr!("Choose what to share").into(), kind: ScreenSourceKind::Picker });
     for kind in [ScreenSourceKind::Screen, ScreenSourceKind::Window] {
         let Some(capturer) = DesktopCapturer::new(options(kind)) else { continue };
         sources.extend(capturer.get_source_list().into_iter().enumerate().map(|(n, source)| {
@@ -82,7 +83,7 @@ pub fn screen_sources() -> Vec<ScreenSource> {
             ScreenSource {
                 id: source.id(),
                 title: match (kind, title.is_empty()) {
-                    (ScreenSourceKind::Screen, true) => format!("Screen {}", n + 1),
+                    (ScreenSourceKind::Screen, true) => tr!("Screen {number}", number = n + 1),
                     _ => title,
                 },
                 kind,
@@ -99,7 +100,7 @@ pub(crate) struct Screen {
 impl Capture for Screen {
     fn run(self: Box<Self>, mut out: FrameOut, stop: &AtomicBool) -> Result<(), CallError> {
         let mut capturer = DesktopCapturer::new(options(self.source.kind))
-            .ok_or_else(|| CallError::Screen("this system offers no screen capture".into()))?;
+            .ok_or(CallError::ScreenUnsupported)?;
         let selected = match self.source.kind {
             ScreenSourceKind::Picker => None,
             _ => Some(
@@ -107,7 +108,7 @@ impl Capture for Screen {
                     .get_source_list()
                     .into_iter()
                     .find(|source| source.id() == self.source.id)
-                    .ok_or_else(|| CallError::Screen(format!("“{}” is no longer available", self.source.title)))?,
+                    .ok_or_else(|| CallError::ScreenGone(self.source.title.clone()))?,
             ),
         };
         let ended = Arc::new(AtomicBool::new(false));
@@ -141,7 +142,7 @@ impl Capture for Screen {
         });
         while !stop.load(Ordering::Relaxed) {
             if ended.load(Ordering::Relaxed) {
-                return Err(CallError::Screen(format!("sharing “{}” stopped", self.source.title)));
+                return Err(CallError::ScreenStopped(self.source.title));
             }
             capturer.capture_frame();
             std::thread::sleep(INTERVAL);

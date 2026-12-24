@@ -132,7 +132,7 @@ impl Capturing {
         tokio::select! {
             Ok(opened) = first => Ok((capturing, opened)),
             Ok(err) = failure => Err(err),
-            else => Err(error("the capture ended before its first picture".into())),
+            else => Err(if screencast { CallError::ScreenEnded } else { CallError::CameraEnded }),
         }
     }
 

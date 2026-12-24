@@ -3,6 +3,7 @@
 
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
+use ferrune_l10n::{tr, trn};
 use matrix_sdk::{
     Client, Room, RoomMemberships,
     ruma::{
@@ -18,7 +19,7 @@ use serde_json::json;
 use tracing::warn;
 
 use super::{RoomSettingsUpdate, config::{Access, child_of}, edit, emit};
-use crate::engine::Ctx;
+use crate::{convert::room_name, engine::Ctx, problem::Problem};
 
 /// How long the new room may take to sync.
 const NEW_ROOM: Duration = Duration::from_secs(30);
@@ -41,14 +42,14 @@ pub struct Upgraded {
     pub problems: Box<[String]>,
 }
 
-pub(super) async fn upgrade(ctx: &Ctx, room: &Room, version: &str, invite: bool, access: Option<Access>) -> Result<Upgraded, String> {
+pub(super) async fn upgrade(ctx: &Ctx, room: &Room, version: &str, invite: bool, access: Option<Access>) -> Result<Upgraded, Problem> {
     let step = |step| emit(ctx, RoomSettingsUpdate::UpgradeStep { room: Arc::from(room.room_id().as_str()), step });
-    let version = RoomVersionId::try_from(version).map_err(|err| err.to_string())?;
+    let version = RoomVersionId::try_from(version)?;
     let client = room.client();
     let own = room.own_user_id();
 
     // Read before the upgrade: the old room's members may start to leave it afterwards.
-    let members = if invite { room.members(RoomMemberships::ACTIVE).await.map_err(|err| err.to_string())? } else { Vec::new() };
+    let members = if invite { room.members(RoomMemberships::ACTIVE).await? } else { Vec::new() };
     let mut invitees: Vec<OwnedUserId> = members.iter().map(|member| member.user_id().to_owned()).filter(|user| user != own).collect();
     let parents = parents(&client, room).await;
 
@@ -57,22 +58,22 @@ pub(super) async fn upgrade(ctx: &Ctx, room: &Room, version: &str, invite: bool,
     // From version 12 on creators rank above every level, which the levels the server copies
     // can't express.
     request.additional_creators = other_creators(room);
-    let id = client.send(request).await.map_err(|err| err.to_string())?.replacement_room;
+    let id = client.send(request).await?.replacement_room;
 
     step(UpgradeStep::Loading);
     let mut problems = Vec::new();
     let Ok(new) = tokio::time::timeout(NEW_ROOM, client.await_room_remote_echo(&id)).await else {
-        problems.push("The new room is taking long to load, so nobody was invited to it".to_owned());
+        problems.push(tr!("The new room is taking long to load, so nobody was invited to it").to_owned());
         return Ok(Upgraded { room: Arc::from(id.as_str()), problems: problems.into() });
     };
 
     if let Some(access) = access {
         let changed = match edit::join_rule(&access, new.join_rule().as_ref()) {
-            Ok(rule) => new.privacy_settings().update_join_rule(rule).await.map_err(|err| err.to_string()),
+            Ok(rule) => new.privacy_settings().update_join_rule(rule).await.map_err(Problem::from),
             Err(err) => Err(err),
         };
         if let Err(err) = changed {
-            problems.push(format!("Couldn't change who can join: {err}"));
+            problems.push(tr!("Couldn't change who can join: {reason}", reason = err.shown));
         }
     }
 
@@ -83,7 +84,7 @@ pub(super) async fn upgrade(ctx: &Ctx, room: &Room, version: &str, invite: bool,
             invitees.retain(|user| !present.contains(user));
         }
         let total = invitees.len();
-        let mut failed = 0;
+        let mut failed = 0_usize;
         for (done, user) in invitees.iter().enumerate() {
             step(UpgradeStep::Inviting { done, total });
             if let Err(err) = new.invite_user_by_id(user).await {
@@ -92,7 +93,12 @@ pub(super) async fn upgrade(ctx: &Ctx, room: &Room, version: &str, invite: bool,
             }
         }
         if failed > 0 {
-            problems.push(format!("{failed} of {total} people couldn't be invited to the new room"));
+            problems.push(trn!(
+                "{n} of {total} people couldn't be invited to the new room",
+                "{n} of {total} people couldn't be invited to the new room",
+                failed,
+                total,
+            ));
         }
     }
 
@@ -100,7 +106,7 @@ pub(super) async fn upgrade(ctx: &Ctx, room: &Room, version: &str, invite: bool,
     for (done, (space, child)) in parents.into_iter().enumerate() {
         step(UpgradeStep::Spaces { done, total });
         if let Err(err) = replace_child(&space, room, &new, child).await {
-            problems.push(format!("Couldn't replace the room in {}: {err}", super::config::display_name(&space)));
+            problems.push(tr!("Couldn't replace the room in {space}: {reason}", space = room_name(&space), reason = err));
         }
     }
     Ok(Upgraded { room: Arc::from(id.as_str()), problems: problems.into() })

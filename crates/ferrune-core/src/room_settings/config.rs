@@ -2,6 +2,7 @@
 
 use std::{cmp::Reverse, sync::Arc};
 
+use ferrune_l10n::{Msg, msg};
 use matrix_sdk::{
     Room, RoomMemberships,
     ruma::{
@@ -27,7 +28,8 @@ use tracing::warn;
 
 use super::{predecessor, server_state};
 use crate::{
-    convert::notify_mode,
+    convert::{notify_mode, room_name},
+    problem::Problem,
     vm::{MediaRef, NotifyMode, RoomLink},
 };
 
@@ -408,7 +410,7 @@ pub(super) struct ServerFacts {
 impl ServerFacts {
     /// Asks the server again. What it doesn't answer keeps its last value; returns what failed
     /// and why.
-    pub async fn fetch(&mut self, room: &Room) -> Vec<(&'static str, String)> {
+    pub async fn fetch(&mut self, room: &Room) -> Vec<(Msg, Problem)> {
         let mut failed = Vec::new();
         let client = room.client();
         let capabilities = client.homeserver_capabilities();
@@ -427,18 +429,18 @@ impl ServerFacts {
                 addresses.sort_unstable();
                 self.addresses = Some(addresses);
             }
-            Err(err) => failed.push(("Couldn't load the room's addresses", err.to_string())),
+            Err(err) => failed.push((msg!("Couldn't load the room's addresses"), err.into())),
         }
         match listed {
             Ok(visibility) => self.listed = Some(visibility == Visibility::Public),
-            Err(err) => failed.push(("Couldn't load whether the room is in the directory", err.to_string())),
+            Err(err) => failed.push((msg!("Couldn't load whether the room is in the directory"), err.into())),
         }
         match guests {
             Ok(content) => {
                 let allowed = content.and_then(|c| c.get("guest_access").and_then(Value::as_str).map(|v| v == "can_join"));
                 self.guests = Some(allowed.unwrap_or(false));
             }
-            Err(err) => failed.push(("Couldn't load guest access", err)),
+            Err(err) => failed.push((msg!("Couldn't load guest access"), err)),
         }
         match versions {
             Ok(versions) => {
@@ -463,7 +465,7 @@ impl ServerFacts {
             Err(err) => warn!("couldn't load the server's room versions: {err}"),
         }
         if let Err(err) = members {
-            failed.push(("Couldn't load the room's members", err.to_string()));
+            failed.push((msg!("Couldn't load the room's members"), err.into()));
         }
         failed
     }
@@ -477,7 +479,7 @@ impl RoomConfig {
         let rules = room.clone_info().room_version_rules_or_default().authorization;
         Self {
             id: Arc::from(room.room_id().as_str()),
-            display_name: display_name(room),
+            display_name: room_name(room),
             name: room.name().filter(|name| !name.is_empty()).map(Arc::from),
             topic: room.topic().filter(|topic| !topic.is_empty()).map(Arc::from),
             avatar: room.avatar_url().map(|uri| MediaRef::plain(&uri)),
@@ -508,10 +510,6 @@ impl RoomConfig {
             predecessor: predecessor(room),
         }
     }
-}
-
-pub(super) fn display_name(room: &Room) -> Arc<str> {
-    room.cached_display_name().map_or_else(|| Arc::from(room.room_id().as_str()), |name| Arc::from(name.to_string()))
 }
 
 async fn users(room: &Room, power: &RoomPowerLevels) -> Box<[RoomUser]> {
@@ -582,7 +580,7 @@ async fn spaces(room: &Room, access: &Access) -> Box<[SpaceOption]> {
         }
         spaces.push(SpaceOption {
             id: Arc::from(space.room_id().as_str()),
-            name: Some(display_name(&space)),
+            name: Some(room_name(&space)),
             avatar: space.avatar_url().map(|uri| MediaRef::plain(&uri)),
             parent: child_of(room, &space).await.is_some(),
         });
@@ -595,7 +593,7 @@ async fn spaces(room: &Room, access: &Access) -> Box<[SpaceOption]> {
                 let known = <OwnedRoomId>::try_from(&**id).ok().and_then(|id| room.client().get_room(&id));
                 spaces.push(SpaceOption {
                     id: id.clone(),
-                    name: known.as_ref().map(display_name),
+                    name: known.as_ref().map(room_name),
                     avatar: known.and_then(|room| room.avatar_url()).map(|uri| MediaRef::plain(&uri)),
                     parent: false,
                 });

@@ -48,7 +48,7 @@ use tracing::{debug, warn};
 
 use crate::{
     Event,
-    convert::message_content,
+    convert::{message_content, room_name},
     engine::{Ctx, Task, room_id},
     vm::{Content, MediaRef},
 };
@@ -165,8 +165,8 @@ struct Shown {
 pub(crate) struct Search {
     ctx: Arc<Ctx>,
     client: Client,
-    /// The running search and where to ask it for more.
-    current: Option<(Task, mpsc::UnboundedSender<()>)>,
+    /// The running search, what for and where to ask it for more.
+    current: Option<(Task, SearchQuery, mpsc::UnboundedSender<()>)>,
     shown: Arc<Mutex<Shown>>,
     /// Tells the crawler which room is being searched.
     wanted: watch::Sender<Option<OwnedRoomId>>,
@@ -195,17 +195,24 @@ impl Search {
         }
     }
 
+    /// Runs the search again: a room without a name is called after who is in it.
+    pub fn language_changed(&mut self) {
+        if let Some((_, query, _)) = &self.current {
+            self.handle(SearchRequest::Start(query.clone()));
+        }
+    }
+
     pub fn handle(&mut self, request: SearchRequest) {
         match request {
             SearchRequest::Start(query) => {
                 self.wanted.send_replace(query.room.as_deref().map(room_id));
                 *self.shown.lock().expect("not poisoned") = Shown { text: query.text.clone(), ..Shown::default() };
                 let (more, more_rx) = mpsc::unbounded_channel();
-                let run = run(self.ctx.clone(), self.client.clone(), query, self.shown.clone(), more_rx, self.grown.clone());
-                self.current = Some((self.ctx.tasks().task(run), more));
+                let run = run(self.ctx.clone(), self.client.clone(), query.clone(), self.shown.clone(), more_rx, self.grown.clone());
+                self.current = Some((self.ctx.tasks().task(run), query, more));
             }
             SearchRequest::More => {
-                if let Some((_, more)) = &self.current {
+                if let Some((.., more)) = &self.current {
                     more.send(()).ok();
                 }
             }
@@ -537,7 +544,7 @@ async fn load(candidate: Candidate, words: &Words) -> Option<(SearchHit, Option<
     let member = room.get_member_no_sync(&sender).await.ok().flatten();
     let hit = SearchHit {
         room: room.room_id().as_str().into(),
-        room_name: room.cached_display_name().map_or_else(|| room.room_id().as_str().into(), |name| name.to_string().into()),
+        room_name: room_name(&room),
         room_avatar: room.avatar_url().map(|uri| MediaRef::plain(&uri)),
         event: id.as_str().into(),
         sender: sender.as_str().into(),

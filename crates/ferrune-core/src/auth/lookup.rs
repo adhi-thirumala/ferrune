@@ -3,6 +3,7 @@
 
 use std::{fmt, sync::Arc, time::Duration};
 
+use ferrune_l10n::tr;
 use matrix_sdk::{
     Client,
     config::RequestConfig,
@@ -131,7 +132,7 @@ impl ServerClient {
         self.client
             .get_or_try_init(|| Client::builder().homeserver_url(&*self.server).build())
             .await
-            .map_err(|err| format!("Couldn't reach the server: {err}"))
+            .map_err(|err| tr!("Couldn't reach the server: {reason}", reason = err))
     }
 }
 
@@ -222,7 +223,7 @@ async fn find_server(server: &str) -> Result<(Client, ServerInfo), String> {
         .server_name_or_homeserver_url(server.trim())
         .build()
         .await
-        .map_err(|err| format!("Couldn't reach {server}: {err}"))?;
+        .map_err(|err| tr!("Couldn't reach {server}: {reason}", server, reason = err))?;
     let (matrix_auth, oauth) = (client.matrix_auth(), client.oauth());
     let (login_types, oauth) = tokio::join!(matrix_auth.get_login_types(), oauth.server_metadata());
     let (mut password, mut sso) = (false, None);
@@ -235,7 +236,7 @@ async fn find_server(server: &str) -> Result<(Client, ServerInfo), String> {
     }
     let info = ServerInfo { server: Arc::from(client.homeserver().as_str()), password, oauth: oauth.is_ok(), sso };
     if !info.password && !info.oauth && info.sso.is_none() {
-        return Err(format!("{server} doesn't offer a login this app supports"));
+        return Err(tr!("{server} doesn't offer a login this app supports", server));
     }
     Ok((client, info))
 }
@@ -282,7 +283,7 @@ async fn check_username(client: &ServerClient, username: &str) -> UsernameCheck 
         Ok(_) => UsernameCheck::Taken,
         Err(err) => match err.client_api_error_kind() {
             Some(ErrorKind::UserInUse | ErrorKind::Exclusive) => UsernameCheck::Taken,
-            Some(ErrorKind::InvalidUsername) => UsernameCheck::Invalid(reason(&err, err.as_client_api_error())),
+            Some(ErrorKind::InvalidUsername) => UsernameCheck::Invalid(reason(&err, err.as_client_api_error()).shown),
             _ => {
                 warn!("couldn't check a username: {err}");
                 UsernameCheck::Unknown
@@ -309,9 +310,13 @@ async fn load_registration(client: &ServerClient) -> Result<EmailNeed, String> {
     }
     Err(match err.client_api_error_kind() {
         Some(ErrorKind::Forbidden | ErrorKind::Unrecognized) => {
-            "This server doesn't allow new accounts. Choose another server, or ask its administrator for an account.".into()
+            tr!("This server doesn't allow new accounts. Choose another server, or ask its administrator for an account.")
+                .into()
         }
-        _ => format!("Couldn't ask the server about new accounts: {}", reason(&err, err.as_client_api_error())),
+        _ => tr!(
+            "Couldn't ask the server about new accounts: {reason}",
+            reason = reason(&err, err.as_client_api_error()).shown,
+        ),
     })
 }
 
@@ -326,16 +331,17 @@ async fn request_reset(client: &ServerClient, email: String, resend: Option<Rese
             Ok(ResetTicket { server: client.server.clone(), proof: EmailProof { secret, sid: response.sid, sent } })
         }
         Err(err) => {
-            let message = reason(&err, err.as_client_api_error());
+            let reason = reason(&err, err.as_client_api_error()).shown;
             Err(match err.client_api_error_kind() {
-                Some(ErrorKind::ThreepidNotFound) => "No account on this server uses that email address.".into(),
+                Some(ErrorKind::ThreepidNotFound) => tr!("No account on this server uses that email address.").into(),
                 Some(ErrorKind::Unrecognized) => {
-                    "This server can't reset passwords by email. Ask its administrator for help.".into()
+                    tr!("This server can't reset passwords by email. Ask its administrator for help.").into()
                 }
-                Some(ErrorKind::ThreepidDenied) => format!(
-                    "This server can't reset the password of that email address. Ask its administrator for help. ({message})"
+                Some(ErrorKind::ThreepidDenied) => tr!(
+                    "This server can't reset the password of that email address. Ask its administrator for help. ({reason})",
+                    reason,
                 ),
-                _ => format!("Couldn't send the email: {message}"),
+                _ => tr!("Couldn't send the email: {reason}", reason),
             })
         }
     }
@@ -356,18 +362,20 @@ async fn reset_password(
     let api = err.as_client_api_error();
     let status = api.map(|api| api.status_code.as_u16());
     Err(if err.as_uiaa_response().is_some() || status == Some(401) {
-        "The server hasn't seen you open the link yet. Open the link in the email, then try again.".into()
+        tr!("The server hasn't seen you open the link yet. Open the link in the email, then try again.").into()
     } else if status == Some(404) {
-        "No account on this server uses that email address.".into()
+        tr!("No account on this server uses that email address.").into()
     } else {
-        format!("Couldn't reset your password: {}", reason(&err, api))
+        tr!("Couldn't reset your password: {reason}", reason = reason(&err, api).shown)
     })
 }
 
 async fn recovery_page(client: &ServerClient) -> Result<String, String> {
     let metadata = client.get().await?.oauth().server_metadata().await;
-    let page = metadata.map_err(|err| format!("Couldn't reach the server: {err}"))?.account_management_uri;
+    let page = metadata.map_err(|err| tr!("Couldn't reach the server: {reason}", reason = err))?.account_management_uri;
     page.filter(|page| matches!(page.scheme(), "https" | "http"))
         .map(String::from)
-        .ok_or_else(|| "This server doesn't say where to reset your password. Reset it on the server's website.".into())
+        .ok_or_else(|| {
+            tr!("This server doesn't say where to reset your password. Reset it on the server's website.").into()
+        })
 }

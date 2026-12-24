@@ -19,6 +19,7 @@ use std::{
     },
 };
 
+use ferrune_l10n::tr;
 use matrix_sdk::{
     Client, SessionChange, ThreadingSupport,
     authentication::oauth::{
@@ -41,7 +42,9 @@ use url::Url;
 
 use crate::{
     Event, Zeroizing,
+    compose::escape_html,
     engine::{Ctx, Internal, Task},
+    problem::{Problem, problem},
     search,
     secrets::{AccountIndex, StoredAuth, StoredSession, random_hex},
 };
@@ -122,8 +125,8 @@ impl Attempt {
         match result {
             Ok((client, store)) => self.ready(client, Some(store)),
             Err(err) => {
-                warn!("login failed: {err}");
-                self.emit(Event::LoginFailed(err.0));
+                warn!("login failed: {}", err.log);
+                self.emit(Event::LoginFailed(err.shown));
             }
         }
     }
@@ -133,26 +136,16 @@ impl Attempt {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub(crate) struct AuthError(String);
-
-impl AuthError {
-    fn new(err: impl std::fmt::Display) -> Self {
-        Self(err.to_string())
-    }
-}
-
-type Result<T, E = AuthError> = std::result::Result<T, E>;
+type Result<T, E = Problem> = std::result::Result<T, E>;
 
 /// Why a request failed: in the server's words when it gave any (`api`), else `err`.
-fn reason(err: &impl std::fmt::Display, api: Option<&ApiError>) -> String {
+fn reason(err: &impl std::error::Error, api: Option<&ApiError>) -> Problem {
     match api.map(|api| &api.body) {
         Some(ErrorBody::Standard(body)) if matches!(body.kind, ErrorKind::LimitExceeded(_)) => {
-            "The server is getting too many requests. Wait a moment, then try again.".into()
+            problem!(tr!("The server is getting too many requests. Wait a moment, then try again."))
         }
-        Some(ErrorBody::Standard(body)) => server_message(body),
-        _ => err.to_string(),
+        Some(ErrorBody::Standard(body)) => Problem::verbatim(server_message(body)),
+        _ => err.into(),
     }
 }
 
@@ -218,7 +211,7 @@ impl Drop for NewStore {
 
 async fn build_client(ctx: &Ctx, server: &str, store: &str, passphrase: &str) -> Result<Client> {
     let (data, cache) = ctx.paths.store(store);
-    Client::builder()
+    let client = Client::builder()
         .server_name_or_homeserver_url(server)
         .search_index_store(search::index_store(&data, passphrase))
         .sqlite_store_with_cache_path(data, cache, Some(passphrase))
@@ -231,8 +224,8 @@ async fn build_client(ctx: &Ctx, server: &str, store: &str, passphrase: &str) ->
         .with_enable_share_history_on_invite(true)
         .with_threading_support(ThreadingSupport::Enabled { with_subscriptions: false })
         .build()
-        .await
-        .map_err(AuthError::new)
+        .await?;
+    Ok(client)
 }
 
 pub(crate) async fn login_password(
@@ -249,8 +242,7 @@ pub(crate) async fn login_password(
             .matrix_auth()
             .login_username(user.trim(), &password)
             .initial_device_display_name(&ctx.config.device_name)
-            .await
-            .map_err(AuthError::new)?;
+            .await?;
         Ok((client, store))
     }
     .await;
@@ -259,7 +251,12 @@ pub(crate) async fn login_password(
 
 /// Where the browser lands after an OAuth or SSO login.
 fn redirect_server() -> LocalServerBuilder {
-    LocalServerBuilder::new().response(LocalServerResponse::Html(include_str!("oauth_done.html").to_owned()))
+    let mut message = String::new();
+    escape_html(tr!("You're signed in. You can close this tab and return to Ferrune."), &mut message);
+    let page = include_str!("oauth_done.html")
+        .replace("{language}", ferrune_l10n::language().tag())
+        .replace("{message}", &message);
+    LocalServerBuilder::new().response(LocalServerResponse::Html(page))
 }
 
 /// Signs in through the browser with OAuth; `create` opens the page for a new account.
@@ -269,18 +266,20 @@ pub(crate) async fn login_oauth(attempt: Attempt, server: String, create: bool) 
         let store = NewStore::create(ctx);
         let client = build_client(ctx, &server, &store.name, &store.passphrase).await?;
         let oauth = client.oauth();
-        if create && !oauth.server_metadata().await.map_err(AuthError::new)?.prompt_values_supported.contains(&Prompt::Create) {
-            return Err(AuthError::new("This server doesn't let apps create accounts. Create one on its website, then sign in here."));
+        if create && !oauth.server_metadata().await?.prompt_values_supported.contains(&Prompt::Create) {
+            return Err(problem!(tr!(
+                "This server doesn't let apps create accounts. Create one on its website, then sign in here."
+            )));
         }
-        let (redirect_uri, redirect) = redirect_server().spawn().await.map_err(AuthError::new)?;
+        let (redirect_uri, redirect) = redirect_server().spawn().await?;
         let mut login = oauth.login(redirect_uri.clone(), None, Some(registration(ctx, redirect_uri)?), None);
         if create {
             login = login.prompt(vec![Prompt::Create]);
         }
-        let auth = login.build().await.map_err(AuthError::new)?;
+        let auth = login.build().await?;
         attempt.emit(Event::OpenUrl(auth.url.to_string()));
-        let query = redirect.await.ok_or_else(|| AuthError::new("the browser login didn't finish"))?;
-        oauth.finish_login(query.into()).await.map_err(AuthError::new)?;
+        let query = redirect.await.ok_or_else(|| problem!(tr!("the browser login didn't finish")))?;
+        oauth.finish_login(query.into()).await?;
         Ok((client, store))
     }
     .await;
@@ -305,7 +304,7 @@ pub(crate) async fn login_sso(attempt: Attempt, server: Arc<str>, provider: Opti
         if let Some(provider) = &provider {
             login = login.identity_provider_id(provider);
         }
-        login.send().await.map_err(|err| AuthError(reason(&err, err.as_client_api_error())))?;
+        login.send().await.map_err(|err| reason(&err, err.as_client_api_error()))?;
         Ok((client, store))
     }
     .await;
@@ -313,7 +312,7 @@ pub(crate) async fn login_sso(attempt: Attempt, server: Arc<str>, provider: Opti
 }
 
 fn registration(ctx: &Ctx, redirect_uri: Url) -> Result<ClientRegistrationData> {
-    let client_uri = Url::parse(&ctx.config.client_uri).map_err(AuthError::new)?;
+    let client_uri = Url::parse(&ctx.config.client_uri)?;
     let metadata = ClientMetadata {
         client_name: Some(Localized::new(ctx.config.client_name.clone(), [])),
         ..ClientMetadata::new(
@@ -322,7 +321,7 @@ fn registration(ctx: &Ctx, redirect_uri: Url) -> Result<ClientRegistrationData> 
             Localized::new(client_uri, []),
         )
     };
-    Ok(ClientRegistrationData::new(Raw::new(&metadata).map_err(AuthError::new)?))
+    Ok(ClientRegistrationData::new(Raw::new(&metadata)?))
 }
 
 /// Saves the session a login made (`store`) so it can be started. Reports a failure and returns
@@ -332,8 +331,8 @@ pub(crate) async fn accept(ctx: &Arc<Ctx>, client: Client, store: Option<NewStor
     match store.keep(ctx, &client).await {
         Ok(()) => Some(client),
         Err(err) => {
-            warn!("couldn't save the session: {err}");
-            ctx.emit(Event::LoginFailed(err.0));
+            warn!("couldn't save the session: {}", err.log);
+            ctx.emit(Event::LoginFailed(err.shown));
             discard(ctx, client, Some(store));
             None
         }
@@ -358,24 +357,24 @@ pub(crate) async fn restore(attempt: Attempt) {
         Ok(Some(client)) => attempt.ready(client, None),
         Ok(None) => attempt.emit(Event::LoggedOut { reason: None }),
         Err(err) => {
-            warn!("couldn't restore the session: {err}");
-            attempt.emit(Event::RestoreFailed(err.0));
+            warn!("couldn't restore the session: {}", err.log);
+            attempt.emit(Event::RestoreFailed(err.shown));
         }
     }
 }
 
 async fn try_restore(ctx: &Ctx) -> Result<Option<Client>> {
     let index = match tokio::fs::read(ctx.paths.index()).await {
-        Ok(bytes) => serde_json::from_slice::<AccountIndex>(&bytes).map_err(AuthError::new)?,
+        Ok(bytes) => serde_json::from_slice::<AccountIndex>(&bytes)?,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(err) => return Err(AuthError::new(err)),
+        Err(err) => return Err(err.into()),
     };
     // A keyring daemon that just crashed is back within moments (systemd restarts it).
     let mut attempt = 1;
     let stored = loop {
         match read_secret(ctx, &index.user_id).await {
             Err(err) if attempt < 3 => {
-                warn!("reading the keyring failed (attempt {attempt}): {err}");
+                warn!("reading the keyring failed (attempt {attempt}): {}", err.log);
                 attempt += 1;
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             }
@@ -387,38 +386,33 @@ async fn try_restore(ctx: &Ctx) -> Result<Option<Client>> {
         return Ok(None);
     };
     let client = build_client(ctx, stored.homeserver.as_str(), &index.store, &stored.passphrase).await?;
-    client.restore_session(stored.auth.into_session()).await.map_err(AuthError::new)?;
+    client.restore_session(stored.auth.into_session()).await?;
     Ok(Some(client))
 }
 
 async fn read_secret(ctx: &Ctx, account: &str) -> Result<Option<StoredSession>> {
     let secrets = ctx.config.secrets.clone();
     let account = account.to_owned();
-    let secret = tokio::task::spawn_blocking(move || secrets.read(&account))
-        .await
-        .map_err(AuthError::new)?
-        .map_err(AuthError::new)?;
-    secret.map(|bytes| serde_json::from_slice(&bytes).map_err(AuthError::new)).transpose()
+    let secret = tokio::task::spawn_blocking(move || secrets.read(&account)).await?.map_err(Problem::verbatim)?;
+    secret.map(|bytes| serde_json::from_slice(&bytes).map_err(Problem::from)).transpose()
 }
 
 async fn write_secret(ctx: &Ctx, account: String, stored: &StoredSession) -> Result<()> {
-    let bytes = Zeroizing::new(serde_json::to_vec(stored).map_err(AuthError::new)?);
+    let bytes = Zeroizing::new(serde_json::to_vec(stored)?);
     let secrets = ctx.config.secrets.clone();
-    tokio::task::spawn_blocking(move || secrets.write(&account, &bytes))
-        .await
-        .map_err(AuthError::new)?
-        .map_err(AuthError::new)
+    tokio::task::spawn_blocking(move || secrets.write(&account, &bytes)).await?.map_err(Problem::verbatim)
 }
 
 async fn persist(ctx: &Ctx, client: &Client, store: String, passphrase: &str) -> Result<()> {
-    let user_id = client.user_id().ok_or_else(|| AuthError::new("logged in without a user ID"))?.to_string();
-    let auth = client.session().and_then(StoredAuth::from_session).ok_or_else(|| AuthError::new("no session"))?;
+    let user_id = client.user_id().ok_or_else(|| problem!(tr!("logged in without a user ID")))?.to_string();
+    let auth = client.session().and_then(StoredAuth::from_session).ok_or_else(|| problem!(tr!("no session")))?;
     let stored =
         StoredSession { homeserver: client.homeserver(), auth, passphrase: Zeroizing::new(passphrase.to_owned()) };
     write_secret(ctx, user_id.clone(), &stored).await?;
-    let index = serde_json::to_vec(&AccountIndex { user_id, store }).map_err(AuthError::new)?;
-    tokio::fs::create_dir_all(&ctx.paths.data).await.map_err(AuthError::new)?;
-    tokio::fs::write(ctx.paths.index(), index).await.map_err(AuthError::new)
+    let index = serde_json::to_vec(&AccountIndex { user_id, store })?;
+    tokio::fs::create_dir_all(&ctx.paths.data).await?;
+    tokio::fs::write(ctx.paths.index(), index).await?;
+    Ok(())
 }
 
 /// Keeps the saved tokens current across refreshes and reports revoked sessions.
@@ -436,11 +430,11 @@ pub(crate) fn watch_session(ctx: Arc<Ctx>, client: Client) -> Task {
             match change {
                 SessionChange::TokensRefreshed => {
                     if let Err(err) = save_refreshed(&ctx, &client).await {
-                        warn!("couldn't save refreshed tokens: {err}");
+                        warn!("couldn't save refreshed tokens: {}", err.log);
                     }
                 }
                 SessionChange::UnknownToken(_) => {
-                    ctx.internal(Internal::SessionRevoked("Your session was signed out by the server.".into()));
+                    ctx.internal(Internal::SessionRevoked(tr!("Your session was signed out by the server.").into()));
                     break;
                 }
             }
@@ -449,9 +443,9 @@ pub(crate) fn watch_session(ctx: Arc<Ctx>, client: Client) -> Task {
 }
 
 async fn save_refreshed(ctx: &Ctx, client: &Client) -> Result<()> {
-    let user_id = client.user_id().ok_or_else(|| AuthError::new("no user"))?.to_string();
+    let user_id = client.user_id().ok_or_else(|| Problem::verbatim("no user"))?.to_string();
     let Some(mut stored) = read_secret(ctx, &user_id).await? else { return Ok(()) };
-    stored.auth = client.session().and_then(StoredAuth::from_session).ok_or_else(|| AuthError::new("no session"))?;
+    stored.auth = client.session().and_then(StoredAuth::from_session).ok_or_else(|| Problem::verbatim("no session"))?;
     write_secret(ctx, user_id, &stored).await
 }
 

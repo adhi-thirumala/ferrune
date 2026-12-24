@@ -63,7 +63,7 @@ impl Capture for Camera {
             .into_iter()
             .map(|info| info.index().clone())
             .find(|index| index.to_string() == self.id)
-            .ok_or_else(|| CallError::Camera("the camera is no longer connected".into()))?;
+            .ok_or(CallError::CameraGone)?;
         let wanted = CameraFormat::new_from(1280, 720, FrameFormat::MJPEG, 30);
         let format = RequestedFormat::new::<RgbAFormat>(RequestedFormatType::Closest(wanted));
         let mut camera = nokhwa::Camera::new(index, format).map_err(error)?;

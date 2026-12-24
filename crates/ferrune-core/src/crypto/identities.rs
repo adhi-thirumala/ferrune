@@ -3,6 +3,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
+use ferrune_l10n::msg;
 use futures_util::StreamExt;
 use matrix_sdk::{
     Client, Room,
@@ -16,6 +17,7 @@ use super::CryptoUpdate;
 use crate::{
     Event,
     engine::{Ctx, Task},
+    problem::{Problem, problem},
     room_admin,
 };
 
@@ -75,10 +77,10 @@ pub(crate) fn watch(ctx: Arc<Ctx>, room: Room) -> Task {
 /// The watch above then reports the change gone.
 pub(super) fn accept(ctx: Arc<Ctx>, client: Client, user: Arc<str>, withdraw: bool) {
     ctx.tasks().spawn(async move {
-        let failed = "Couldn't accept the new identity";
+        let failed = msg!("Couldn't accept the new identity");
         let identity: UserIdentity = match identity(&client, &user).await {
             Ok(Some(identity)) => identity,
-            Ok(None) => return ctx.error(failed, "this user has no identity any more"),
+            Ok(None) => return ctx.error(failed, problem!(tr!("this user has no identity any more"))),
             Err(err) => return ctx.error(failed, err),
         };
         let result = if withdraw { identity.withdraw_verification().await } else { identity.pin().await };
@@ -88,7 +90,6 @@ pub(super) fn accept(ctx: Arc<Ctx>, client: Client, user: Arc<str>, withdraw: bo
     });
 }
 
-async fn identity(client: &Client, user: &str) -> Result<Option<UserIdentity>, String> {
-    let user = UserId::parse(user).map_err(|err| err.to_string())?;
-    client.encryption().get_user_identity(&user).await.map_err(|err| err.to_string())
+async fn identity(client: &Client, user: &str) -> Result<Option<UserIdentity>, Problem> {
+    Ok(client.encryption().get_user_identity(&UserId::parse(user)?).await?)
 }

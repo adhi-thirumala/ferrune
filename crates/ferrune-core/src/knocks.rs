@@ -5,6 +5,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use ferrune_l10n::msg;
 use futures_util::StreamExt;
 use matrix_sdk::{
     Client, Room, RoomState,
@@ -18,9 +19,10 @@ use tokio::task::JoinHandle;
 use tracing::warn;
 
 use crate::{
-    Event,
+    Event, convert,
     directory::{self, JoinRule},
     engine::{Ctx, Task},
+    problem::{Problem, problem},
     room_settings,
     vm::MediaRef,
 };
@@ -117,12 +119,12 @@ impl Knocks {
                 ctx.tasks().spawn(async move {
                     let (target, mut servers) = match directory::parse_address(address.trim()) {
                         Ok(parsed) => parsed,
-                        Err(err) => return ctx.error("Couldn't open the room", err),
+                        Err(err) => return ctx.error(msg!("Couldn't open the room"), err),
                     };
                     servers.extend(parse_via(&via));
                     match preview_of(&client, &target, servers).await {
                         Ok(preview) => ctx.emit(Event::Knock(KnockUpdate::Preview(preview))),
-                        Err(err) => ctx.error("Couldn't load the room", err),
+                        Err(err) => ctx.error(msg!("Couldn't load the room"), err),
                     }
                 });
             }
@@ -131,7 +133,7 @@ impl Knocks {
                 ctx.tasks().spawn(async move {
                     let (target, mut servers) = match directory::parse_address(room.trim()) {
                         Ok(parsed) => parsed,
-                        Err(err) => return ctx.error("Couldn't ask to join", err),
+                        Err(err) => return ctx.error(msg!("Couldn't ask to join"), err),
                     };
                     servers.extend(parse_via(&via));
                     let reason = reason.map(|r| r.trim().to_owned()).filter(|r| !r.is_empty());
@@ -142,7 +144,7 @@ impl Knocks {
                             pending.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), name);
                             ctx.emit(Event::Knock(KnockUpdate::Knocked { room: Arc::from(id.as_str()) }));
                         }
-                        Err(err) => ctx.error("Couldn't ask to join", err),
+                        Err(err) => ctx.error(msg!("Couldn't ask to join"), err),
                     }
                 });
             }
@@ -151,7 +153,7 @@ impl Knocks {
                     let Some(room) = get_room(&ctx, &client, &room) else { return };
                     let Some(user) = parse_user(&ctx, &user) else { return };
                     if let Err(err) = room.invite_user_by_id(&user).await {
-                        ctx.error("Couldn't approve the request", err);
+                        ctx.error(msg!("Couldn't approve the request"), err);
                     }
                 });
             }
@@ -161,7 +163,7 @@ impl Knocks {
                     let Some(user) = parse_user(&ctx, &user) else { return };
                     let result = if ban { room.ban_user(&user, None).await } else { room.kick_user(&user, None).await };
                     if let Err(err) = result {
-                        ctx.error("Couldn't deny the request", err);
+                        ctx.error(msg!("Couldn't deny the request"), err);
                     }
                 });
             }
@@ -170,7 +172,7 @@ impl Knocks {
                     let Some(room) = get_room(&ctx, &client, &room) else { return };
                     let Some(user) = parse_user(&ctx, &user) else { return };
                     if let Err(err) = room.mark_knock_requests_as_seen(&[user]).await {
-                        ctx.error("Couldn't mark the request as seen", err);
+                        ctx.error(msg!("Couldn't mark the request as seen"), err);
                     }
                 });
             }
@@ -179,7 +181,7 @@ impl Knocks {
                 ctx.tasks().spawn(async move {
                     let Some(room) = get_room(&ctx, &client, &room) else { return };
                     if let Err(err) = room_settings::leave(&room, None).await {
-                        ctx.error("Couldn't cancel the request", err);
+                        ctx.error(msg!("Couldn't cancel the request"), err);
                     }
                 });
             }
@@ -241,14 +243,14 @@ impl Drop for AbortOnDrop {
 pub(crate) async fn join_address(ctx: Arc<Ctx>, client: Client, address: String, via: Box<[Arc<str>]>) {
     let (target, mut servers) = match directory::parse_address(address.trim()) {
         Ok(parsed) => parsed,
-        Err(err) => return ctx.error("Couldn't join", err),
+        Err(err) => return ctx.error(msg!("Couldn't join"), err),
     };
     servers.extend(parse_via(&via));
     match client.join_room_by_id_or_alias(&target, &servers).await {
         Ok(room) => ctx.emit(Event::Navigate(Arc::from(room.room_id().as_str()))),
         Err(join_err) => match preview_of(&client, &target, servers).await {
             Ok(preview) => ctx.emit(Event::Knock(KnockUpdate::Preview(preview))),
-            Err(_) => ctx.error(&format!("Couldn't join {target}"), join_err),
+            Err(_) => ctx.report(problem!(tr!("Couldn't join {room}: {reason}", room = target, reason = join_err))),
         },
     }
 }
@@ -265,12 +267,12 @@ pub(crate) async fn preview_target(
             ctx.emit(Event::Navigate(Arc::from(&*preview.id)))
         }
         Ok(preview) => ctx.emit(Event::Knock(KnockUpdate::Preview(preview))),
-        Err(err) => ctx.error("Couldn't open the room", err),
+        Err(err) => ctx.error(msg!("Couldn't open the room"), err),
     }
 }
 
-async fn preview_of(client: &Client, target: &RoomOrAliasId, via: Vec<OwnedServerName>) -> Result<RoomPreview, String> {
-    let preview = client.get_room_preview(target, via.clone()).await.map_err(|err| err.to_string())?;
+async fn preview_of(client: &Client, target: &RoomOrAliasId, via: Vec<OwnedServerName>) -> Result<RoomPreview, Problem> {
+    let preview = client.get_room_preview(target, via.clone()).await?;
     Ok(room_preview(&preview, target, via))
 }
 
@@ -328,7 +330,7 @@ fn join_request(request: &SdkKnockRequest) -> JoinRequest {
 
 fn room_name(room: &Room, fallback: Option<&RoomOrAliasId>) -> Arc<str> {
     room.cached_display_name()
-        .map(|name| Arc::from(name.to_string()))
+        .map(|name| convert::display_name(&name))
         .or_else(|| fallback.map(|target| Arc::from(target.as_str())))
         .unwrap_or_else(|| Arc::from(room.room_id().as_str()))
 }
@@ -340,13 +342,13 @@ fn parse_via(via: &[Arc<str>]) -> Vec<OwnedServerName> {
 fn get_room(ctx: &Ctx, client: &Client, room: &str) -> Option<Room> {
     let room = RoomId::parse(room).ok().and_then(|id| client.get_room(&id));
     if room.is_none() {
-        ctx.error("Unknown room", "you aren't in this room");
+        ctx.error(msg!("Unknown room"), problem!(tr!("you aren't in this room")));
     }
     room
 }
 
 fn parse_user(ctx: &Ctx, user: &str) -> Option<OwnedUserId> {
-    UserId::parse(user).inspect_err(|err| ctx.error(&format!("{user} isn't a user ID"), err)).ok()
+    UserId::parse(user).inspect_err(|err| ctx.report(problem!(tr!("{user} isn't a user ID: {reason}", user, reason = err)))).ok()
 }
 
 /// Watches the rooms the user knocked on, reporting when the knock is accepted (an invite

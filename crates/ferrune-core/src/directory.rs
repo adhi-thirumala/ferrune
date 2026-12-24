@@ -3,6 +3,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
+use ferrune_l10n::msg;
 use matrix_sdk::{
     Client,
     ruma::{
@@ -35,6 +36,7 @@ use matrix_sdk::{
 use crate::{
     Command, Event,
     engine::Ctx,
+    problem::{Problem, problem},
     vm::{MediaRef, Member},
 };
 
@@ -165,7 +167,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
             ctx.tasks().spawn(async move {
                 match create(&client, room).await {
                     Ok(id) => ctx.emit(Event::Navigate(Arc::from(id.as_str()))),
-                    Err(err) => ctx.error("Couldn't create the room", err),
+                    Err(err) => ctx.error(msg!("Couldn't create the room"), err),
                 }
             });
         }
@@ -173,7 +175,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
             ctx.tasks().spawn(async move {
                 let user = match UserId::parse(&*user) {
                     Ok(user) => user,
-                    Err(err) => return ctx.error(&format!("{user} isn't a user ID"), err),
+                    Err(err) => return ctx.report(problem!(tr!("{user} isn't a user ID: {reason}", user, reason = err))),
                 };
                 let room = match client.get_dm_room(&user) {
                     Some(room) => Ok(room),
@@ -181,7 +183,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
                 };
                 match room {
                     Ok(room) => ctx.emit(Event::Navigate(Arc::from(room.room_id().as_str()))),
-                    Err(err) => ctx.error(&format!("Couldn't start a chat with {user}"), err),
+                    Err(err) => ctx.report(problem!(tr!("Couldn't start a chat with {user}: {reason}", user, reason = err))),
                 }
             });
         }
@@ -199,7 +201,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
                             user_id: Arc::from(user.user_id.as_str()),
                         })
                         .collect(),
-                    Err(err) => return ctx.error("Couldn't search for users", err),
+                    Err(err) => return ctx.error(msg!("Couldn't search for users"), err),
                 };
                 // A full user ID is always offered, even when the directory doesn't know it.
                 if let Ok(user) = UserId::parse(term)
@@ -216,7 +218,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
                 let echoed_server = server.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
                 let server = match echoed_server.as_deref().map(ServerName::parse) {
                     Some(Ok(server)) => Some(server),
-                    Some(Err(err)) => return ctx.error("That isn't a server name", err),
+                    Some(Err(err)) => return ctx.error(msg!("That isn't a server name"), err),
                     None => None,
                 };
                 let mut filter = Filter::new();
@@ -234,7 +236,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
                 request.since = since.clone();
                 let response = match client.public_rooms_filtered(request).await {
                     Ok(response) => response,
-                    Err(err) => return ctx.error("Couldn't search the room directory", err),
+                    Err(err) => return ctx.error(msg!("Couldn't search the room directory"), err),
                 };
                 let rooms = response
                     .chunk
@@ -272,7 +274,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
                 let request = get_protocols::v3::Request::new();
                 match client.send(request).await {
                     Ok(response) => ctx.emit(Event::DirectoryNetworks { networks: networks(response.protocols) }),
-                    Err(err) => ctx.error("Couldn't load the room directory networks", err),
+                    Err(err) => ctx.error(msg!("Couldn't load the room directory networks"), err),
                 }
             });
         }
@@ -284,12 +286,13 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
     None
 }
 
-async fn create(client: &Client, room: NewRoom) -> Result<OwnedRoomId, String> {
-    let invite = room.invite.iter().map(|user| UserId::parse(&**user).map_err(|err| format!("{user}: {err}"))).collect::<Result<_, _>>()?;
+async fn create(client: &Client, room: NewRoom) -> Result<OwnedRoomId, Problem> {
+    let user_id = |user: &Arc<str>| UserId::parse(&**user).map_err(|err| problem!(tr!("{problem}: {reason}", problem = user, reason = err)));
+    let invite = room.invite.iter().map(user_id).collect::<Result<_, _>>()?;
     let parent = match &room.parent {
         Some(parent) => {
-            let id = RoomId::parse(&**parent).map_err(|err| err.to_string())?;
-            Some(client.get_room(&id).ok_or_else(|| format!("you aren't in the space {parent}"))?)
+            let id = RoomId::parse(&**parent)?;
+            Some(client.get_room(&id).ok_or_else(|| problem!(tr!("you aren't in the space {space}", space = parent)))?)
         }
         None => None,
     };
@@ -306,7 +309,7 @@ async fn create(client: &Client, room: NewRoom) -> Result<OwnedRoomId, String> {
     if room.space {
         let mut creation = CreationContent::new();
         creation.room_type = Some(RoomType::Space);
-        request.creation_content = Some(Raw::new(&creation).map_err(|err| err.to_string())?);
+        request.creation_content = Some(Raw::new(&creation)?);
     } else if room.encrypted && !public {
         let encryption = InitialStateEvent::new(EmptyStateKey, RoomEncryptionEventContent::with_recommended_defaults());
         request.initial_state.push(encryption.to_raw_any());
@@ -322,13 +325,13 @@ async fn create(client: &Client, room: NewRoom) -> Result<OwnedRoomId, String> {
         content.canonical = true;
         request.initial_state.push(InitialStateEvent::new(parent.room_id().to_owned(), content).to_raw_any());
     }
-    let created = client.create_room(request).await.map_err(|err| err.to_string())?;
+    let created = client.create_room(request).await?;
     let id = created.room_id().to_owned();
     if let Some(parent) = parent {
         parent
             .send_state_event_for_key(&id, SpaceChildEventContent::new(via))
             .await
-            .map_err(|err| format!("created, but couldn't add it to the space: {err}"))?;
+            .map_err(|err| problem!(tr!("created, but couldn't add it to the space: {reason}", reason = err)))?;
     }
     Ok(id)
 }
@@ -372,7 +375,7 @@ fn networks(protocols: BTreeMap<String, Protocol>) -> Box<[DirectoryNetwork]> {
 }
 
 /// A room ID or alias, bare or as a `matrix:` / matrix.to link, with the link's `via` servers.
-pub(crate) fn parse_address(address: &str) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>), String> {
+pub(crate) fn parse_address(address: &str) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>), Problem> {
     if let Ok(target) = RoomOrAliasId::parse(address) {
         return Ok((target, Vec::new()));
     }
@@ -380,14 +383,14 @@ pub(crate) fn parse_address(address: &str) -> Result<(OwnedRoomOrAliasId, Vec<Ow
         Ok(uri) => (uri.id().clone(), uri.via().to_vec()),
         Err(_) => match MatrixUri::parse(address) {
             Ok(uri) => (uri.id().clone(), uri.via().to_vec()),
-            Err(_) => return Err(format!("{address} isn't a room address like #room:example.org")),
+            Err(_) => return Err(problem!(tr!("{address} isn't a room address like #room:example.org", address))),
         },
     };
     let target = match id {
         MatrixId::Room(room) => room.into(),
         MatrixId::RoomAlias(alias) => alias.into(),
         MatrixId::Event(target, _) => target,
-        _ => return Err(format!("{address} doesn't point at a room")),
+        _ => return Err(problem!(tr!("{address} doesn't point at a room", address))),
     };
     Ok((target, via))
 }
