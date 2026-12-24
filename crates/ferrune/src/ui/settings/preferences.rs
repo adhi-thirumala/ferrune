@@ -65,6 +65,8 @@ fn language_section(s: &State, view: &SettingsView, t: &Theme, pickers: &mut Vec
         .label(tr!("Language"))
         .appearance(SelectAppearance::Field)
         .control_size(ControlSize::ExtraLarge)
+        .match_trigger_width()
+        .max_height(320.0)
         .current(Some(s.desktop.prefs.language.map_or(SYSTEM_LANGUAGE, Language::tag)))
         .open(view.language_open)
         .on_toggle(|s: &mut State| open_languages(s, true))
@@ -74,8 +76,10 @@ fn language_section(s: &State, view: &SettingsView, t: &Theme, pickers: &mut Vec
             s.desktop.update(|p| p.language = Language::from_tag(tag), tx);
             s.send(Command::LanguageChanged);
         })
-        .build(&t.kit(), pickers);
-    section(t, tr!("Language")).child(picker)
+        .build(&t.kit(), pickers)
+        .radius(8.0)
+        .border(1.0, t.border_interactive_primary);
+    section(t, tr!("Language")).child(col().pb(8.0).child(picker))
 }
 
 fn open_languages(s: &mut State, open: bool) {
@@ -147,7 +151,7 @@ fn language(t: &Theme, tag: &str, on: bool, enabled: bool, action: impl Fn(&mut 
         .key(format!("settings-spellcheck-{tag}"))
 }
 
-/// Hunspell dictionaries only come with their tags, which the system can't name on Linux.
+/// Names for the dictionaries the system can't name in the interface's language.
 const LANGUAGES: [(&str, Msg); 36] = [
     ("ar", msg!(ctx: "language", "Arabic")),
     ("bg", msg!(ctx: "language", "Bulgarian")),
@@ -189,7 +193,8 @@ const LANGUAGES: [(&str, Msg); 36] = [
 
 fn language_name(tag: &str) -> String {
     let name = rune::spell::language_name(tag);
-    if name != tag {
+    // The system's names are in English.
+    if name != tag && ferrune_l10n::language() == Language::English {
         return name;
     }
     let (base, region) = tag.split_once('-').unwrap_or((tag, ""));
@@ -197,5 +202,90 @@ fn language_name(tag: &str) -> String {
         Some((_, name)) if region.is_empty() => name.tr().to_owned(),
         Some((_, name)) => tr!("{language} ({region})", language = name.tr(), region),
         None => name,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use ferrune_core::vm::TimelineRow;
+    use rune::{Env, Key, KeyEvent, Mods, Runtime, a11y::Action, prefs::Prefs};
+
+    use super::*;
+    use crate::{desktop::Desktop, ui};
+
+    const DAY: i64 = 86_400_000;
+
+    fn settle(rt: &mut Runtime<State>) {
+        for _ in 0..600 {
+            if !rt.frame(1.0 / 60.0) {
+                return;
+            }
+        }
+        panic!("the view never came to rest");
+    }
+
+    fn press(rt: &mut Runtime<State>, key: &str) {
+        assert!(rt.accessibility_action(key, Action::Click, None), "{key} can be pressed");
+        settle(rt);
+    }
+
+    fn shows(rt: &Runtime<State>, text: &str) -> bool {
+        rt.elements().iter().any(|e| e.text.as_deref() == Some(text))
+    }
+
+    /// The settings of the `home` scene, whose room begins with a date divider of long ago.
+    fn preferences() -> Runtime<State> {
+        let mut state = State::new(None, Desktop::new(Prefs::memory(), "logs".into()));
+        ui::scenes::home(&mut state);
+        super::super::open(&mut state, super::super::Tab::Preferences);
+        let room = state.room_mut().expect("home opens a room");
+        room.items.push_back(Arc::new(TimelineRow::DateDivider { ts: 20_152 * DAY + DAY / 2 }));
+        let mut rt = Runtime::new(state, ui::view, (1280.0, 820.0), Env { system_dark: false, scale: 1.0 });
+        settle(&mut rt);
+        rt
+    }
+
+    #[test]
+    fn picking_a_language_changes_text_and_dates_at_once() {
+        let _language = ferrune_l10n::isolate();
+        let mut rt = preferences();
+        assert!(shows(&rt, "Language") && shows(&rt, "Wednesday, 5 March 2025"));
+
+        press(&mut rt, "settings-language-trigger");
+        press(&mut rt, "settings-language-option-de");
+        assert_eq!(rt.state.desktop.prefs.language, Some(Language::German));
+        assert!(shows(&rt, "Sprache") && shows(&rt, "Mittwoch, 5. März 2025"));
+        assert!(!shows(&rt, "Language") && !shows(&rt, "Wednesday, 5 March 2025"));
+
+        // The system's language is English unless main says otherwise.
+        press(&mut rt, "settings-language-trigger");
+        press(&mut rt, "settings-language-option-system");
+        assert_eq!(rt.state.desktop.prefs.language, None);
+        assert!(shows(&rt, "Language") && shows(&rt, "Wednesday, 5 March 2025"));
+    }
+
+    #[test]
+    fn escape_closes_the_picker_before_the_settings() {
+        let _language = ferrune_l10n::isolate();
+        let mut rt = preferences();
+        press(&mut rt, "settings-language-trigger");
+        let open = |rt: &Runtime<State>| rt.state.session().and_then(|s| s.settings.as_ref()).map(|view| view.language_open);
+        assert_eq!(open(&rt), Some(true));
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        settle(&mut rt);
+        assert_eq!(open(&rt), Some(false));
+    }
+
+    #[test]
+    fn the_saved_language_is_the_one_restored() {
+        let _language = ferrune_l10n::isolate();
+        let mut store = Prefs::memory();
+        for (saved, expected) in [("ja", Some(Language::Japanese)), ("system", None), ("tlh", None)] {
+            store.set("interface.language", saved).expect("memory");
+            let desktop = Desktop::new(std::mem::replace(&mut store, Prefs::memory()), "logs".into());
+            assert_eq!(desktop.prefs.language, expected, "{saved}");
+        }
     }
 }

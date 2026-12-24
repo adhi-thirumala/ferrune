@@ -424,7 +424,7 @@ impl Desktop {
         ferrune_l10n::set_language(language);
         // Han characters look different in Japanese and Chinese.
         rune::text::set_language(Some(language.tag()));
-        // Rune names the spellcheck dictionaries where the system can.
+        // Rune's menu in text fields names the spellcheck dictionaries, where the system can.
         rune::labels::set_locale(language.tag());
     }
 

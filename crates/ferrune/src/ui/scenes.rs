@@ -260,6 +260,10 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("settings-preferences", |s| settings(s, Tab::Preferences)),
+    ("settings-language", |s| {
+        settings(s, Tab::Preferences);
+        session(s).settings.as_mut().expect("settings scene").language_open = true;
+    }),
     ("settings-security", |s| settings(s, Tab::Security)),
     ("settings-help", |s| settings(s, Tab::Help)),
     ("settings-password", |s| {
