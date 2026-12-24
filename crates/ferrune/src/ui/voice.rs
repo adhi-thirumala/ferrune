@@ -390,4 +390,46 @@ mod tests {
         app.frame(1.1);
         assert!(draft(&app.state).is_none() && app.state.toasts.is_empty());
     }
+
+    fn finished(s: &mut State) {
+        let voice = VoiceMessage { ogg: Arc::new([1]), duration: Duration::from_secs(2), waveform: Arc::new([1.0]) };
+        preview_ready(state(s).expect("signed in"), &ROOM.into(), voice);
+    }
+
+    #[test]
+    fn sending_leaves_the_reply_and_keeps_the_text() {
+        let mut app = app();
+        let room = app.state.room_mut().expect("an open room");
+        room.mode = ComposerMode::Reply(room.items[3].clone());
+        room.composer.insert("Still writing");
+        finished(&mut app.state);
+        app.frame(0.1);
+        app.click("composer-voice-send");
+        app.frame(0.2);
+        assert!(draft(&app.state).is_none());
+        let room = app.state.room_mut().expect("an open room");
+        assert!(matches!(room.mode, ComposerMode::Normal));
+        assert_eq!(room.composer.text, "Still writing");
+    }
+
+    #[test]
+    fn editing_a_message_sets_the_recording_aside() {
+        FakeMicrophone::sine(440.0, 0.5).install();
+        let mut app = app();
+        start(&mut app.state, ROOM.into());
+        app.frame(1.0);
+        assert!(app.find("composer").is_none() && app.find("composer-voice-stop").is_some());
+        let room = app.state.room_mut().expect("an open room");
+        let row = room.items[5].clone();
+        let item = event(&row).expect("a message").item.clone();
+        room.mode = ComposerMode::Edit { item, row };
+        app.frame(1.1);
+        assert!(app.find("composer").is_some(), "the message can be edited");
+        assert!(matches!(draft(&app.state), Some(Draft::Encoding)), "the microphone is off");
+
+        finished(&mut app.state);
+        composer::cancel_mode(&mut app.state, ROOM);
+        app.frame(1.2);
+        assert!(app.find("composer-voice-send").is_some(), "the recording is back");
+    }
 }

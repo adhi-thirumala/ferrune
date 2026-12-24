@@ -177,6 +177,16 @@ pub const SCENES: &[Scene] = &[
             zoom: ImageZoom::new(),
         });
     }),
+    ("voice-draft-thread", |s| {
+        thread(s);
+        let recording = VoiceMessage { ogg: Arc::new([]), duration: std::time::Duration::from_millis(67_400), waveform: waveform() };
+        voice::preview_ready(&mut session(s).features.voice, &"$e3".into(), recording);
+    }),
+    ("voice-recording-thread", |s| {
+        thread(s);
+        let levels = (0..48).map(|i: i32| 0.45 + 0.4 * (i as f32 * 0.7).sin());
+        voice::preview(&mut session(s).features.voice, &"$e3".into(), levels);
+    }),
     ("lightbox-video", video),
     ("voice-message", voice_messages),
     ("voice-message-bubbles", |s| {
