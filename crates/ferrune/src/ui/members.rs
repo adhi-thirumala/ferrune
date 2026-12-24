@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 
 use ferrune_core::{Command, Moderation, Role, RoomMember, vm::RoomDetails};
+use ferrune_l10n::{tr, trn};
 use rune::{Cursor, El, ScrollSpec, Tx, col, el, icon, row, text};
 
 use crate::{
@@ -39,14 +40,23 @@ fn member_at(s: &State, i: usize) -> Option<&RoomMember> {
     right.members.as_deref()?.get(*right.matches.get(i)? as usize)
 }
 
+fn role_label(role: Role) -> Option<&'static str> {
+    match role {
+        Role::Owner => Some(tr!("Owner")),
+        Role::Admin => Some(tr!("Admin")),
+        Role::Moderator => Some(tr!("Moderator")),
+        Role::User => None,
+    }
+}
+
 fn role_badge(t: &Theme, role: Role) -> Option<El> {
-    let label = role.label()?;
+    let label = role_label(role)?;
     Some(text(label).font(font::BODY_XS).color(t.text_secondary).px(6.0).py(1.0).radius(4.0).fill(t.bg_subtle_secondary))
 }
 
 pub fn list_panel(t: &Theme, room: &RoomView, details: &RoomDetails) -> El {
     let right = &room.right;
-    let search = field(t, "member-search", &right.member_search, "Search people", font::BODY_MD)
+    let search = field(t, "member-search", &right.member_search, tr!("Search people"), font::BODY_MD)
         .on_edit_opt(|s: &mut State| s.room_mut().map(|r| &mut r.right.member_search))
         .on_input_change(|s: &mut State, _: &mut Tx| {
             if let Some(room) = s.room_mut() {
@@ -56,12 +66,14 @@ pub fn list_panel(t: &Theme, room: &RoomView, details: &RoomDetails) -> El {
     let mut top = col().px(16.0).py(12.0).gap(12.0).child(search);
     if details.perms.invite {
         top = top.child(
-            button(t, "members-invite", "Invite", Kind::Secondary, false).w_full().on_press(create_room::open_invite),
+            button(t, "members-invite", tr!("Invite"), Kind::Secondary, false).w_full().on_press(create_room::open_invite),
         );
     }
     let body = match &right.members {
-        None => col().grow(1.0).center().child(text("Loading people…").font(font::BODY_MD).color(t.text_secondary)),
-        Some(_) if right.matches.is_empty() => col().grow(1.0).center().child(text("No people match your search").font(font::BODY_MD).color(t.text_secondary)),
+        None => col().grow(1.0).center().child(text(tr!("Loading people…")).font(font::BODY_MD).color(t.text_secondary)),
+        Some(_) if right.matches.is_empty() => {
+            col().grow(1.0).center().child(text(tr!("No people match your search")).font(font::BODY_MD).color(t.text_secondary))
+        }
         Some(_) => {
             let rows = col()
                 .key("member-rows")
@@ -83,10 +95,10 @@ pub fn list_panel(t: &Theme, room: &RoomView, details: &RoomDetails) -> El {
                     },
                 )
                 .virtual_rows_version((right.members_version, t.dark));
-            col().key("member-list").role("list").label("People").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(rows)
+            col().key("member-list").role("list").label(tr!("People")).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(rows)
         }
     };
-    let title = format!("People ({})", details.joined_members);
+    let title = trn!("People ({n})", "People ({n})", details.joined_members);
     col().w_full().h_full().child(panel_header(t, &title, Some(Panel::Info))).child(top).child(body)
 }
 
@@ -95,7 +107,7 @@ fn member_row(s: &State, t: &Theme, member: &RoomMember) -> El {
     if let Some(badge) = role_badge(t, member.role) {
         name = name.child(badge);
     }
-    let subtitle = if member.invited { Cow::Borrowed("Invited") } else { Cow::Borrowed(&*member.user_id) };
+    let subtitle = if member.invited { Cow::Borrowed(tr!("Invited")) } else { Cow::Borrowed(&*member.user_id) };
     let user = member.user_id.clone();
     row()
         .key(format!("member-row-{}", member.user_id))
@@ -137,11 +149,15 @@ fn action(t: &Theme, key: &str, glyph: &'static rune::Icon, label: &str, critica
 pub fn user_panel(s: &State, t: &Theme, session: &Session, room: &RoomView, details: &RoomDetails) -> El {
     let header = panel_header(t, "", Some(Panel::Members));
     let Some(user) = &room.right.user else {
-        return col().w_full().h_full().child(header).child(col().grow(1.0).center().child(text("Loading…").font(font::BODY_MD).color(t.text_secondary)));
+        return col()
+            .w_full()
+            .h_full()
+            .child(header)
+            .child(col().grow(1.0).center().child(text(tr!("Loading…")).font(font::BODY_MD).color(t.text_secondary)));
     };
     let mut name = row().gap(6.0).center().child(text(user.name.as_ref()).font(font::HEADING_MD).color(t.text_primary).wrap());
     if user.verified == Some(true) {
-        name = name.child(icon(&icons::VERIFIED, 20.0).color(t.icon_success).help("Verified"));
+        name = name.child(icon(&icons::VERIFIED, 20.0).color(t.icon_success).help(tr!("Verified")));
     }
     let mut summary = col()
         .px(24.0)
@@ -155,7 +171,7 @@ pub fn user_panel(s: &State, t: &Theme, session: &Session, room: &RoomView, deta
         summary = summary.child(badge);
     }
     if user.banned {
-        summary = summary.child(text("Banned").font(font::BODY_SM_SEMI).color(t.text_critical));
+        summary = summary.child(text(tr!("Banned")).font(font::BODY_SM_SEMI).color(t.text_critical));
     }
 
     let mut actions = col().px(8.0).gap(2.0);
@@ -165,20 +181,20 @@ pub fn user_panel(s: &State, t: &Theme, session: &Session, room: &RoomView, deta
     if !user.is_self {
         if user.verified == Some(false) {
             let id = user.user_id.clone();
-            actions = actions.child(action(t, "user-verify", &icons::VERIFIED, "Verify user", false).on_press(move |s: &mut State| s.send(Command::VerifyUser(id.clone()))));
+            actions = actions.child(action(t, "user-verify", &icons::VERIFIED, tr!("Verify user"), false).on_press(move |s: &mut State| s.send(Command::VerifyUser(id.clone()))));
         }
         let id = user.user_id.clone();
-        actions = actions.child(action(t, "user-dm", &icons::CHAT_NEW, "Send message", false).on_press(move |s: &mut State| s.send(Command::StartDm(id.clone()))));
+        actions = actions.child(action(t, "user-dm", &icons::CHAT_NEW, tr!("Send message"), false).on_press(move |s: &mut State| s.send(Command::StartDm(id.clone()))));
         if !user.member && !user.banned && details.perms.invite {
             let (room, id) = (details.id.clone(), user.user_id.clone());
             actions = actions.child(
-                action(t, "user-invite", &icons::USER_ADD, "Invite", false)
+                action(t, "user-invite", &icons::USER_ADD, tr!("Invite"), false)
                     .on_press(move |s: &mut State| s.send(Command::Invite { room: room.clone(), user: id.clone() })),
             );
         }
         let (id, ignored) = (user.user_id.clone(), user.ignored);
         actions = actions.child(
-            action(t, "user-ignore", &icons::BLOCK, if ignored { "Unignore" } else { "Ignore" }, !ignored)
+            action(t, "user-ignore", &icons::BLOCK, if ignored { tr!("Unignore") } else { tr!("Ignore") }, !ignored)
                 .on_press(move |s: &mut State| s.send(Command::IgnoreUser { user: id.clone(), ignore: !ignored })),
         );
         if user.member && user.can_kick {
@@ -197,9 +213,9 @@ pub fn user_panel(s: &State, t: &Theme, session: &Session, room: &RoomView, deta
 
 fn moderate(t: &Theme, user: &ferrune_core::UserInfo, kind: Moderation) -> El {
     let (key, glyph, label) = match kind {
-        Moderation::Kick => ("user-kick", &icons::LEAVE, "Remove from room"),
-        Moderation::Ban => ("user-ban", &icons::BLOCK, "Ban from room"),
-        Moderation::Unban => ("user-unban", &icons::BLOCK, "Unban"),
+        Moderation::Kick => ("user-kick", &icons::LEAVE, tr!("Remove from room")),
+        Moderation::Ban => ("user-ban", &icons::BLOCK, tr!("Ban from room")),
+        Moderation::Unban => ("user-unban", &icons::BLOCK, tr!("Unban")),
     };
     let (id, name) = (user.user_id.clone(), user.name.clone());
     action(t, key, glyph, label, kind != Moderation::Unban)

@@ -7,6 +7,7 @@ use ferrune_core::{
     RoomFiles, SharedFile, export_name, file_size,
     vm::MediaSize,
 };
+use ferrune_l10n::tr;
 use rune::{Color, Cursor, El, FileDialogOptions, GridSection, GridSectionItem, ScrollPos, ScrollSpec, SurfaceFit, Tx, col, el, icon, row, text};
 use rune_kit::{Dialog, NumberField, NumberFieldState, Progress, RadioGroup, RadioItem, SegmentedControl, Spinner};
 
@@ -51,6 +52,8 @@ pub struct HistoryState {
 
 struct Month {
     label: String,
+    /// Its element key, in English so it stays the same when the language changes.
+    key: String,
     /// Index of its first file in the tab's list.
     start: usize,
     count: usize,
@@ -107,7 +110,7 @@ impl HistoryState {
             let label = time::month(file.ts);
             match self.months.last_mut() {
                 Some(month) if month.label == label => month.count += 1,
-                _ => self.months.push(Month { label, start: i, count: 1 }),
+                _ => self.months.push(Month { label, key: month_key(file.ts), start: i, count: 1 }),
             }
         }
     }
@@ -153,9 +156,9 @@ fn show_tab(s: &mut State, tab: FileTab) {
 pub fn panel(_s: &State, session: &Session, t: &Theme) -> El {
     let history = &session.features.history;
     let room = session.room.as_ref().map(|room| &room.id);
-    let tabs = SegmentedControl::new(&["Media", "Files"], Some(usize::from(history.tab == FileTab::Files)))
+    let tabs = SegmentedControl::new(&[tr!("Media"), tr!("Files")], Some(usize::from(history.tab == FileTab::Files)))
         .key("files-tabs")
-        .label("Kind of files")
+        .label(tr!("Kind of files"))
         .as_tabs()
         .width(None)
         .on_pick(|s: &mut State, picked, _| show_tab(s, if picked == 0 { FileTab::Media } else { FileTab::Files }))
@@ -168,17 +171,29 @@ pub fn panel(_s: &State, session: &Session, t: &Theme) -> El {
     col()
         .w_full()
         .h_full()
-        .child(panel_header(t, "Files", Some(Panel::Info)))
+        .child(panel_header(t, tr!("Files"), Some(Panel::Info)))
         .child(el().w_full().px(GRID_PAD).pt(12.0).pb(4.0).child(tabs))
         .child(body)
 }
 
 fn item_key(s: &State, item: GridSectionItem) -> Cow<'_, str> {
     let key = history(s).and_then(|history| match item {
-        GridSectionItem::Header(section) => Some(format!("month-{}", history.months.get(section)?.label)),
+        GridSectionItem::Header(section) => Some(format!("month-{}", history.months.get(section)?.key)),
         GridSectionItem::Tile { section, index } => Some(format!("file-{}", history.file(section, index)?.event)),
     });
     key.map_or("gone".into(), Cow::Owned)
+}
+
+/// The English month heading a month's element key is made of, so the key doesn't change with
+/// the language.
+fn month_key(ts: i64) -> String {
+    const MONTHS: [&str; 12] = [
+        "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
+    ];
+    let Some(at) = jiff::Timestamp::from_millisecond(ts).ok().map(|ts| ts.to_zoned_datetime(jiff::tz::TimeZone::system())) else {
+        return String::new();
+    };
+    format!("{} {}", MONTHS[at.month() as usize - 1], at.year())
 }
 
 fn list(t: &Theme, history: &HistoryState, files: &RoomFiles) -> El {
@@ -210,7 +225,7 @@ fn list(t: &Theme, history: &HistoryState, files: &RoomFiles) -> El {
     let grid = col()
         .key(if media { "files-grid" } else { "files-rows" })
         .role("list")
-        .label(if media { "Media" } else { "Files" })
+        .label(if media { tr!("Media") } else { tr!("Files") })
         .w_full()
         .gap(if media { GRID_GAP } else { 0.0 })
         .virtual_grid_sections(sections, cell, item_key, build)
@@ -239,15 +254,15 @@ fn footer(t: &Theme, files: &RoomFiles) -> El {
     match &files.state {
         FilesState::Loading => loading(t, files.searched_to).py(24.0),
         FilesState::Idle => el().h(24.0),
-        FilesState::End => col().w_full().py(24.0).center().child(note("You've reached the start of this room.".into())),
+        FilesState::End => col().w_full().py(24.0).center().child(note(tr!("You've reached the start of this room.").into())),
         FilesState::Paused | FilesState::Failed(_) => again(t, files).py(24.0),
     }
 }
 
 fn loading(t: &Theme, searched_to: Option<i64>) -> El {
     let line = match searched_to {
-        Some(ts) => format!("Looking for files. Searched back to {}.", time::day(ts)),
-        None => "Looking for files…".into(),
+        Some(ts) => tr!("Looking for files. Searched back to {date}.", date = time::day(ts)),
+        None => tr!("Looking for files…").into(),
     };
     col()
         .w_full()
@@ -261,10 +276,10 @@ fn loading(t: &Theme, searched_to: Option<i64>) -> El {
 /// A search that stopped short, with a button to go on.
 fn again(t: &Theme, files: &RoomFiles) -> El {
     let (line, label) = match &files.state {
-        FilesState::Failed(err) => (format!("Couldn't load more files: {err}"), "Try again"),
+        FilesState::Failed(err) => (tr!("Couldn't load more files: {error}", error = err), tr!("Try again")),
         _ => match files.searched_to {
-            Some(ts) => (format!("Searched back to {}.", time::day(ts)), "Keep looking"),
-            None => ("There may be older files.".into(), "Keep looking"),
+            Some(ts) => (tr!("Searched back to {date}.", date = time::day(ts)), tr!("Keep looking")),
+            None => (tr!("There may be older files.").into(), tr!("Keep looking")),
         },
     };
     col()
@@ -278,8 +293,8 @@ fn again(t: &Theme, files: &RoomFiles) -> El {
 fn empty(t: &Theme, tab: FileTab, files: &RoomFiles) -> El {
     let centered = || col().w_full().grow(1.0).min_h(0.0).center().px(32.0).gap(16.0);
     let (glyph, title, body) = match tab {
-        FileTab::Media => (&icons::IMAGE, "No media yet", "Photos and videos shared in this room will show up here."),
-        FileTab::Files => (&icons::FILES, "No files yet", "Documents, audio and other files shared in this room will show up here."),
+        FileTab::Media => (&icons::IMAGE, tr!("No media yet"), tr!("Photos and videos shared in this room will show up here.")),
+        FileTab::Files => (&icons::FILES, tr!("No files yet"), tr!("Documents, audio and other files shared in this room will show up here.")),
     };
     match &files.state {
         FilesState::Loading | FilesState::Idle => centered().child(loading(t, files.searched_to)),
@@ -304,7 +319,7 @@ fn tile(s: &State, t: &Theme, file: &Arc<SharedFile>) -> El {
     let mut picture = el()
         .key(key.clone())
         .role("button")
-        .label(format!("{}, from {}, {}", media.name, file.sender_name, time::day(file.ts)))
+        .label(tr!("{name}, from {sender}, {date}", name = media.name.as_ref(), sender = file.sender_name.as_ref(), date = time::day(file.ts)))
         .focusable(true)
         .cursor(Cursor::Pointer)
         .size(TILE, TILE)
@@ -340,8 +355,8 @@ fn tile(s: &State, t: &Theme, file: &Arc<SharedFile>) -> El {
     let jump = el()
         .key(format!("tile-jump-{}", file.event))
         .role("button")
-        .label("Show in chat")
-        .help("Show in chat")
+        .label(tr!("Show in chat"))
+        .help(tr!("Show in chat"))
         .focusable(true)
         .cursor(Cursor::Pointer)
         .pin(None, Some(6.0), Some(6.0), None)
@@ -374,7 +389,7 @@ fn file_row(t: &Theme, file: &Arc<SharedFile>) -> El {
     let (source, name) = (media.source.clone(), media.name.clone());
     row()
         .role("listitem")
-        .label(format!("{}, from {}, {}", media.name, file.sender_name, time::day(file.ts)))
+        .label(tr!("{name}, from {sender}, {date}", name = media.name.as_ref(), sender = file.sender_name.as_ref(), date = time::day(file.ts)))
         .w_full()
         .h(FILE_ROW_H)
         .gap(12.0)
@@ -391,17 +406,17 @@ fn file_row(t: &Theme, file: &Arc<SharedFile>) -> El {
         .child(
             row()
                 .child(
-                    icon_button(t, &format!("file-jump-{}", file.event), &icons::ARROW_UP_RIGHT, "Show in chat", 32.0)
+                    icon_button(t, &format!("file-jump-{}", file.event), &icons::ARROW_UP_RIGHT, tr!("Show in chat"), 32.0)
                         .on_press(move |s: &mut State, tx: &mut Tx| show_in_chat(s, &event, tx)),
                 )
-                .child(icon_button(t, &format!("file-download-{}", file.event), &icons::DOWNLOAD, "Download", 32.0).on_press(
+                .child(icon_button(t, &format!("file-download-{}", file.event), &icons::DOWNLOAD, tr!("Download"), 32.0).on_press(
                     move |_: &mut State, tx: &mut Tx| {
                         let source = source.clone();
                         let options = FileDialogOptions { file_name: Some(name.to_string()), ..Default::default() };
                         tx.save_file(options, move |s: &mut State, answer, _: &mut Tx| match answer {
                             Ok(Some(path)) => s.send(Command::SaveMedia { media: source, path }),
                             Ok(None) => {}
-                            Err(err) => s.toast(format!("Couldn't open the file chooser: {err}"), true),
+                            Err(err) => s.toast(tr!("Couldn't open the file chooser: {error}", error = err), true),
                         });
                     },
                 )),
@@ -458,12 +473,12 @@ fn close_export(s: &mut State) {
 pub fn layer(_s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) {
     let Some(export) = &session.features.history.export else { return };
     let (title, body) = match &export.state {
-        None => ("Export chat", form(t, export)),
-        Some(state @ (ExportState::Reading { .. } | ExportState::Writing { .. })) => ("Exporting chat", progress(t, export, state)),
+        None => (tr!("Export chat"), form(t, export)),
+        Some(state @ (ExportState::Reading { .. } | ExportState::Writing { .. })) => (tr!("Exporting chat"), progress(t, export, state)),
         Some(ExportState::Done { path, messages, attachments, skipped }) => {
-            ("Export successful", done(t, export, path, *messages, *attachments, *skipped))
+            (tr!("Export successful"), done(t, export, path, *messages, *attachments, *skipped))
         }
-        Some(ExportState::Failed(err)) => ("Export failed", failed(t, err)),
+        Some(ExportState::Failed(err)) => (tr!("Export failed"), failed(t, err)),
         Some(ExportState::Cancelled) => return,
     };
     let running = running(export);
@@ -502,19 +517,19 @@ fn number(t: &Theme, key: &str, label: &str, state: &NumberFieldState, range: st
 
 fn form(t: &Theme, export: &Export) -> El {
     let kit = t.kit();
-    let mut formats = RadioGroup::new().key("export-format").label("Format").hide_label().gap(8.0);
-    for (format, label) in [(ExportFormat::Html, "Web page (HTML)"), (ExportFormat::Text, "Plain text"), (ExportFormat::Json, "JSON")] {
+    let mut formats = RadioGroup::new().key("export-format").label(tr!("Format")).hide_label().gap(8.0);
+    for (format, label) in [(ExportFormat::Html, tr!("Web page (HTML)")), (ExportFormat::Text, tr!("Plain text")), (ExportFormat::Json, tr!("JSON"))] {
         formats = formats.item(RadioItem::new(label, export.format == format).on_select(move |s: &mut State| {
             if let Some(export) = export_mut(s) {
                 export.format = format;
             }
         }));
     }
-    let mut ranges = RadioGroup::new().key("export-range").label("Messages").hide_label().gap(8.0);
+    let mut ranges = RadioGroup::new().key("export-range").label(tr!("Messages")).hide_label().gap(8.0);
     for (range, label) in [
-        (Range::Beginning, "From the beginning"),
-        (Range::Loaded, "What the timeline shows now"),
-        (Range::Last, "A number of recent messages"),
+        (Range::Beginning, tr!("From the beginning")),
+        (Range::Loaded, tr!("What the timeline shows now")),
+        (Range::Last, tr!("A number of recent messages")),
     ] {
         ranges = ranges.item(
             RadioItem::new(label, export.range == range)
@@ -531,19 +546,28 @@ fn form(t: &Theme, export: &Export) -> El {
     };
     let mut body = col()
         .gap(12.0)
-        .child(paragraph(t, format!("Save messages from {} to this computer. The export isn't encrypted, so keep it somewhere safe.", export.room_name)))
-        .child(heading(t, "Format"))
+        .child(paragraph(
+            t,
+            tr!(
+                "Save messages from {room} to this computer. The export isn't encrypted, so keep it somewhere safe.",
+                room = export.room_name.as_ref()
+            ),
+        ))
+        .child(heading(t, tr!("Format")))
         .child(formats.build(&kit))
-        .child(heading(t, "Messages"))
+        .child(heading(t, tr!("Messages")))
         .child(ranges.build(&kit));
     if export.range == Range::Last {
-        body = body.child(labelled("Number of messages", number(t, "export-count", "Number of messages", &export.count, COUNT_RANGE, |e| &mut e.count)));
+        body = body.child(labelled(
+            tr!("Number of messages"),
+            number(t, "export-count", tr!("Number of messages"), &export.count, COUNT_RANGE, |e| &mut e.count),
+        ));
     }
     body = body.child(toggle(
         t,
         "export-attachments",
-        "Include attachments",
-        Some("Saves a folder with the messages and their files."),
+        tr!("Include attachments"),
+        Some(tr!("Saves a folder with the messages and their files.")),
         export.attachments,
         true,
         |s, on, _| {
@@ -553,11 +577,14 @@ fn form(t: &Theme, export: &Export) -> El {
         },
     ));
     if export.attachments {
-        body = body.child(labelled("Size limit for all attachments (MB)", number(t, "export-limit", "Size limit in megabytes", &export.limit, SIZE_RANGE, |e| &mut e.limit)));
+        body = body.child(labelled(
+            tr!("Size limit for all attachments (MB)"),
+            number(t, "export-limit", tr!("Size limit in megabytes"), &export.limit, SIZE_RANGE, |e| &mut e.limit),
+        ));
     }
     body.child(actions([
-        button(t, "export-cancel", "Cancel", Kind::Secondary, true).on_press(close_export),
-        button(t, "export-start", "Export", Kind::Primary, true).on_press(choose_destination),
+        button(t, "export-cancel", tr!("Cancel"), Kind::Secondary, true).on_press(close_export),
+        button(t, "export-start", tr!("Export"), Kind::Primary, true).on_press(choose_destination),
     ]))
 }
 
@@ -571,33 +598,33 @@ fn choose_destination(s: &mut State, tx: &mut Tx) {
     let name = export_name(&export.room_name);
     if export.attachments {
         let options = FileDialogOptions {
-            title: "Choose a folder for the export".into(),
-            confirm_label: Some("Export".into()),
+            title: tr!("Choose a folder for the export").into(),
+            confirm_label: Some(tr!("Export").into()),
             ..FileDialogOptions::default()
         };
         tx.open_folder(options, move |s: &mut State, answer, _: &mut Tx| match answer {
             Ok(Some(folder)) => start(s, folder.join(name)),
             Ok(None) => {}
-            Err(err) => s.toast(format!("Couldn't open the folder chooser: {err}"), true),
+            Err(err) => s.toast(tr!("Couldn't open the folder chooser: {error}", error = err), true),
         });
     } else {
         let extension = export.format.extension();
         let label = match export.format {
-            ExportFormat::Html => "Web page",
-            ExportFormat::Text => "Plain text",
-            ExportFormat::Json => "JSON",
+            ExportFormat::Html => tr!("Web page"),
+            ExportFormat::Text => tr!("Plain text"),
+            ExportFormat::Json => tr!("JSON"),
         };
         let options = FileDialogOptions {
-            title: "Export chat".into(),
+            title: tr!("Export chat").into(),
             file_name: Some(format!("{name}.{extension}")),
-            confirm_label: Some("Export".into()),
+            confirm_label: Some(tr!("Export").into()),
             ..FileDialogOptions::default()
         }
         .filter(label, &[extension]);
         tx.save_file(options, |s: &mut State, answer, _: &mut Tx| match answer {
             Ok(Some(path)) => start(s, path),
             Ok(None) => {}
-            Err(err) => s.toast(format!("Couldn't open the file chooser: {err}"), true),
+            Err(err) => s.toast(tr!("Couldn't open the file chooser: {error}", error = err), true),
         });
     }
 }
@@ -628,19 +655,32 @@ fn start(s: &mut State, destination: PathBuf) {
 fn progress(t: &Theme, export: &Export, state: &ExportState) -> El {
     let (line, value) = match state {
         ExportState::Writing { done, total } => {
-            (format!("Saved {done} of {total} events."), Some(*done as f32 / (*total).max(1) as f32))
+            (tr!("Saved {done} of {total} events.", done, total), Some(*done as f32 / (*total).max(1) as f32))
         }
-        ExportState::Reading { messages } => (format!("Messages fetched so far: {messages}."), None),
+        ExportState::Reading { messages } => (tr!("Messages fetched so far: {messages}.", messages), None),
         _ => (String::new(), None),
     };
     col()
         .gap(16.0)
-        .child(paragraph(t, format!("Saving messages from {}. This can take a while for a long history.", export.room_name)))
-        .child(Progress::new(value).label("Export progress").color(t.bg_accent).essential(true).build(&t.kit()).key("export-progress"))
+        .child(paragraph(
+            t,
+            tr!(
+                "Saving messages from {room}. This can take a while for a long history.",
+                room = export.room_name.as_ref()
+            ),
+        ))
+        .child(
+            Progress::new(value)
+                .label(tr!("Export progress"))
+                .color(t.bg_accent)
+                .essential(true)
+                .build(&t.kit())
+                .key("export-progress"),
+        )
         .child(text(line).key("export-count").role("status").font(font::BODY_SM).color(t.text_secondary))
         .child(
             row().justify_end().child(
-                button(t, "export-stop", "Cancel", Kind::Secondary, true)
+                button(t, "export-stop", tr!("Cancel"), Kind::Secondary, true)
                     .on_press(|s: &mut State| s.send(Command::History(HistoryRequest::CancelExport))),
             ),
         )
@@ -652,22 +692,29 @@ fn done(t: &Theme, export: &Export, path: &std::path::Path, messages: u64, attac
             .gap(12.0)
             .items_start()
             .child(icon(&icons::CHECK_CIRCLE_SOLID, 24.0).color(t.icon_success))
-            .child(paragraph(t, format!("The export of {} is ready. Messages: {messages}.", export.room_name)).grow(1.0).shrink()),
+            .child(
+                paragraph(t, tr!("The export of {room} is ready. Messages: {messages}.", room = export.room_name.as_ref(), messages))
+                    .grow(1.0)
+                    .shrink(),
+            ),
     );
     if export.attachments {
-        body = body.child(paragraph(t, format!("Attachments saved: {attachments}.")));
+        body = body.child(paragraph(t, tr!("Attachments saved: {attachments}.", attachments)));
     }
     if skipped > 0 {
-        body = body.child(paragraph(t, format!("Attachments left out, over the size limit or unavailable: {skipped}.")));
+        body = body.child(paragraph(
+            t,
+            tr!("Attachments left out, over the size limit or unavailable: {skipped}.", skipped),
+        ));
     }
     let (shown, folder) = (path.to_owned(), export.attachments);
     body.child(text(path.display().to_string()).font(font::BODY_SM).color(t.text_secondary).selectable(true).wrap()).child(actions([
-        button(t, "export-close", "Close", Kind::Secondary, true).on_press(close_export),
-        button(t, "export-open", "Open folder", Kind::Primary, true).on_press(move |s: &mut State, tx: &mut Tx| {
+        button(t, "export-close", tr!("Close"), Kind::Secondary, true).on_press(close_export),
+        button(t, "export-open", tr!("Open folder"), Kind::Primary, true).on_press(move |s: &mut State, tx: &mut Tx| {
             // With attachments the export is a folder itself.
             let result = if folder { tx.open_path(&shown) } else { tx.reveal_path(&shown) };
             if let Err(err) = result {
-                s.toast(format!("Couldn't open the folder: {err:?}"), true);
+                s.toast(tr!("Couldn't open the folder: {error}", error = format!("{err:?}")), true);
             }
         }),
     ]))
@@ -682,12 +729,12 @@ fn failed(t: &Theme, err: &str) -> El {
                 .gap(12.0)
                 .items_start()
                 .child(icon(&icons::ERROR_SOLID, 24.0).color(t.icon_critical))
-                .child(paragraph(t, format!("Couldn't export the chat: {err}")).grow(1.0).shrink()),
+                .child(paragraph(t, tr!("Couldn't export the chat: {error}", error = err)).grow(1.0).shrink()),
         )
-        .child(paragraph(t, "Nothing was saved."))
+        .child(paragraph(t, tr!("Nothing was saved.")))
         .child(actions([
-            button(t, "export-close", "Close", Kind::Secondary, true).on_press(close_export),
-            button(t, "export-retry", "Try again", Kind::Primary, true).on_press(|s: &mut State| {
+            button(t, "export-close", tr!("Close"), Kind::Secondary, true).on_press(close_export),
+            button(t, "export-retry", tr!("Try again"), Kind::Primary, true).on_press(|s: &mut State| {
                 if let Some(export) = export_mut(s) {
                     export.state = None;
                 }
