@@ -133,7 +133,11 @@ impl Crawler {
                     Err(broadcast::error::RecvError::Lagged(_)) => self.missed_updates().await,
                     Err(broadcast::error::RecvError::Closed) => break,
                 },
-                Some(Ok(BackupState::Enabled)) = backup_states.next() => self.fetch_keys().await,
+                // Takes every state: a branch whose pattern doesn't match sleeps until another
+                // one runs, and would miss the next state.
+                Some(state) = backup_states.next() => if matches!(state, Ok(BackupState::Enabled)) {
+                    self.fetch_keys().await;
+                },
                 () = tokio::time::sleep_until(next), if !self.queue.is_empty() => {
                     next = Instant::now() + self.step().await;
                 }
@@ -218,7 +222,6 @@ impl Crawler {
             None => true,
         };
         let skipped = timeline.limited && !continues;
-        debug!("DIAG sync {id} limited={} continues={continues} known={:?} prev={:?} events={:?}", timeline.limited, progress.newest, timeline.prev_batch, timeline.events.iter().map(|e| e.event_id()).collect::<Vec<_>>());
         if skipped {
             progress.gaps.push(Gap { from: timeline.prev_batch.clone(), until: progress.newest.clone() });
         }
@@ -292,7 +295,6 @@ impl Crawler {
         let newest = events.first().and_then(|event| event.event_id()).map(ToOwned::to_owned);
         let missing_keys = events.iter().any(|event| event.kind.is_utd())
             && self.client.encryption().backups().state() != BackupState::Enabled;
-        debug!("DIAG page {} from={:?} end={:?} until={:?} last={last} events={:?}", room.room_id(), gap.from, messages.end, gap.until, events.iter().map(|e| e.event_id()).collect::<Vec<_>>());
         let grew = index(&self.client, room, events).await?;
 
         // Only now, so a page that failed is read again.
