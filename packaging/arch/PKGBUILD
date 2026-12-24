@@ -35,9 +35,11 @@ depends=(
 )
 optdepends=(
   'xdg-desktop-portal: screen sharing on Wayland'
-  'gst-plugins-good: screen capture codecs'
-  'gst-plugins-bad: screen capture codecs'
-  'gst-libav: screen capture codecs'
+  'gst-plugins-good: audio, voice message and video playback'
+  'gst-libav: H.264 and AAC playback'
+  'gst-plugins-bad: more video formats'
+  'geoclue: sharing your own location'
+  'hunspell: spell check dictionaries'
 )
 makedepends=(
   rust
