@@ -17,6 +17,7 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc9478
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91" }
 rune-update = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91", default-features = false, features = ["menu", "media-viewer"] }
+rune-audio = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91" }
 
 matrix-sdk = { version = "0.21.0", default-features = false, features = ["e2e-encryption", "automatic-room-key-forwarding", "bundled-sqlite", "rustls-aws-lc-rs", "markdown", "local-server", "sso-login", "qrcode", "experimental-search", "experimental-send-custom-to-device"] }
 matrix-sdk-base = { version = "0.21.0", default-features = false, features = ["e2e-encryption"] }
@@ -42,7 +43,9 @@ getrandom = "0.4"
 linkify = "0.10"
 mime_guess = "2"
 imagesize = "0.15"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+ogg = "0.9"
+opus-rs = "0.1.42"
 qrcode = { version = "0.15", default-features = false }
 rqrr = { version = "0.11", default-features = false }
 pulldown-cmark = { version = "0.13", default-features = false }
@@ -52,6 +55,7 @@ sha2 = "0.10"
 base64 = "0.22"
 hex = "0.4"
 tempfile = "3"
+rustix = { version = "1", features = ["fs"] }
 wiremock = "0.6.5"
 
 [workspace.lints.rust]

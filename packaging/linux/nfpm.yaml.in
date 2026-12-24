@@ -11,6 +11,14 @@ priority: optional
 maintainer: Ferrune contributors
 description: A Matrix client modelled on Element, built with Rune.
 license: AGPL-3.0-or-later
+# Audio, voice messages and videos play through GStreamer, loaded when first needed. Without it
+# they can only be downloaded. libav and openh264 decode H.264 and AAC, the usual video formats.
+recommends:
+  - gstreamer1
+  - gstreamer1-plugins-base
+  - gstreamer1-plugins-good
+  - gstreamer1-plugin-libav
+  - gstreamer1-plugin-openh264
 contents:
   - src: @LINUX_DIR@/usr
     dst: /usr

@@ -14,7 +14,7 @@ use std::{
 };
 
 use ferrune_core::{
-    Command, Config, Engine, Event, JoinRequest, KnockUpdate, PublicRoom, RoomMember, RoomNetworkChoice, RoomPreview,
+    Command, Config, Engine, Event, JoinRequest, KnockUpdate, MediaFacts, MediaProbe, Picture, PublicRoom, RoomMember, RoomNetworkChoice, RoomPreview,
     RoomTypeFilterChoice, SecretStore, SpaceHome, SpaceSummary, SpaceUpdate, SyncStatus, ThreadSummary, UserInfo,
     Zeroizing,
     vm::{
@@ -161,6 +161,19 @@ impl SecretStore for MemorySecrets {
     }
 }
 
+/// Reads every media file as a three-second 640×360 clip with a grey first picture.
+struct FakeProbe;
+
+impl MediaProbe for FakeProbe {
+    fn probe(&self, _: &Path, video: bool, _: (u32, u32)) -> Result<MediaFacts, String> {
+        Ok(MediaFacts {
+            duration: Some(Duration::from_secs(3)),
+            size: video.then_some((640, 360)),
+            picture: video.then(|| Picture { width: 320, height: 180, rgb: vec![128; 320 * 180 * 3] }),
+        })
+    }
+}
+
 /// The timeline in the open room's message list.
 #[derive(Default)]
 #[allow(dead_code)] // Only tests/timeline.rs looks at all of it.
@@ -196,6 +209,8 @@ pub struct Model {
     pub event_links: Vec<(Arc<str>, Arc<str>)>,
     pub typing: HashMap<Arc<str>, Typing>,
     pub media: HashMap<Arc<str>, Result<Arc<[u8]>, String>>,
+    pub playback: HashMap<Arc<str>, Result<Arc<[u8]>, String>>,
+    pub encoded: HashMap<Arc<str>, Result<ferrune_core::VoiceMessage, String>>,
     pub sticker_packs: Option<Box<[ferrune_core::StickerPack]>>,
     pub security: Security,
     pub verification: Option<Verification>,
@@ -316,6 +331,12 @@ impl Model {
             }
             Event::Media { key, bytes, .. } => {
                 self.media.insert(key, bytes);
+            }
+            Event::Playback { key, bytes } => {
+                self.playback.insert(key, bytes);
+            }
+            Event::VoiceEncoded { id, voice } => {
+                self.encoded.insert(id, voice);
             }
             Event::Security(security) => self.security = security,
             Event::Verification(verification) => self.verification = verification,
@@ -574,6 +595,7 @@ fn spawn(dir: &Path, name: &str, secrets: Arc<MemorySecrets>) -> (Engine, Receiv
         client_name: "Ferrune tests".into(),
         client_uri: "https://ferrune.invalid".into(),
         secrets,
+        probe: Arc::new(FakeProbe),
     };
     let engine = Engine::spawn(config, Arc::new(move |event| drop(tx.lock().unwrap().send(event)))).expect("engine");
     (engine, rx)

@@ -8,15 +8,14 @@ use ferrune_core::{
     vm::MediaSize,
 };
 use rune::{Color, Cursor, El, FileDialogOptions, GridSection, GridSectionItem, ScrollPos, ScrollSpec, SurfaceFit, Tx, col, el, icon, row, text};
-use rune_kit::{Dialog, ImageZoom, NumberField, NumberFieldState, Progress, RadioGroup, RadioItem, SegmentedControl, Spinner};
+use rune_kit::{Dialog, NumberField, NumberFieldState, Progress, RadioGroup, RadioItem, SegmentedControl, Spinner};
 
 use crate::{
     app::{Session, State, event},
     icons,
     theme::{Theme, font},
     ui::{
-        lightbox::Lightbox,
-        navigate,
+        lightbox, navigate,
         room_info::{PANEL_W, Panel, panel_header},
         settings::toggle,
         time,
@@ -416,16 +415,7 @@ fn show_in_chat(s: &mut State, event: &Arc<str>, tx: &mut Tx) {
 }
 
 fn open(s: &mut State, file: &SharedFile) {
-    if let Some(session) = s.session_mut() {
-        session.lightbox = Some(Lightbox {
-            media: file.media.clone(),
-            video: file.kind == FileKind::Video,
-            sender: file.sender.clone(),
-            sender_name: file.sender_name.clone(),
-            ts: file.ts,
-            zoom: ImageZoom::new(),
-        });
-    }
+    lightbox::show(s, file.media.clone(), file.kind == FileKind::Video, file.sender.clone(), file.sender_name.clone(), file.ts);
 }
 
 /// Opens the export dialog for the open room.
@@ -741,6 +731,17 @@ mod tests {
     fn found(s: &mut State, state: FilesState) {
         let files = history(s).and_then(|h| h.files.clone()).expect("files");
         apply(s, HistoryUpdate::Files(RoomFiles { state, ..files }), &mut Tx::default());
+    }
+
+    #[test]
+    fn a_video_among_the_files_plays_in_the_viewer() {
+        let mut s = scene("room-files-media");
+        let files = history(&s).and_then(|h| h.files.clone()).expect("files").media;
+        let video = files.iter().find(|file| file.kind == FileKind::Video).expect("a video");
+        open(&mut s, video);
+        let session = s.session().expect("signed in");
+        let track = session.lightbox.as_ref().and_then(|l| l.video.as_ref()).expect("the viewer has a video");
+        assert!(session.features.player.status(track).playing);
     }
 
     #[test]

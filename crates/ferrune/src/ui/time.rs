@@ -75,6 +75,15 @@ pub fn divider(ms: i64) -> String {
     }
 }
 
+/// A length or position in a recording: minutes and seconds, with hours when it has any.
+pub fn length(seconds: f64) -> String {
+    let total = seconds.max(0.0) as u64;
+    match (total / 3600, total / 60 % 60, total % 60) {
+        (0, m, s) => format!("{m}:{s:02}"),
+        (h, m, s) => format!("{h}:{m:02}:{s:02}"),
+    }
+}
+
 /// A day in full: "3 March 2025".
 pub fn day(ms: i64) -> String {
     zoned(ms).map(|at| at.strftime("%-d %B %Y").to_string()).unwrap_or_default()

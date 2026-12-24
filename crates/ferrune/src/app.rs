@@ -46,6 +46,8 @@ pub struct State {
     next_toast: u64,
     pub desktop: Desktop,
     pub calls: crate::ui::call::Calls,
+    /// Wakes the window from other threads: for players and recorders to report changes.
+    pub waker: Option<Waker>,
     #[cfg(any(windows, target_os = "macos", test))]
     pub updates: crate::update::Updates,
     /// The open context menu where the system has no native ones (Linux).
@@ -223,6 +225,13 @@ impl RoomView {
     }
 }
 
+impl RoomView {
+    /// This room's view, or its open thread's, by ID.
+    pub fn view(&self, id: &str) -> Option<&RoomView> {
+        if *self.id == *id { Some(self) } else { self.right.thread.as_deref().filter(|thread| *thread.id == *id) }
+    }
+}
+
 pub enum ComposerMode {
     Normal,
     Reply(Arc<TimelineRow>),
@@ -252,6 +261,7 @@ impl State {
             next_toast: 0,
             desktop,
             calls: crate::ui::call::Calls::default(),
+            waker: None,
             #[cfg(any(windows, target_os = "macos", test))]
             updates: crate::update::Updates::off(),
             popup_menu: None,
@@ -261,6 +271,7 @@ impl State {
 
     pub fn setup(&mut self, waker: Waker) {
         self.images.setup(waker.clone());
+        self.waker = Some(waker.clone());
         self.calls.setup(waker);
     }
 
@@ -440,6 +451,8 @@ impl State {
                 }
             }
             Event::Media { key, size, bytes } => self.images.loaded(key, size, bytes),
+            Event::Playback { key, bytes } => crate::ui::player::loaded(self, &key, bytes.and_then(crate::ui::player::Clip::new)),
+            Event::VoiceEncoded { id, voice } => crate::ui::voice::encoded(self, &id, voice),
             Event::Security(security) => {
                 if let Some(session) = self.session_mut() {
                     let newly_unverified =

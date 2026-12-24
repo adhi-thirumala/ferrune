@@ -476,6 +476,9 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
     if let Some(banner) = mode_banner(t, view) {
         column = column.child(banner);
     }
+    if let Some(recording) = voice::panel(s, t, view) {
+        return column.child(recording);
+    }
     if let Some(ac) = &view.autocomplete {
         column = column.child(autocomplete::popup(s, t, view, ac));
     }

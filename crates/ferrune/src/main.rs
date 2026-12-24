@@ -11,6 +11,7 @@ mod desktop;
 mod icons;
 mod locator;
 mod media;
+mod probe;
 mod secrets;
 mod sounds;
 mod theme;
@@ -20,10 +21,14 @@ mod update;
 
 use std::sync::Arc;
 
-use ferrune_core::{Command, Config, Engine};
+use ferrune_core::{Command, Config, Engine, Event};
 use rune::{App, AppSpec, Tx, WindowHandle, dirs::AppDirs, prefs::Prefs};
 
-use crate::{app::State, desktop::Desktop};
+use crate::{
+    app::State,
+    desktop::Desktop,
+    ui::player::{self, Clip},
+};
 
 const APP_ID: &str = "im.ferrune.Ferrune";
 
@@ -44,6 +49,7 @@ fn main() {
     let spec = AppSpec::<State> {
         min_size: Some((720.0, 480.0)),
         on_key: Some(ui::on_key),
+        poll: Some(ui::poll),
         setup: Some(State::setup),
         scenes: ui::scenes::SCENES,
         ..AppSpec::new("Ferrune", (1280.0, 820.0), || State::new(None, Desktop::new(Prefs::memory(), "logs".into())), ui::view)
@@ -75,7 +81,14 @@ fn main() {
     });
     let sink = {
         let handle = handle.clone();
-        Arc::new(move |event| handle.update(move |s: &mut State, tx| s.apply(event, tx)))
+        Arc::new(move |event| match event {
+            // May copy a large file, so not on the UI thread.
+            Event::Playback { key, bytes } => {
+                let clip = bytes.and_then(Clip::new);
+                handle.update(move |s: &mut State, _: &mut Tx| player::loaded(s, &key, clip));
+            }
+            event => handle.update(move |s: &mut State, tx| s.apply(event, tx)),
+        })
     };
     let config = Config {
         data_dir: dirs.data().to_owned(),
@@ -84,6 +97,7 @@ fn main() {
         client_name: "Ferrune".into(),
         client_uri: "https://github.com/adhi-thirumala/ferrune".into(),
         secrets: Arc::new(secrets::OsSecrets::new(APP_ID)),
+        probe: Arc::new(probe::PlatformProbe),
     };
     let engine = match Engine::spawn(config, sink) {
         Ok(engine) => engine,

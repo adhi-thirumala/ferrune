@@ -4,8 +4,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use matrix_sdk::{
-    attachment::{AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo},
-    ruma::{EventId, UInt},
+    ruma::EventId,
 };
 use matrix_sdk_ui::timeline::{AttachmentConfig, AttachmentSource, Timeline};
 use mime_guess::{Mime, mime};
@@ -15,6 +14,7 @@ use crate::{
     Event,
     compose::{MessageBody, mentions_of},
     engine::Ctx,
+    media::{self, Outgoing},
 };
 
 /// Images up to this many bytes are previewed before they are sent.
@@ -42,13 +42,6 @@ impl UploadSource {
             Self::Data { name, .. } => mime_guess::from_path(&**name),
         }
         .first_or_octet_stream()
-    }
-
-    async fn read(&self) -> std::io::Result<Vec<u8>> {
-        match self {
-            Self::File(path) => tokio::fs::read(path).await,
-            Self::Data { bytes, .. } => Ok(bytes.to_vec()),
-        }
     }
 }
 
@@ -124,7 +117,7 @@ pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: Attachment
         AttachmentRequest::Send(uploads) => tasks.spawn(async move {
             for upload in uploads {
                 let name = upload.source.name();
-                if let Err(err) = send(&timeline, upload).await {
+                if let Err(err) = send(&ctx, &timeline, upload).await {
                     ctx.error(&format!("Couldn't upload {name}"), err);
                 }
             }
@@ -152,29 +145,20 @@ async fn stage(source: UploadSource) -> Result<StagedFile, String> {
     Ok(StagedFile { name: source.name(), mime: mime.essence_str().into(), size, image, source })
 }
 
-async fn send(timeline: &Timeline, upload: Upload) -> Result<(), String> {
+async fn send(ctx: &Ctx, timeline: &Timeline, upload: Upload) -> Result<(), String> {
     let mime = upload.source.mime();
-    let bytes = upload.source.read().await.map_err(|err| err.to_string())?;
-    // Receivers show the size next to the file and lay images out at their real aspect ratio
-    // before downloading them, so images also carry their dimensions (read from the header).
-    let size = UInt::new(bytes.len() as u64);
-    let info = match mime.type_() {
-        mime::IMAGE => {
-            let (width, height) =
-                imagesize::blob_size(&bytes).map_or((None, None), |d| (UInt::new(d.width as u64), UInt::new(d.height as u64)));
-            AttachmentInfo::Image(BaseImageInfo { width, height, size, ..Default::default() })
-        }
-        mime::VIDEO => AttachmentInfo::Video(BaseVideoInfo { size, ..Default::default() }),
-        mime::AUDIO => AttachmentInfo::Audio(BaseAudioInfo { size, ..Default::default() }),
-        _ => AttachmentInfo::File(BaseFileInfo { size }),
-    };
+    let filename = upload.source.name().to_string();
+    let (probe, kind) = (ctx.config.probe.clone(), mime.clone());
+    let described = tokio::task::spawn_blocking(move || media::describe(upload.source, &kind, &*probe)).await;
+    let Outgoing { bytes, info, thumbnail } = described.map_err(std::io::Error::other).flatten().map_err(|err| err.to_string())?;
     let config = AttachmentConfig {
         info: Some(info),
+        thumbnail,
         caption: upload.caption.map(MessageBody::into_caption),
         mentions: (!upload.mentions.is_empty()).then(|| mentions_of(&upload.mentions)),
         in_reply_to: upload.reply_to.as_deref().and_then(|id| EventId::parse(id).ok()),
         ..Default::default()
     };
-    let source = AttachmentSource::Data { bytes, filename: upload.source.name().to_string() };
+    let source = AttachmentSource::Data { bytes, filename };
     timeline.send_attachment(source, mime, config).use_send_queue().await.map_err(|err| err.to_string())
 }

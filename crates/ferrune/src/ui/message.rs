@@ -856,7 +856,10 @@ fn content(s: &State, t: &Theme, view: &RoomView, event: &EventRow, style: &RowS
         }
         Content::Image(media) | Content::Sticker(media) => image(s, t, event, media, false, style, ink),
         Content::Video(media) => image(s, t, event, media, true, style, ink),
-        Content::Audio(media) => player::audio(s, t, view, event, media),
+        Content::Audio(media) => col()
+            .gap(4.0)
+            .child(player::audio(s, t, view, event, media))
+            .children(media.caption.as_ref().map(|caption| rich_text_in(t, caption, ink, style.layout.text()))),
         Content::File(media) => file(t, media),
         Content::Location(shared) => location::content(s, t, view, event, shared),
         Content::LiveLocation(share) => location::live(s, t, view, event, share),
@@ -912,6 +915,17 @@ fn image(s: &State, t: &Theme, event: &EventRow, media: &Media, video: bool, sty
         frame = frame.child(
             el().size(48.0, 48.0).radius(24.0).fill(Color::BLACK.alpha(0.55)).center().child(icon(&icons::PLAY_SOLID, 24.0).color(Color::WHITE)),
         );
+        if let Some(ms) = media.duration_ms {
+            frame = frame.child(
+                el().pin(Some(8.0), None, None, Some(8.0))
+                    .px(6.0)
+                    .h(20.0)
+                    .radius(6.0)
+                    .center()
+                    .fill(Color::BLACK.alpha(0.55))
+                    .child(text(time::length(ms as f64 / 1000.0)).font(font::BODY_XS).color(Color::WHITE)),
+            );
+        }
     }
     let mut column = col().gap(4.0).child(frame);
     if let Some(caption) = &media.caption {
@@ -943,31 +957,34 @@ pub(super) fn file(t: &Theme, media: &Media) -> El {
                 .child(text(media.name.as_ref()).font(font::BODY_MD_SEMI).color(t.text_primary).truncate())
                 .child(text(size).font(font::BODY_SM).color(t.text_secondary)),
         );
+    card = card.child(download_button(t, &format!("download-{}", media.source.key()), media, 32.0));
+    card
+}
+
+/// Asks where to save `media`, and saves it there.
+pub(super) fn download_button(t: &Theme, key: &str, media: &Media, size: f32) -> El {
     let source = media.source.clone();
     let name = media.name.clone();
-    card = card.child(
-        el().key(format!("download-{}", media.source.key()))
-            .role("button")
-            .label("Download")
-            .help("Download")
-            .focusable(true)
-            .cursor(Cursor::Pointer)
-            .size(32.0, 32.0)
-            .radius(16.0)
-            .center()
-            .hover_fill(t.bg_tertiary_hovered)
-            .child(icon(&icons::DOWNLOAD, 20.0).color(t.icon_secondary))
-            .on_press(move |_: &mut State, tx: &mut Tx| {
-                let source = source.clone();
-                let options = rune::FileDialogOptions { file_name: Some(name.to_string()), ..Default::default() };
-                tx.save_file(options, move |s: &mut State, answer, _: &mut Tx| {
-                    if let Ok(Some(path)) = answer {
-                        s.send(Command::SaveMedia { media: source, path });
-                    }
-                });
-            }),
-    );
-    card
+    el().key(key)
+        .role("button")
+        .label("Download")
+        .help("Download")
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .size(size, size)
+        .radius(size / 2.0)
+        .center()
+        .hover_fill(t.bg_tertiary_hovered)
+        .child(icon(&icons::DOWNLOAD, 20.0).color(t.icon_secondary))
+        .on_press(move |_: &mut State, tx: &mut Tx| {
+            let source = source.clone();
+            let options = rune::FileDialogOptions { file_name: Some(name.to_string()), ..Default::default() };
+            tx.save_file(options, move |s: &mut State, answer, _: &mut Tx| {
+                if let Ok(Some(path)) = answer {
+                    s.send(Command::SaveMedia { media: source, path });
+                }
+            });
+        })
 }
 
 /// Formatted message text as Rune rich text blocks.

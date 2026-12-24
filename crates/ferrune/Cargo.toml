@@ -22,6 +22,13 @@ emojis.workspace = true
 robius-location.workspace = true
 ruma.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+
+# AVFoundation reads neither Ogg nor WebM, which voice messages come in.
+[target.'cfg(target_os = "macos")'.dependencies]
+rune = { workspace = true, features = ["ogg-audio"] }
+
 # The updater. Linux packages leave updates to their package manager.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 rune-update.workspace = true
@@ -55,5 +62,5 @@ entitlements = "../../packaging/macos/ferrune.entitlements"
 NSLocationUsageDescription = "Ferrune shares your location in a chat when you choose to."
 NSLocationWhenInUseUsageDescription = "Ferrune shares your location in a chat when you choose to."
 NSCameraUsageDescription = "Ferrune uses the camera for video calls and to scan verification codes."
-NSMicrophoneUsageDescription = "Ferrune uses the microphone for voice and video calls."
+NSMicrophoneUsageDescription = "Ferrune uses the microphone for calls and voice messages."
 NSScreenCaptureUsageDescription = "Ferrune shares your screen in calls when you choose to."

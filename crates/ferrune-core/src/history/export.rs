@@ -943,6 +943,7 @@ pub(super) fn test_media(name: &str) -> Media {
         width: Some(40),
         height: Some(30),
         duration_ms: None,
+        voice: None,
         caption: None,
     }
 }

@@ -27,6 +27,9 @@ getrandom.workspace = true
 linkify.workspace = true
 mime_guess.workspace = true
 imagesize.workspace = true
+image.workspace = true
+ogg.workspace = true
+opus-rs.workspace = true
 jiff.workspace = true
 pulldown-cmark.workspace = true
 ferrune-call.workspace = true
@@ -36,7 +39,7 @@ hex.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]
-image.workspace = true
+rune-audio.workspace = true
 wiremock.workspace = true
 tracing-subscriber.workspace = true
 
