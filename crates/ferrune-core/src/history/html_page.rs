@@ -204,7 +204,7 @@ fn body(out: &mut dyn Write, body: &Body, name: &str) -> io::Result<()> {
         Body::State(line) | Body::Note(line) => write!(out, "<p class=\"note\">{}</p>", escape(line)),
         Body::Undecryptable(why) => {
             write!(out, "<p class=\"note\">{}</p>", escape(&tr!("Unable to decrypt: {reason}", reason = why)))
-        },
+        }
         Body::Redacted => write!(out, "<p class=\"note\">{}</p>", escape(tr!("Message deleted"))),
     }
 }
@@ -408,6 +408,13 @@ mod tests {
         let mut out = Vec::new();
         inline(&mut out, &text).expect("writing to memory");
         assert_eq!(String::from_utf8_lossy(&out), "<b>ab</b><b><i>cd</i></b><i>ef</i>");
+    }
+
+    #[test]
+    fn markup_in_a_sentence_leaves_the_rest_escaped() {
+        let sentence = format!("<i>In</i> the \"thread\" of {SLOT}");
+        let name = format!("<b>{}</b>", escape(&format!("<Ann>{SLOT}")));
+        assert_eq!(markup(&sentence, &name), format!("&lt;i&gt;In&lt;/i&gt; the &quot;thread&quot; of <b>&lt;Ann&gt;{SLOT}</b>"));
     }
 
     #[test]

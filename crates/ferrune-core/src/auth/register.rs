@@ -152,8 +152,7 @@ async fn create_account(
 ) -> Result<(Client, NewStore)> {
     let store = NewStore::create(&attempt.ctx);
     let client = build_client(&attempt.ctx, &account.server, &store.name, &store.passphrase)
-        .await
-        ?;
+        .await?;
     let mut registration = Registration { attempt, client: &client, email: account.email, proof: None, replies };
     let mut auth = None;
     // The stage answered last, and what the server knew about the registration then.
@@ -312,8 +311,7 @@ impl Registration<'_> {
         };
         let versions = self.client.supported_versions().await?;
         let page = get_uiaa_fallback_page::v3::Request::new(stage.clone(), session)
-            .try_into_http_request::<Vec<u8>>(self.client.homeserver().as_str(), SendAccessToken::None, Cow::Owned(versions))
-            ?;
+            .try_into_http_request::<Vec<u8>>(self.client.homeserver().as_str(), SendAccessToken::None, Cow::Owned(versions))?;
         Ok(Stage::Browser { task, url: Arc::from(page.uri().to_string()) })
     }
 

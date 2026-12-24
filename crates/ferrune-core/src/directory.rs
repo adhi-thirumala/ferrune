@@ -287,7 +287,7 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
 }
 
 async fn create(client: &Client, room: NewRoom) -> Result<OwnedRoomId, Problem> {
-    let user_id = |user: &Arc<str>| UserId::parse(&**user).map_err(|err| Problem::verbatim(format!("{user}: {err}")));
+    let user_id = |user: &Arc<str>| UserId::parse(&**user).map_err(|err| problem!(tr!("{problem}: {reason}", problem = user, reason = err)));
     let invite = room.invite.iter().map(user_id).collect::<Result<_, _>>()?;
     let parent = match &room.parent {
         Some(parent) => {
