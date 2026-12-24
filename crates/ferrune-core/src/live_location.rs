@@ -163,15 +163,21 @@ impl Inner {
     }
 
     async fn begin(self: Arc<Self>, room: Arc<str>, duration: Duration) {
-        const CONTEXT: &str = "Couldn't share your live location";
         let Some(room) = self.client.get_room(&room_id(&room)) else { return };
-        if !allowed(&room).await {
-            return self.ctx.error(CONTEXT, "you don't have permission to share it in this room");
-        }
         let until = SystemTime::now() + duration;
-        match room.start_live_location_share(duration.as_millis() as u64, None).await {
+        let started = if allowed(&room).await {
+            let started = room.start_live_location_share(duration.as_millis() as u64, None).await;
+            started.map_err(|err| err.to_string())
+        } else {
+            Err("you don't have permission to share it in this room".into())
+        };
+        match started {
             Ok(response) => self.run(room, response.event_id, until).await,
-            Err(err) => self.ctx.error(CONTEXT, err),
+            Err(err) => {
+                self.ctx.error("Couldn't share your live location", err);
+                // Tells whoever waits for the share that it isn't coming.
+                self.report();
+            }
         }
     }
 
@@ -225,6 +231,7 @@ impl Inner {
         let mut sent: Option<Instant> = None;
         let mut due = Instant::now();
         let mut failures = 0;
+        let mut told = false;
         loop {
             if std::mem::take(&mut look) {
                 match own_beacon(room).await {
@@ -248,7 +255,11 @@ impl Inner {
                     if stopping {
                         match stop_share(room).await {
                             Ok(()) => return,
-                            Err(err) => self.ctx.error("Couldn't stop sharing your live location", err),
+                            // Tried until it works or the share runs out; saying so once is enough.
+                            Err(err) if !std::mem::replace(&mut told, true) => {
+                                self.ctx.error("Couldn't stop sharing your live location", err);
+                            }
+                            Err(err) => warn!("still couldn't stop the live location: {err}"),
                         }
                         due = Instant::now() + MOVING;
                         continue;
