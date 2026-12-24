@@ -6,6 +6,7 @@ use ferrune_core::{
     Command, PollAnswerInput, PollRequest,
     vm::{Content, EventRow, ItemKey, Poll, TimelineRow},
 };
+use ferrune_l10n::{Msg, msg, tr, trn};
 use rune::{Color, Cursor, El, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::Dialog;
 
@@ -34,7 +35,7 @@ pub struct PollDialog {
     pub answers: Vec<AnswerField>,
     pub disclosed: bool,
     pub max_selections: u32,
-    pub error: Option<String>,
+    pub error: Option<Msg>,
 }
 
 /// One option row of the poll dialog.
@@ -59,7 +60,7 @@ pub fn button(t: &Theme, view: &RoomView) -> Option<El> {
     let view_id = view.id.clone();
     let key = if view.is_thread { "thread-poll-button" } else { "poll-button" };
     Some(
-        icon_button(t, key, &icons::POLLS, "Create poll", 32.0)
+        icon_button(t, key, &icons::POLLS, tr!("Create poll"), 32.0)
             .on_press(move |s: &mut State| open_create(s, view_id.clone())),
     )
 }
@@ -200,7 +201,7 @@ pub fn content(_s: &State, t: &Theme, view: &RoomView, event: &EventRow, poll: &
                 text(answer.votes.to_string())
                     .font(font::BODY_SM_MEDIUM)
                     .color(if answer.winner { t.text_accent } else { t.text_secondary })
-                    .help(format!("{} {}", answer.votes, if answer.votes == 1 { "vote" } else { "votes" })),
+                    .help(trn!("{n} vote", "{n} votes", answer.votes)),
             );
         }
         if answer.winner {
@@ -225,13 +226,12 @@ pub fn content(_s: &State, t: &Theme, view: &RoomView, event: &EventRow, poll: &
         }
         card = card.child(line);
     }
-    let votes = |count: u32| if count == 1 { "1 vote".to_owned() } else { format!("{count} votes") };
     let status = if poll.ended {
-        format!("Based on {}", votes(poll.total_votes))
+        trn!("Based on {n} vote", "Based on {n} votes", poll.total_votes)
     } else if poll.disclosed {
-        votes(poll.total_votes)
+        trn!("{n} vote", "{n} votes", poll.total_votes)
     } else {
-        "Results will be visible when the poll is ended".to_owned()
+        tr!("Results will be visible when the poll is ended").to_owned()
     };
     let mut footer = row()
         .w_full()
@@ -243,7 +243,7 @@ pub fn content(_s: &State, t: &Theme, view: &RoomView, event: &EventRow, poll: &
         let view_id = view_id.clone();
         let row_id = event.id.clone();
         footer = footer.child(
-            compound_button(t, &format!("{}-poll-edit", event.id), "Edit poll", Kind::Tertiary, false).on_press(
+            compound_button(t, &format!("{}-poll-edit", event.id), tr!("Edit poll"), Kind::Tertiary, false).on_press(
                 move |s: &mut State, _: &mut Tx| {
                     let Some(event) = find_event(s, &view_id, &row_id).cloned() else { return };
                     edit(s, &view_id, &event);
@@ -256,7 +256,7 @@ pub fn content(_s: &State, t: &Theme, view: &RoomView, event: &EventRow, poll: &
     {
         let view_id = view_id.clone();
         footer = footer.child(
-            compound_button(t, &format!("{}-poll-end", event.id), "End poll", Kind::Tertiary, false).on_press(
+            compound_button(t, &format!("{}-poll-end", event.id), tr!("End poll"), Kind::Tertiary, false).on_press(
                 move |s: &mut State, _: &mut Tx| {
                     if let Some(polls) = polls_mut(s) {
                         polls.dialog = None;
@@ -296,17 +296,17 @@ fn poll_dialog(t: &Theme, poll: &PollDialog, layer: &mut Vec<El>) {
     let mut body = col()
         .gap(12.0)
         .child(
-            col().gap(6.0).child(text("Question").font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(
-                field(t, "poll-question", &poll.question, "Ask a question", font::BODY_MD)
+            col().gap(6.0).child(text(tr!("Question")).font(font::BODY_SM_MEDIUM).color(t.text_primary)).child(
+                field(t, "poll-question", &poll.question, tr!("Ask a question"), font::BODY_MD)
                     .autofocus()
                     .on_edit_opt(|s: &mut State| Some(&mut polls_mut(s)?.dialog.as_mut()?.question)),
             ),
         )
-        .child(text("Options").font(font::BODY_SM_MEDIUM).color(t.text_primary));
+        .child(text(tr!("Options")).font(font::BODY_SM_MEDIUM).color(t.text_primary));
     let mut options = col().gap(8.0);
     for (index, answer) in poll.answers.iter().enumerate() {
         let remove = if poll.answers.len() > 2 {
-            icon_button(t, &format!("poll-option-remove-{index}"), &icons::CLOSE, "Remove option", 32.0).on_press(
+            icon_button(t, &format!("poll-option-remove-{index}"), &icons::CLOSE, tr!("Remove option"), 32.0).on_press(
                 move |s: &mut State, _: &mut Tx| {
                     if let Some(dialog) = polls_mut(s).and_then(|polls| polls.dialog.as_mut())
                         && dialog.answers.len() > 2
@@ -324,7 +324,7 @@ fn poll_dialog(t: &Theme, poll: &PollDialog, layer: &mut Vec<El>) {
                 .gap(8.0)
                 .center_y()
                 .child(
-                    field(t, &format!("poll-option-field-{index}"), &answer.edit, &format!("Option {}", index + 1), font::BODY_MD)
+                    field(t, &format!("poll-option-field-{index}"), &answer.edit, &tr!("Option {number}", number = index + 1), font::BODY_MD)
                         .on_edit_opt(move |s: &mut State| {
                             Some(&mut polls_mut(s)?.dialog.as_mut()?.answers.get_mut(index)?.edit)
                         }),
@@ -333,7 +333,7 @@ fn poll_dialog(t: &Theme, poll: &PollDialog, layer: &mut Vec<El>) {
         );
     }
     let add = if poll.answers.len() < 20 {
-        compound_button(t, "poll-option-add", "Add option", Kind::Tertiary, false).on_press(|s: &mut State, _: &mut Tx| {
+        compound_button(t, "poll-option-add", tr!("Add option"), Kind::Tertiary, false).on_press(|s: &mut State, _: &mut Tx| {
             if let Some(dialog) = polls_mut(s).and_then(|polls| polls.dialog.as_mut())
                 && dialog.answers.len() < 20
             {
@@ -341,7 +341,7 @@ fn poll_dialog(t: &Theme, poll: &PollDialog, layer: &mut Vec<El>) {
             }
         })
     } else {
-        button_disabled(t, "poll-option-add", "Add option", false)
+        button_disabled(t, "poll-option-add", tr!("Add option"), false)
     };
     body = body.child(options).child(row().child(add));
 
@@ -386,22 +386,22 @@ fn poll_dialog(t: &Theme, poll: &PollDialog, layer: &mut Vec<El>) {
             })
     };
     body = body
-        .child(text("Poll type").font(font::BODY_SM_MEDIUM).color(t.text_primary))
-        .child(poll_type("poll-type-open", "Open poll", "People can see the votes as they come in", true))
-        .child(poll_type("poll-type-closed", "Closed poll", "People can see the votes once the poll has ended", false));
-    if let Some(error) = &poll.error {
-        body = body.child(text(error.as_str()).role("alert").font(font::BODY_SM).color(t.text_critical).wrap());
+        .child(text(tr!("Poll type")).font(font::BODY_SM_MEDIUM).color(t.text_primary))
+        .child(poll_type("poll-type-open", tr!("Open poll"), tr!("People can see the votes as they come in"), true))
+        .child(poll_type("poll-type-closed", tr!("Closed poll"), tr!("People can see the votes once the poll has ended"), false));
+    if let Some(error) = poll.error {
+        body = body.child(text(error.tr()).role("alert").font(font::BODY_SM).color(t.text_critical).wrap());
     }
-    let submit_label = if editing { "Save changes" } else { "Create poll" };
+    let submit_label = if editing { tr!("Save changes") } else { tr!("Create poll") };
     body = body.child(
         row()
             .justify_end()
             .gap(8.0)
             .pt(8.0)
-            .child(compound_button(t, "poll-cancel", "Cancel", Kind::Secondary, false).on_press(|s: &mut State, _: &mut Tx| close_dialog(s)))
+            .child(compound_button(t, "poll-cancel", tr!("Cancel"), Kind::Secondary, false).on_press(|s: &mut State, _: &mut Tx| close_dialog(s)))
             .child(compound_button(t, "poll-submit", submit_label, Kind::Primary, false).on_press(submit)),
     );
-    Dialog::new("poll-dialog", if editing { "Edit poll" } else { "Create poll" })
+    Dialog::new("poll-dialog", if editing { tr!("Edit poll") } else { tr!("Create poll") })
         .open(true)
         .body_padded(true)
         .body_scrollable(true)
@@ -415,7 +415,7 @@ fn poll_dialog(t: &Theme, poll: &PollDialog, layer: &mut Vec<El>) {
 fn end_confirm(t: &Theme, confirm: &EndConfirm, layer: &mut Vec<El>) {
     let view = confirm.view.clone();
     let event = confirm.event.clone();
-    Dialog::new("end-poll", "End poll?")
+    Dialog::new("end-poll", tr!("End poll?"))
         .open(true)
         .body_padded(true)
         .width(400.0)
@@ -425,7 +425,7 @@ fn end_confirm(t: &Theme, confirm: &EndConfirm, layer: &mut Vec<El>) {
             col()
                 .gap(16.0)
                 .child(
-                    text("Once you end this poll, no one can vote and the results will be visible to everyone.")
+                    text(tr!("Once you end this poll, no one can vote and the results will be visible to everyone."))
                         .font(font::BODY_MD)
                         .color(t.text_secondary)
                         .wrap(),
@@ -434,8 +434,8 @@ fn end_confirm(t: &Theme, confirm: &EndConfirm, layer: &mut Vec<El>) {
                     row()
                         .justify_end()
                         .gap(8.0)
-                        .child(compound_button(t, "end-poll-cancel", "Cancel", Kind::Secondary, false).on_press(|s: &mut State, _: &mut Tx| close_confirm(s)))
-                        .child(compound_button(t, "end-poll-confirm", "End poll", Kind::Primary, false).on_press(
+                        .child(compound_button(t, "end-poll-cancel", tr!("Cancel"), Kind::Secondary, false).on_press(|s: &mut State, _: &mut Tx| close_confirm(s)))
+                        .child(compound_button(t, "end-poll-confirm", tr!("End poll"), Kind::Primary, false).on_press(
                             move |s: &mut State, _: &mut Tx| {
                                 close_confirm(s);
                                 s.send_in(&view, Command::Poll(PollRequest::End { event: event.clone() }));
@@ -446,22 +446,22 @@ fn end_confirm(t: &Theme, confirm: &EndConfirm, layer: &mut Vec<El>) {
         .build(&t.kit(), layer);
 }
 
-fn validate(question: &str, answers: &[String]) -> Result<(), String> {
+fn validate(question: &str, answers: &[String]) -> Result<(), Msg> {
     if question.is_empty() {
-        return Err("Add a question".into());
+        return Err(msg!("Add a question"));
     }
     if answers.len() < 2 {
-        return Err("Add at least two options".into());
+        return Err(msg!("Add at least two options"));
     }
     if answers.len() > 20 {
-        return Err("You can only have up to 20 options".into());
+        return Err(msg!("You can only have up to 20 options"));
     }
     if answers.iter().any(String::is_empty) {
-        return Err("Poll options can't be empty".into());
+        return Err(msg!("Poll options can't be empty"));
     }
     let mut seen = std::collections::HashSet::new();
     if answers.iter().any(|answer| !seen.insert(answer.to_lowercase())) {
-        return Err("Poll options must be unique".into());
+        return Err(msg!("Poll options must be unique"));
     }
     Ok(())
 }

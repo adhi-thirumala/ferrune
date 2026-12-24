@@ -33,12 +33,14 @@ opus-rs.workspace = true
 jiff.workspace = true
 pulldown-cmark.workspace = true
 ferrune-call.workspace = true
+ferrune-l10n.workspace = true
 sha2.workspace = true
 base64.workspace = true
 hex.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]
+ferrune-l10n = { workspace = true, features = ["testing"] }
 rune-audio.workspace = true
 wiremock.workspace = true
 tracing-subscriber.workspace = true

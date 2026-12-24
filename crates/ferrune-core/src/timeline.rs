@@ -39,6 +39,7 @@ use crate::{
     convert::timeline_row,
     attachments, crypto, drafts,
     engine::{Ctx, Internal, Task},
+    language::converted,
     location, members, message_actions, polls, room_actions, room_admin, stickers,
     threads::{OpenThread, ThreadList},
     vm::{Pagination, RoomDetails, TimelineRow, Typing},
@@ -184,7 +185,7 @@ impl OpenRoom {
         let (ctx, id) = (self.ctx.clone(), self.id.clone());
         let own = self.room.own_user_id().to_owned();
         let can_redact_others = can_redact_others(&self.room, &own).await;
-        let (rows, mut diffs) = rows(&timeline, own, can_redact_others).await;
+        let (rows, mut diffs) = rows(&ctx, &timeline, own, can_redact_others).await;
         let mut marker = timeline.subscribe_fully_read_event_id();
         ctx.emit(Event::TimelineOpened {
             room: id.clone(),
@@ -636,7 +637,7 @@ pub(crate) async fn watch_items(
     can_redact_others: bool,
     event: TimelineEvent,
 ) -> Task {
-    let (values, mut diffs) = rows(timeline, own, can_redact_others).await;
+    let (values, mut diffs) = rows(&ctx, timeline, own, can_redact_others).await;
     ctx.emit(event(id.clone(), vec![VectorDiff::Reset { values }]));
     ctx.tasks().task(async move {
         while let Some(diffs) = diffs.next().await {
@@ -647,14 +648,15 @@ pub(crate) async fn watch_items(
 
 /// `timeline`'s items as view models, and their changes from then on.
 async fn rows(
+    ctx: &Ctx,
     timeline: &Timeline,
     own: OwnedUserId,
     can_redact_others: bool,
 ) -> (Vector<Arc<TimelineRow>>, impl Stream<Item = Vec<VectorDiff<Arc<TimelineRow>>>> + Send + Unpin + use<>) {
     let (items, stream) = timeline.subscribe().await;
     let convert = move |item: Arc<TimelineItem>| Arc::new(timeline_row(&item, &own, can_redact_others));
-    let rows = items.into_iter().map(&convert).collect();
-    (rows, stream.map(move |diffs| diffs.into_iter().map(|diff| diff.map(&convert)).collect()))
+    let (rows, changes) = converted(items, stream, ctx.language(), convert);
+    (rows, Box::pin(changes))
 }
 
 /// Reports once a message of the user's own is on its way in the live timeline, whatever sent

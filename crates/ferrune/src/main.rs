@@ -22,6 +22,7 @@ mod update;
 use std::sync::Arc;
 
 use ferrune_core::{Command, Config, Engine, Event};
+use ferrune_l10n::Language;
 use rune::{App, AppSpec, Tx, WindowHandle, dirs::AppDirs, prefs::Prefs};
 
 use crate::{
@@ -52,7 +53,7 @@ fn main() {
         poll: Some(ui::poll),
         setup: Some(State::setup),
         scenes: ui::scenes::SCENES,
-        ..AppSpec::new("Ferrune", (1280.0, 820.0), || State::new(None, Desktop::new(Prefs::memory(), "logs".into())), ui::view)
+        ..AppSpec::new("Ferrune", (1280.0, 820.0), snapshot, ui::view)
     };
     let mut app = App::new(spec).on_popup_menu(|s: &mut State, menu, _: &mut Tx| s.popup_menu = Some(menu));
     if headless {
@@ -62,6 +63,8 @@ fn main() {
 
     let handle = app.handle();
     let mut desktop = Desktop::new(Prefs::open(APP_ID), dirs.logs().to_owned());
+    desktop.system_language = Language::preferred(rune::system_languages());
+    desktop.apply_language();
     desktop.attach(handle.clone());
     app = app
         .keep_running()
@@ -118,6 +121,15 @@ fn main() {
         }
     });
     app.run();
+}
+
+/// What a headless run starts from: English, whatever the system speaks, or the language whose tag
+/// is in `FERRUNE_LANG`.
+fn snapshot() -> State {
+    let mut desktop = Desktop::new(Prefs::memory(), "logs".into());
+    desktop.prefs.language = std::env::var("FERRUNE_LANG").ok().and_then(|tag| Language::from_tag(&tag));
+    desktop.apply_language();
+    State::new(None, desktop)
 }
 
 fn device_name() -> String {

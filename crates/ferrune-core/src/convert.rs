@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use ferrune_l10n::tr;
 use matrix_sdk::{
     Room, RoomState,
     notification_settings::RoomNotificationMode,
@@ -286,19 +287,19 @@ fn convert_content_with(
             let who = change.display_name().unwrap_or_else(|| change.user_id().localpart().to_owned());
             let actor = profile_name(profile, sender);
             let text = match change.change() {
-                Some(MembershipChange::Joined | MembershipChange::InvitationAccepted) => format!("{who} joined the room"),
-                Some(MembershipChange::Left) => format!("{who} left the room"),
-                Some(MembershipChange::Banned | MembershipChange::KickedAndBanned) => format!("{actor} banned {who}"),
-                Some(MembershipChange::Unbanned) => format!("{actor} unbanned {who}"),
-                Some(MembershipChange::Kicked) => format!("{actor} removed {who}"),
-                Some(MembershipChange::Invited) => format!("{actor} invited {who}"),
-                Some(MembershipChange::InvitationRejected) => format!("{who} rejected the invitation"),
-                Some(MembershipChange::InvitationRevoked) => format!("{actor} revoked the invitation for {who}"),
-                Some(MembershipChange::Knocked) => format!("{who} requested to join"),
-                Some(MembershipChange::KnockAccepted) => format!("{actor} allowed {who} to join"),
-                Some(MembershipChange::KnockRetracted) => format!("{who} cancelled their request to join"),
-                Some(MembershipChange::KnockDenied) => format!("{actor} rejected {who}'s request to join"),
-                _ => format!("{who} changed their membership"),
+                Some(MembershipChange::Joined | MembershipChange::InvitationAccepted) => tr!("{who} joined the room", who),
+                Some(MembershipChange::Left) => tr!("{who} left the room", who),
+                Some(MembershipChange::Banned | MembershipChange::KickedAndBanned) => tr!("{actor} banned {who}", actor, who),
+                Some(MembershipChange::Unbanned) => tr!("{actor} unbanned {who}", actor, who),
+                Some(MembershipChange::Kicked) => tr!("{actor} removed {who}", actor, who),
+                Some(MembershipChange::Invited) => tr!("{actor} invited {who}", actor, who),
+                Some(MembershipChange::InvitationRejected) => tr!("{who} rejected the invitation", who),
+                Some(MembershipChange::InvitationRevoked) => tr!("{actor} revoked the invitation for {who}", actor, who),
+                Some(MembershipChange::Knocked) => tr!("{who} requested to join", who),
+                Some(MembershipChange::KnockAccepted) => tr!("{actor} allowed {who} to join", actor, who),
+                Some(MembershipChange::KnockRetracted) => tr!("{who} cancelled their request to join", who),
+                Some(MembershipChange::KnockDenied) => tr!("{actor} rejected {who}'s request to join", actor, who),
+                _ => tr!("{who} changed their membership", who),
             };
             Content::State { kind: StateKind::Membership, text: text.into() }
         }
@@ -307,15 +308,17 @@ fn convert_content_with(
             let (kind, text) = match (change.displayname_change(), change.avatar_url_change()) {
                 (Some(name), _) => {
                     let text = match (&name.old, &name.new) {
-                        (Some(old), Some(new)) => format!("{old} changed their display name to {new}"),
-                        (None, Some(new)) => format!("{who} set their display name to {new}"),
-                        (Some(old), None) => format!("{old} removed their display name"),
-                        (None, None) => format!("{who} changed their display name"),
+                        (Some(old), Some(new)) => tr!("{old} changed their display name to {new}", old, new),
+                        (None, Some(new)) => tr!("{who} set their display name to {new}", who, new),
+                        (Some(old), None) => tr!("{old} removed their display name", old),
+                        (None, None) => tr!("{who} changed their display name", who),
                     };
                     (StateKind::DisplayName, text)
                 }
-                (None, Some(_)) => (StateKind::Avatar, format!("{} changed their profile picture", profile_name(profile, sender))),
-                (None, None) => (StateKind::Other, format!("{who} updated their profile")),
+                (None, Some(_)) => {
+                    (StateKind::Avatar, tr!("{who} changed their profile picture", who = profile_name(profile, sender)))
+                }
+                (None, None) => (StateKind::Other, tr!("{who} updated their profile", who)),
             };
             Content::State { kind, text: text.into() }
         }
@@ -382,22 +385,22 @@ fn state_text(actor: &str, change: &AnyOtherStateEventContentChange) -> String {
     use AnyOtherStateEventContentChange as C;
     use matrix_sdk::ruma::events::StateEventContentChange::Original;
     match change {
-        C::RoomCreate(_) => format!("{actor} created the room"),
-        C::RoomName(Original { content, .. }) => format!("{actor} changed the room name to {}", content.name),
-        C::RoomTopic(Original { content, .. }) => format!("{actor} changed the topic to \"{}\"", content.topic),
-        C::RoomAvatar(_) => format!("{actor} changed the room avatar"),
-        C::RoomEncryption(_) => "Messages in this room are end-to-end encrypted".into(),
-        C::RoomJoinRules(_) => format!("{actor} changed who can join this room"),
-        C::RoomHistoryVisibility(_) => format!("{actor} changed who can read history"),
-        C::RoomGuestAccess(_) => format!("{actor} changed guest access"),
-        C::RoomPowerLevels(_) => format!("{actor} changed the power levels"),
-        C::RoomPinnedEvents(_) => format!("{actor} changed the pinned messages"),
-        C::RoomCanonicalAlias(_) => format!("{actor} changed the room address"),
-        C::RoomTombstone(_) => "This room has been replaced and is no longer active".into(),
-        C::RoomServerAcl(_) => format!("{actor} changed the server access list"),
-        C::RoomThirdPartyInvite(_) => format!("{actor} sent an invitation"),
-        C::SpaceChild(_) | C::SpaceParent(_) => format!("{actor} changed the space"),
-        _ => format!("{actor} changed the room settings"),
+        C::RoomCreate(_) => tr!("{actor} created the room", actor),
+        C::RoomName(Original { content, .. }) => tr!("{actor} changed the room name to {name}", actor, name = content.name),
+        C::RoomTopic(Original { content, .. }) => tr!("{actor} changed the topic to \"{topic}\"", actor, topic = content.topic),
+        C::RoomAvatar(_) => tr!("{actor} changed the room avatar", actor),
+        C::RoomEncryption(_) => tr!("Messages in this room are end-to-end encrypted").into(),
+        C::RoomJoinRules(_) => tr!("{actor} changed who can join this room", actor),
+        C::RoomHistoryVisibility(_) => tr!("{actor} changed who can read history", actor),
+        C::RoomGuestAccess(_) => tr!("{actor} changed guest access", actor),
+        C::RoomPowerLevels(_) => tr!("{actor} changed the power levels", actor),
+        C::RoomPinnedEvents(_) => tr!("{actor} changed the pinned messages", actor),
+        C::RoomCanonicalAlias(_) => tr!("{actor} changed the room address", actor),
+        C::RoomTombstone(_) => tr!("This room has been replaced and is no longer active").into(),
+        C::RoomServerAcl(_) => tr!("{actor} changed the server access list", actor),
+        C::RoomThirdPartyInvite(_) => tr!("{actor} sent an invitation", actor),
+        C::SpaceChild(_) | C::SpaceParent(_) => tr!("{actor} changed the space", actor),
+        _ => tr!("{actor} changed the room settings", actor),
     }
 }
 

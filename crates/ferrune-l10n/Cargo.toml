@@ -1,0 +1,21 @@
+[package]
+name = "ferrune-l10n"
+description = "Ferrune's languages: message lookup, plural rules, dates and the translations themselves."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# `isolate`, which gives a test thread a language of its own.
+testing = []
+
+[dependencies]
+jiff.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+ferrune-l10n = { path = ".", features = ["testing"] }
+
+[lints]
+workspace = true

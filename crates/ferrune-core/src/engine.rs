@@ -20,7 +20,7 @@ use matrix_sdk::{
 };
 use matrix_sdk_ui::sync_service::{self, SyncService};
 use tokio::{
-    sync::{mpsc, oneshot},
+    sync::{mpsc, oneshot, watch},
     task::AbortHandle,
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
@@ -56,6 +56,8 @@ pub(crate) struct Ctx {
     pub drafts: crate::drafts::Drafts,
     /// Shared by every session of this engine, so a re-login keeps the person's choice.
     privacy: Arc<PrivacyState>,
+    /// Signals that the app's language changed, across sessions as well.
+    language: watch::Sender<()>,
 }
 
 impl Ctx {
@@ -69,6 +71,7 @@ impl Ctx {
             tasks: Tasks::default(),
             drafts: Default::default(),
             privacy: self.privacy.clone(),
+            language: self.language.clone(),
         })
     }
 
@@ -79,6 +82,15 @@ impl Ctx {
 
     fn set_privacy(&self, privacy: Privacy) {
         self.privacy.set(privacy);
+    }
+
+    /// Notified each time the app's language changes from now on.
+    pub fn language(&self) -> watch::Receiver<()> {
+        self.language.subscribe()
+    }
+
+    pub fn language_changed(&self) {
+        self.language.send_replace(());
     }
 
     /// Where to spawn work. Returns an owned handle, so the spawned future can take `ctx`.
@@ -301,6 +313,7 @@ pub(crate) async fn run(config: Config, sink: Sink, mut inbox: mpsc::UnboundedRe
         tasks: Tasks::default(),
         drafts: Default::default(),
         privacy: Arc::new(PrivacyState::new()),
+        language: watch::Sender::default(),
     });
     let mut phase = Phase::LoggedOut;
     let mut lookups = auth::Lookups::default();
@@ -416,6 +429,13 @@ async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, lookups: &mut auth::Lookups, 
                 && let Some(open) = &mut session.open
             {
                 open.privacy_changed();
+            }
+        }
+        Command::LanguageChanged => {
+            // Timelines and thread lists follow this by themselves.
+            ctx.language_changed();
+            if let Phase::Active(session) = phase {
+                session.rooms.language_changed();
             }
         }
         command => {
@@ -683,6 +703,7 @@ pub(crate) fn test_ctx(sink: Sink) -> Arc<Ctx> {
         tasks: Tasks::default(),
         drafts: Default::default(),
         privacy: Arc::new(PrivacyState::new()),
+        language: watch::Sender::default(),
     })
 }
 

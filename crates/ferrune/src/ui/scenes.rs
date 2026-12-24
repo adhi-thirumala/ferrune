@@ -311,6 +311,10 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("settings-preferences", |s| settings(s, Tab::Preferences)),
+    ("settings-language", |s| {
+        settings(s, Tab::Preferences);
+        session(s).settings.as_mut().expect("settings scene").language_open = true;
+    }),
     ("settings-security", |s| settings(s, Tab::Security)),
     ("settings-help", |s| settings(s, Tab::Help)),
     ("settings-password", |s| {
@@ -2163,6 +2167,7 @@ fn settings(s: &mut State, tab: Tab) {
         keyword: TextEdit::default(),
         sans_font: TextEdit::new(system_font.as_str()),
         mono_font: TextEdit::new(monospace_font.as_str()),
+        language_open: false,
         form: None,
         busy: None,
         error: None,

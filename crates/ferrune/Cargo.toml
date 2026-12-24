@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 ferrune-core.workspace = true
+ferrune-l10n.workspace = true
 rune.workspace = true
 rune-notify.workspace = true
 rune-kit.workspace = true
@@ -39,6 +40,7 @@ base64.workspace = true
 rune-update = { workspace = true, features = ["win-install"] }
 
 [dev-dependencies]
+ferrune-l10n = { workspace = true, features = ["testing"] }
 rune-update = { workspace = true, features = ["packaging"] }
 base64.workspace = true
 tempfile.workspace = true

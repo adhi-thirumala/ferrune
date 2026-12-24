@@ -11,6 +11,7 @@ use std::{
 };
 
 use ferrune_core::{Command, Notify};
+use ferrune_l10n::Language;
 use rune::{
     AppHandle, ColorScheme, ImageLimits, LoginItemStatus, Taskbar, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, Tx,
     WindowHandle, WindowPlacement, prefs::Prefs,
@@ -60,7 +61,11 @@ const FORMAT_BAR: &str = "composer.format_bar";
 const SPELLCHECK: &str = "composer.spellcheck";
 const SPELL_LANGUAGES: &str = "composer.spellcheck_languages";
 const DIRECTORY_SERVERS: &str = "directory.servers";
+const LANGUAGE: &str = "interface.language";
 const PLACEMENT: &str = "window.placement";
+
+/// "System default" among language tags, in the saved preferences and the picker.
+pub const SYSTEM_LANGUAGE: &str = "system";
 
 /// [`WindowPlacement`] as a plain tuple `Prefs` can store.
 type SavedPlacement = ((i32, i32), (u32, u32), f64, bool, bool, Option<((i32, i32), (u32, u32))>);
@@ -155,6 +160,8 @@ impl TimeFormatChoice {
 /// Settings kept on this computer rather than in the Matrix account.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Preferences {
+    /// The interface's language; `None` follows the system's.
+    pub language: Option<Language>,
     pub theme: ThemeChoice,
     pub font_size: u8,
     /// Show OS notifications for new messages.
@@ -211,6 +218,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            language: None,
             theme: ThemeChoice::System,
             font_size: DEFAULT_FONT_SIZE,
             notifications: true,
@@ -288,6 +296,9 @@ fn family_list(name: &str, fallback: &str) -> String {
 
 pub struct Desktop {
     pub prefs: Preferences,
+    /// The language "System default" stands for. English until [`crate::main`] asks the system,
+    /// so tests and snapshots don't depend on the computer they run on.
+    pub system_language: Language,
     /// Bumped on every preference change, so cached virtual rows rebuild in the new style.
     pub revision: u64,
     store: Arc<Mutex<Prefs>>,
@@ -311,6 +322,7 @@ impl Desktop {
     pub fn new(store: Prefs, logs: PathBuf) -> Self {
         let defaults = Preferences::default();
         let prefs = Preferences {
+            language: store.get::<String>(LANGUAGE).as_deref().and_then(Language::from_tag),
             theme: match store.get::<String>(THEME).as_deref() {
                 Some("light") => ThemeChoice::Light,
                 Some("dark") => ThemeChoice::Dark,
@@ -367,6 +379,7 @@ impl Desktop {
         });
         Self {
             prefs,
+            system_language: Language::English,
             revision: 0,
             store: Arc::new(Mutex::new(store)),
             placement,
@@ -411,11 +424,24 @@ impl Desktop {
         tx.set_font_families(self.prefs.sans_families(), self.prefs.mono_families());
     }
 
+    /// Makes the chosen language, or the system's, the one the process speaks.
+    pub fn apply_language(&self) {
+        let language = self.prefs.language.unwrap_or(self.system_language);
+        ferrune_l10n::set_language(language);
+        // Han characters look different in Japanese and Chinese.
+        rune::text::set_language(Some(language.tag()));
+        // Rune's menu in text fields names the spellcheck dictionaries, where the system can.
+        rune::labels::set_locale(language.tag());
+    }
+
     /// Changes the preferences and saves the keys that changed, off the UI thread.
     pub fn update(&mut self, change: impl FnOnce(&mut Preferences), tx: &mut Tx) {
         let old = self.prefs.clone();
         change(&mut self.prefs);
         self.revision = self.revision.wrapping_add(1);
+        if old.language != self.prefs.language {
+            self.apply_language();
+        }
         let new = &self.prefs;
         if old.theme != new.theme {
             tx.set_color_scheme(new.theme.scheme());
@@ -428,6 +454,9 @@ impl Desktop {
             tx.set_font_families(new.sans_families(), new.mono_families());
         }
         let mut writes: Vec<(&'static str, Saved)> = Vec::new();
+        if old.language != new.language {
+            writes.push((LANGUAGE, Saved::Text(new.language.map_or(SYSTEM_LANGUAGE, Language::tag))));
+        }
         if old.theme != new.theme {
             writes.push((THEME, Saved::Text(new.theme.name())));
         }
