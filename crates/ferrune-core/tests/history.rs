@@ -257,8 +257,13 @@ fn exports_every_format_and_defuses_hostile_content() {
     let lower = html.to_lowercase();
     assert!(!lower.contains("<script"), "no scripts, whoever wrote them");
     for tag in html.split('<').skip(1).filter_map(|tag| tag.split('>').next()) {
-        assert!(!tag.contains(" on") && !tag.contains("javascript:"), "an active tag: <{tag}>");
-        assert!(!tag.contains(".."), "a path out of the export: <{tag}>");
+        // Quoted values and what is around them, by turns.
+        let parts: Vec<_> = tag.split('"').collect();
+        assert!(parts.iter().step_by(2).all(|names| !names.contains(" on")), "an event handler: <{tag}>");
+        for pair in parts.windows(2).filter(|pair| pair[0].ends_with("href=") || pair[0].ends_with("src=")) {
+            let safe = ["#m", "attachments/", "https://"].iter().any(|start| pair[1].starts_with(start));
+            assert!(safe && !pair[1].contains("/.."), "an address out of the export: <{tag}>");
+        }
     }
     for expected in [
         "Who brings the cake?", "I will bring it", "(edited)", "Thanks!", "🎂", "Message deleted", "1 reply in thread",
