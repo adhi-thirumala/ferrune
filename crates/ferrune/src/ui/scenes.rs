@@ -3,7 +3,7 @@
 use std::{collections::{HashMap, HashSet}, sync::Arc};
 
 use ferrune_core::{
-    AccountInfo, Brand, BrowserTask, CrossSigning, Device, DirectoryNetwork, EmailNeed, IdentityChange, IdentityProvider, JoinRequest,
+    AccountInfo, AccountManager, Brand, BrowserTask, CrossSigning, Device, DirectoryNetwork, EmailNeed, IdentityChange, IdentityProvider, JoinRequest,
     JoinRule, LinkPreview, Moderation, Policy, PublicRoom, PushSettings, RegisterFailure, RegisterField, ResetTicket,
     Role, RoomMember, RoomNetworkChoice, RoomPreview, RoomTypeFilterChoice, ServerInfo, SpaceCandidate, SpaceChild,
     SpaceHome, SpaceLeaveRoom, SpaceSummary, Stage, StagedFile, Sticker, StickerPack, StickerUsage, SyncStatus, ThreadReply,
@@ -296,6 +296,10 @@ pub const SCENES: &[Scene] = &[
     }),
     ("settings-account", |s| settings(s, Tab::Account)),
     ("settings-sessions", |s| settings(s, Tab::Sessions)),
+    ("settings-sessions-provider", |s| {
+        settings(s, Tab::Sessions);
+        session(s).settings_data.account.as_mut().expect("settings scene").manager = AccountManager::Provider { page: true };
+    }),
     ("settings-notifications", |s| settings(s, Tab::Notifications)),
     ("settings-appearance", |s| settings(s, Tab::Appearance)),
     ("settings-appearance-fonts", |s| {
@@ -2139,8 +2143,7 @@ fn settings(s: &mut State, tab: Tab) {
     session.settings_data = SettingsData {
         account: Some(AccountInfo {
             homeserver: "https://matrix.example.org/".into(),
-            oauth: false,
-            account_page: false,
+            manager: AccountManager::Homeserver,
             can_change_password: true,
             cross_signing: CrossSigning { master: true, self_signing: true, user_signing: true },
         }),

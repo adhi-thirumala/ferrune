@@ -1362,6 +1362,7 @@ msgstr "Impossible de charger plus de fichiers : {error}"
 #: crates/ferrune/src/ui/room_settings/leave.rs
 #: crates/ferrune/src/ui/search.rs
 #: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/settings/account.rs
 #: crates/ferrune/src/ui/settings/updates.rs
 #: crates/ferrune/src/ui/update.rs
 msgid "Try again"
@@ -4675,6 +4676,10 @@ msgid "Your homeserver doesn't allow changing the password here."
 msgstr "Votre serveur d’accueil n’autorise pas la modification du mot de passe ici."
 
 #: crates/ferrune/src/ui/settings/account.rs
+msgid "Couldn't check how your homeserver manages accounts."
+msgstr "Impossible de vérifier comment votre serveur d’accueil gère les comptes."
+
+#: crates/ferrune/src/ui/settings/account.rs
 msgid "The new passwords don't match"
 msgstr "Les nouveaux mots de passe ne correspondent pas"
 
@@ -5507,6 +5512,10 @@ msgid "Sign out of {n} other session"
 msgid_plural "Sign out of {n} other sessions"
 msgstr[0] "Déconnecter {n} autre session"
 msgstr[1] "Déconnecter {n} autres sessions"
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Manage sessions"
+msgstr "Gérer les sessions"
 
 #: crates/ferrune/src/ui/settings/sessions.rs
 msgid "Verified session"

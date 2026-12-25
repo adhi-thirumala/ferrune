@@ -1367,6 +1367,7 @@ msgstr "Nie udało się wczytać więcej plików: {error}"
 #: crates/ferrune/src/ui/room_settings/leave.rs
 #: crates/ferrune/src/ui/search.rs
 #: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/settings/account.rs
 #: crates/ferrune/src/ui/settings/updates.rs
 #: crates/ferrune/src/ui/update.rs
 msgid "Try again"
@@ -4701,6 +4702,10 @@ msgid "Your homeserver doesn't allow changing the password here."
 msgstr "Twój serwer domowy nie pozwala na zmianę hasła tutaj."
 
 #: crates/ferrune/src/ui/settings/account.rs
+msgid "Couldn't check how your homeserver manages accounts."
+msgstr "Nie udało się sprawdzić, jak twój serwer domowy zarządza kontami."
+
+#: crates/ferrune/src/ui/settings/account.rs
 msgid "The new passwords don't match"
 msgstr "Nowe hasła nie są takie same"
 
@@ -5534,6 +5539,10 @@ msgid_plural "Sign out of {n} other sessions"
 msgstr[0] "Wyloguj {n} inną sesję"
 msgstr[1] "Wyloguj {n} inne sesje"
 msgstr[2] "Wyloguj {n} innych sesji"
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Manage sessions"
+msgstr "Zarządzaj sesjami"
 
 #: crates/ferrune/src/ui/settings/sessions.rs
 msgid "Verified session"

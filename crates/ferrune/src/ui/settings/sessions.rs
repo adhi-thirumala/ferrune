@@ -3,11 +3,15 @@
 
 use std::sync::Arc;
 
-use ferrune_core::{AccountPage, Command, Device, SettingsOp, SettingsRequest, vm::DeviceTrust};
+use ferrune_core::{AccountManager, AccountPage, Command, Device, SettingsOp, SettingsRequest, vm::DeviceTrust};
 use ferrune_l10n::{tr, trn};
 use rune::{El, TextEdit, Tx, col, el, icon, row, text};
 
-use super::{Form, SettingsView, account::take_secret, description, form_actions, form_heading, form_mut, request, section, set_form};
+use super::{
+    Form, SettingsView,
+    account::{external, take_secret, unknown_manager},
+    description, form_actions, form_heading, form_mut, request, section, set_form,
+};
 use crate::{
     app::{Dialog, Session, State},
     icons,
@@ -23,7 +27,7 @@ pub(super) fn view(session: &Session, view: &SettingsView, t: &Theme) -> El {
     let Some(devices) = &session.settings_data.devices else {
         return col().child(section(t, tr!("Current session")).child(description(t, tr!("Loading your sessions…"))));
     };
-    let oauth = session.settings_data.account.as_ref().is_some_and(|info| info.oauth);
+    let manager = session.settings_data.account.as_ref().map(|info| info.manager);
     // Verifying another session needs this one to be trusted first.
     let can_verify_others = session.security.trust == DeviceTrust::Verified;
     let busy = view.busy.is_some();
@@ -34,7 +38,7 @@ pub(super) fn view(session: &Session, view: &SettingsView, t: &Theme) -> El {
     ));
     let other_ids: Box<[Arc<str>]> = devices.iter().filter(|d| !d.current).map(|d| d.id.clone()).collect();
     for device in devices.iter() {
-        let card = device_card(t, device, oauth, can_verify_others, busy);
+        let card = device_card(t, device, manager, can_verify_others, busy);
         if device.current {
             current = current.child(card);
         } else {
@@ -43,17 +47,26 @@ pub(super) fn view(session: &Session, view: &SettingsView, t: &Theme) -> El {
     }
     if other_ids.is_empty() {
         others = others.child(description(t, tr!("You're not signed in anywhere else.")));
-    } else if !oauth && !busy {
-        let count = other_ids.len();
-        others = others.child(
-            button(t, "settings-sign-out-others", &trn!("Sign out of {n} other session", "Sign out of {n} other sessions", count), Kind::Destructive, false)
-                .on_press(move |s: &mut State| set_form(s, Some(Form::SignOut { devices: other_ids.clone(), password: None }))),
-        );
+    } else {
+        match manager {
+            Some(AccountManager::Homeserver) if !busy => {
+                let count = other_ids.len();
+                others = others.child(
+                    button(t, "settings-sign-out-others", &trn!("Sign out of {n} other session", "Sign out of {n} other sessions", count), Kind::Destructive, false)
+                        .on_press(move |s: &mut State| set_form(s, Some(Form::SignOut { devices: other_ids.clone(), password: None }))),
+                );
+            }
+            Some(AccountManager::Provider { page: true }) => {
+                others = others.child(external(t, "settings-manage-sessions", tr!("Manage sessions"), Kind::Secondary, AccountPage::Sessions));
+            }
+            Some(AccountManager::Unknown) => others = others.child(unknown_manager(t)),
+            _ => {}
+        }
     }
     col().child(current).child(others)
 }
 
-fn device_card(t: &Theme, device: &Device, oauth: bool, can_verify_others: bool, busy: bool) -> El {
+fn device_card(t: &Theme, device: &Device, manager: Option<AccountManager>, can_verify_others: bool, busy: bool) -> El {
     let name = device.name.as_deref().unwrap_or(&device.id);
     let (badge_icon, badge, badge_color) = if device.verified {
         (&icons::VERIFIED, tr!("Verified session"), t.text_success)
@@ -114,14 +127,19 @@ fn device_card(t: &Theme, device: &Device, oauth: bool, can_verify_others: bool,
                 session.dialog = Some(Dialog::ConfirmLogout);
             }
         }));
-    } else if oauth {
-        actions = actions.child(button(t, &format!("settings-sign-out-{id}"), tr!("Sign out"), Kind::Tertiary, false).on_press(move |s: &mut State| {
-            s.send(Command::Settings(SettingsRequest::AccountPage(AccountPage::SignOut(id.clone()))))
-        }));
-    } else if !busy {
-        actions = actions.child(button(t, &format!("settings-sign-out-{id}"), tr!("Sign out"), Kind::Tertiary, false).on_press(move |s: &mut State| {
-            set_form(s, Some(Form::SignOut { devices: Box::new([id.clone()]), password: None }))
-        }));
+    } else {
+        let key = format!("settings-sign-out-{id}");
+        match manager {
+            Some(AccountManager::Provider { .. }) => {
+                actions = actions.child(external(t, &key, tr!("Sign out"), Kind::Tertiary, AccountPage::SignOut(id)));
+            }
+            Some(AccountManager::Homeserver) if !busy => {
+                actions = actions.child(button(t, &key, tr!("Sign out"), Kind::Tertiary, false).on_press(move |s: &mut State| {
+                    set_form(s, Some(Form::SignOut { devices: Box::new([id.clone()]), password: None }))
+                }));
+            }
+            _ => {}
+        }
     }
     row()
         .key(format!("settings-session-{}", device.id))
@@ -200,4 +218,63 @@ fn sign_out(s: &mut State, _: &mut Tx) {
     }
     let sign_out = SettingsRequest::SignOutDevices { devices: devices.clone(), password: password.as_mut().map(take_secret) };
     request(s, SettingsOp::SignOut, sign_out);
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Env, Runtime, a11y::Action, prefs::Prefs};
+
+    use super::*;
+    use crate::{
+        desktop::Desktop,
+        ui::{self, scenes::SCENES},
+    };
+
+    /// The sessions tab of an account under `manager`.
+    fn sessions(manager: AccountManager) -> Runtime<State> {
+        let mut state = State::new(None, Desktop::new(Prefs::memory(), "logs".into()));
+        SCENES.iter().find(|(name, _)| *name == "settings-sessions").expect("scene").1(&mut state);
+        let session = state.session_mut().expect("signed in");
+        session.settings_data.account.as_mut().expect("account details").manager = manager;
+        let mut rt = Runtime::new(state, ui::view, (1280.0, 820.0), Env { system_dark: false, scale: 1.0 });
+        rt.frame(0.0);
+        rt
+    }
+
+    fn press(rt: &mut Runtime<State>, key: &str) -> bool {
+        let pressed = rt.accessibility_action(key, Action::Click, None);
+        rt.frame(0.0);
+        pressed
+    }
+
+    fn asks_to_sign_out(rt: &Runtime<State>) -> bool {
+        rt.elements().iter().any(|e| e.key.as_deref() == Some("settings-form-submit"))
+    }
+
+    #[test]
+    fn homeservers_sign_sessions_out_in_the_app() {
+        for button in ["settings-sign-out-PHONEXYZ", "settings-sign-out-others"] {
+            let mut rt = sessions(AccountManager::Homeserver);
+            assert!(!press(&mut rt, "settings-manage-sessions"));
+            assert!(press(&mut rt, button) && asks_to_sign_out(&rt), "{button}");
+        }
+    }
+
+    #[test]
+    fn account_providers_sign_sessions_out_on_their_page() {
+        let mut rt = sessions(AccountManager::Provider { page: true });
+        assert!(!press(&mut rt, "settings-sign-out-others"), "the server can't do that");
+        for button in ["settings-sign-out-PHONEXYZ", "settings-manage-sessions"] {
+            assert!(press(&mut rt, button) && !asks_to_sign_out(&rt), "{button}");
+        }
+    }
+
+    #[test]
+    fn nothing_is_signed_out_before_knowing_how() {
+        let mut rt = sessions(AccountManager::Unknown);
+        for button in ["settings-sign-out-PHONEXYZ", "settings-sign-out-others", "settings-manage-sessions"] {
+            assert!(!press(&mut rt, button), "{button}");
+        }
+        assert!(press(&mut rt, "settings-reload"));
+    }
 }

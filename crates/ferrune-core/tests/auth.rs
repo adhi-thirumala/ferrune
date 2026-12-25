@@ -22,8 +22,8 @@ use std::{
 };
 
 use ferrune_core::{
-    AuthRequest, AuthUpdate, Brand, BrowserTask, Command, EmailNeed, NewAccount, PROVIDER_ICON, RegisterFailure, RegisterField,
-    ResetTicket, ServerInfo, Stage, StageReply, UsernameCheck, Zeroizing,
+    AccountManager, AccountPage, AuthRequest, AuthUpdate, Brand, BrowserTask, Command, EmailNeed, NewAccount, PROVIDER_ICON,
+    RegisterFailure, RegisterField, ResetTicket, ServerInfo, SettingsOp, SettingsRequest, Stage, StageReply, UsernameCheck, Zeroizing,
 };
 use serde_json::{Value, json};
 use support::{Device, HOMESERVER, User};
@@ -196,6 +196,40 @@ impl Homeserver {
             let (status, body) = respond(request.body_json().expect("a JSON body"));
             ResponseTemplate::new(status).set_body_json(body)
         }));
+    }
+
+    /// Leaves accounts to an OAuth provider at the same address.
+    fn delegate_auth(&self, prompts: Value) {
+        let url = self.url();
+        self.reply("GET", "/_matrix/client/v1/auth_metadata", 200, json!({
+            "issuer": url,
+            "authorization_endpoint": format!("{url}authorize"),
+            "token_endpoint": format!("{url}token"),
+            "registration_endpoint": format!("{url}clients"),
+            "revocation_endpoint": format!("{url}revoke"),
+            "account_management_uri": format!("{url}account"),
+            "response_types_supported": ["code"],
+            "response_modes_supported": ["query", "fragment"],
+            "grant_types_supported": ["authorization_code", "refresh_token"],
+            "code_challenge_methods_supported": ["S256"],
+            "prompt_values_supported": prompts,
+        }));
+    }
+
+    /// Signs Alice in with her password; she has another session, `PHONE`.
+    fn password_session(&self) -> Device {
+        self.reply("POST", "/_matrix/client/v3/login", 200, json!({ "user_id": "@alice:example.org", "access_token": "secret", "device_id": "HERE" }));
+        self.reply("GET", "/_matrix/client/v3/devices", 200, json!({ "devices": [{ "device_id": "HERE" }, { "device_id": "PHONE" }] }));
+        let mut device = Device::new("sessions");
+        device.send(Command::LoginPassword { server: self.url(), user: "alice".into(), password: Zeroizing::new(PASSWORD.into()) });
+        device.logged_in();
+        device
+    }
+
+    /// The bodies of the requests to sign sessions out.
+    fn deleted_devices(&self) -> Vec<Value> {
+        let requests = RUNTIME.block_on(self.0.received_requests()).expect("recorded requests");
+        requests.iter().filter(|r| r.url.path().ends_with("/delete_devices")).map(|r| r.body_json().expect("a JSON body")).collect()
     }
 
     fn url(&self) -> String {
@@ -542,20 +576,7 @@ fn resets_a_password_by_email() {
 fn oauth_servers_create_and_recover_accounts_on_their_own_pages() {
     let start = |prompts: Value| {
         let server = Homeserver::start(json!([]));
-        let url = server.url();
-        server.reply("GET", "/_matrix/client/v1/auth_metadata", 200, json!({
-            "issuer": url,
-            "authorization_endpoint": format!("{url}authorize"),
-            "token_endpoint": format!("{url}token"),
-            "registration_endpoint": format!("{url}clients"),
-            "revocation_endpoint": format!("{url}revoke"),
-            "account_management_uri": format!("{url}account"),
-            "response_types_supported": ["code"],
-            "response_modes_supported": ["query", "fragment"],
-            "grant_types_supported": ["authorization_code", "refresh_token"],
-            "code_challenge_methods_supported": ["S256"],
-            "prompt_values_supported": prompts,
-        }));
+        server.delegate_auth(prompts);
         server.reply("POST", "/clients", 200, json!({ "client_id": "ferrune" }));
         server
     };
@@ -580,6 +601,65 @@ fn oauth_servers_create_and_recover_accounts_on_their_own_pages() {
     device.send(Command::Auth(AuthRequest::RegisterOAuth { server: server.url().into() }));
     let error = device.wait("no registration there", |m| m.login_failed.clone());
     assert!(error.contains("create accounts"), "{error}");
+}
+
+#[test]
+fn sessions_of_delegating_servers_are_signed_out_on_the_account_page() {
+    let server = Homeserver::start(json!([{ "type": "m.login.password" }]));
+    server.delegate_auth(json!([]));
+    let mut device = server.password_session();
+    device.send(Command::Settings(SettingsRequest::Load));
+    let info = device.wait("account details", |m| m.account_info.clone());
+    assert_eq!((info.manager, info.can_change_password), (AccountManager::Provider { page: true }, false));
+
+    device.send(Command::Settings(SettingsRequest::AccountPage(AccountPage::SignOut("PHONE".into()))));
+    let page = device.opened("the account page");
+    assert_eq!(page.as_str(), format!("{}account?action=org.matrix.device_delete&device_id=PHONE", server.url()));
+    assert_eq!(server.deleted_devices(), [] as [Value; 0]);
+}
+
+#[test]
+fn sessions_of_other_servers_are_signed_out_with_the_password() {
+    let server = Homeserver::start(json!([{ "type": "m.login.password" }]));
+    server.reply(
+        "GET",
+        "/_matrix/client/v1/auth_metadata",
+        404,
+        json!({ "errcode": "M_UNRECOGNIZED", "error": "Unrecognized request" }),
+    );
+    server.on_post("/_matrix/client/v3/delete_devices", |body| {
+        if body["auth"]["type"] == "m.login.password" && body["auth"]["password"] == PASSWORD {
+            return (200, json!({}));
+        }
+        (401, json!({ "session": "s", "flows": [{ "stages": ["m.login.password"] }], "params": {} }))
+    });
+    let mut device = server.password_session();
+    device.send(Command::Settings(SettingsRequest::Load));
+    let info = device.wait("account details", |m| m.account_info.clone());
+    assert_eq!(info.manager, AccountManager::Homeserver);
+
+    device.send(Command::Settings(SettingsRequest::SignOutDevices {
+        devices: Box::new(["PHONE".into()]),
+        password: Some(Zeroizing::new(PASSWORD.into())),
+    }));
+    let done = device.wait("signed out", |m| m.settings_done.first().cloned());
+    assert_eq!(done, (SettingsOp::SignOut, Ok(())));
+    assert!(server.deleted_devices().iter().all(|body| body["devices"] == json!(["PHONE"])));
+    assert!(device.model.opened.is_empty(), "nothing needs the browser");
+}
+
+#[test]
+fn an_unreachable_server_does_not_say_who_manages_the_account() {
+    let server = Homeserver::start(json!([{ "type": "m.login.password" }]));
+    server.mount(
+        Mock::given(method("GET"))
+            .and(path("/_matrix/client/v1/auth_metadata"))
+            .respond_with_err(|_: &Request| std::io::Error::from(std::io::ErrorKind::ConnectionReset)),
+    );
+    let mut device = server.password_session();
+    device.send(Command::Settings(SettingsRequest::Load));
+    let info = device.wait("account details", |m| m.account_info.clone());
+    assert_eq!((info.manager, info.can_change_password), (AccountManager::Unknown, false));
 }
 
 #[test]

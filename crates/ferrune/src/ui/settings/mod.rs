@@ -13,7 +13,7 @@ mod updates;
 
 use std::{path::PathBuf, sync::Arc};
 
-use ferrune_core::{AccountInfo, Command, Device, PushSettings, SettingsOp, SettingsRequest, SettingsUpdate};
+use ferrune_core::{AccountInfo, AccountManager, Command, Device, PushSettings, SettingsOp, SettingsRequest, SettingsUpdate};
 use ferrune_l10n::{Msg, msg, tr};
 use rune::{Color, Cursor, El, Icon, ScrollSpec, TextEdit, Tx, col, icon, row, text};
 use rune_kit::Switch;
@@ -137,6 +137,17 @@ pub fn open(s: &mut State, tab: Tab) {
         error: None,
     }));
     s.send(Command::Settings(SettingsRequest::Load));
+}
+
+/// The window came to the front: sessions may have been signed out on the account page meanwhile,
+/// which the server doesn't report.
+pub fn on_focus(s: &mut State) {
+    let Some(session) = s.session().filter(|_| s.desktop.focused()) else { return };
+    let on_sessions = session.settings.as_ref().is_some_and(|view| view.tab == Tab::Sessions);
+    let manager = session.settings_data.account.as_ref().map(|info| info.manager);
+    if on_sessions && matches!(manager, Some(AccountManager::Provider { .. })) {
+        s.send(Command::Settings(SettingsRequest::Load));
+    }
 }
 
 pub fn apply(s: &mut State, update: SettingsUpdate) {

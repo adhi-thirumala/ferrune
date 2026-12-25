@@ -785,6 +785,7 @@ pub fn on_focus(s: &mut State, focused: bool, _: &mut Tx) {
     #[cfg(any(windows, target_os = "macos", test))]
     s.updates.set_focused(focused);
     navigate::on_focus(s);
+    settings::on_focus(s);
 }
 
 /// Closing the window quits, unless the person keeps Ferrune in the tray.

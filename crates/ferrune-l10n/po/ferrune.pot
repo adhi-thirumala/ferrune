@@ -1359,6 +1359,7 @@ msgstr ""
 #: crates/ferrune/src/ui/room_settings/leave.rs
 #: crates/ferrune/src/ui/search.rs
 #: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/settings/account.rs
 #: crates/ferrune/src/ui/settings/updates.rs
 #: crates/ferrune/src/ui/update.rs
 msgid "Try again"
@@ -4672,6 +4673,10 @@ msgid "Your homeserver doesn't allow changing the password here."
 msgstr ""
 
 #: crates/ferrune/src/ui/settings/account.rs
+msgid "Couldn't check how your homeserver manages accounts."
+msgstr ""
+
+#: crates/ferrune/src/ui/settings/account.rs
 msgid "The new passwords don't match"
 msgstr ""
 
@@ -5504,6 +5509,10 @@ msgid "Sign out of {n} other session"
 msgid_plural "Sign out of {n} other sessions"
 msgstr[0] ""
 msgstr[1] ""
+
+#: crates/ferrune/src/ui/settings/sessions.rs
+msgid "Manage sessions"
+msgstr ""
 
 #: crates/ferrune/src/ui/settings/sessions.rs
 msgid "Verified session"

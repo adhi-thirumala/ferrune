@@ -85,7 +85,7 @@ pub use room_settings::{
 };
 pub use search::{Highlighted, Indexing, SearchHit, SearchQuery, SearchRequest, SearchUpdate};
 pub use secrets::SecretStore;
-pub use settings::{AccountInfo, AccountPage, CrossSigning, SettingsOp, SettingsRequest, SettingsUpdate};
+pub use settings::{AccountInfo, AccountManager, AccountPage, CrossSigning, SettingsOp, SettingsRequest, SettingsUpdate};
 pub use spaces::{
     SpaceAddState, SpaceCandidate, SpaceChild, SpaceHome, SpaceLeave, SpaceLeaveRoom, SpaceParent, SpaceRequest,
     SpaceSummary, SpaceUpdate,

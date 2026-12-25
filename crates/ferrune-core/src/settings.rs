@@ -7,7 +7,8 @@ use std::{path::PathBuf, sync::Arc};
 use ferrune_l10n::{msg, tr, trn};
 use futures_util::StreamExt;
 use matrix_sdk::{
-    AuthApi, Client,
+    Client,
+    authentication::oauth::error::OAuthDiscoveryError,
     notification_settings::NotificationSettings,
     ruma::{
         MatrixToUri, MatrixUri, OwnedDeviceId, OwnedEventId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, RoomAliasId,
@@ -97,13 +98,23 @@ pub enum SettingsUpdate {
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccountInfo {
     pub homeserver: Arc<str>,
-    /// The session came from an OAuth provider, which manages the password, sessions and
-    /// deactivation on its own account page.
-    pub oauth: bool,
-    /// The provider has an account page.
-    pub account_page: bool,
+    pub manager: AccountManager,
+    /// Here, which takes a homeserver that manages the account itself.
     pub can_change_password: bool,
     pub cross_signing: CrossSigning,
+}
+
+/// Who manages the account's password, sessions and deactivation. That's up to the server, not
+/// to how this session signed in: one that delegates to an OAuth provider also takes passwords.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccountManager {
+    /// The homeserver, so the app can do it with interactive auth.
+    Homeserver,
+    /// An OAuth provider, on its own account page if it has one (`page`). The homeserver has no
+    /// endpoints for it then.
+    Provider { page: bool },
+    /// The server couldn't be asked.
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -188,8 +199,8 @@ async fn run(ctx: &Arc<Ctx>, client: &Client, push: &NotificationSettings, reque
     let encryption = client.encryption();
     match request {
         SettingsRequest::Load => {
-            update(ctx, SettingsUpdate::Account(account_info(client).await));
-            refresh_devices(ctx, client).await;
+            let account = async { update(ctx, SettingsUpdate::Account(account_info(client).await)) };
+            tokio::join!(account, refresh_devices(ctx, client));
         }
         SettingsRequest::SetDisplayName(name) => {
             let name = name.trim();
@@ -316,10 +327,16 @@ async fn refresh_devices(ctx: &Ctx, client: &Client) {
 }
 
 async fn account_info(client: &Client) -> AccountInfo {
-    let oauth = matches!(client.auth_api(), Some(AuthApi::OAuth(_)));
-    let account_page = oauth
-        && client.oauth().cached_server_metadata().await.is_ok_and(|metadata| metadata.account_management_uri.is_some());
-    let can_change_password = !oauth && client.homeserver_capabilities().can_change_password().await.unwrap_or(true);
+    let manager = match client.oauth().cached_server_metadata().await {
+        Ok(metadata) => AccountManager::Provider { page: metadata.account_management_uri.is_some() },
+        Err(OAuthDiscoveryError::NotSupported) => AccountManager::Homeserver,
+        Err(err) => {
+            tracing::warn!("couldn't find out who manages the account: {err}");
+            AccountManager::Unknown
+        }
+    };
+    let can_change_password = manager == AccountManager::Homeserver
+        && client.homeserver_capabilities().can_change_password().await.unwrap_or(true);
     let cross_signing = client.encryption().cross_signing_status().await.map_or_else(CrossSigning::default, |status| {
         CrossSigning {
             master: status.has_master,
@@ -327,7 +344,7 @@ async fn account_info(client: &Client) -> AccountInfo {
             user_signing: status.has_user_signing,
         }
     });
-    AccountInfo { homeserver: Arc::from(client.homeserver().as_str()), oauth, account_page, can_change_password, cross_signing }
+    AccountInfo { homeserver: Arc::from(client.homeserver().as_str()), manager, can_change_password, cross_signing }
 }
 
 async fn account_page_url(client: &Client, page: &AccountPage) -> Result<String, Problem> {

@@ -237,6 +237,7 @@ pub struct Model {
     // Settings, notifications and desktop integration
     pub notifications: Vec<ferrune_core::Notify>,
     pub push: Option<ferrune_core::PushSettings>,
+    pub account_info: Option<ferrune_core::AccountInfo>,
     pub devices: Option<Arc<[ferrune_core::Device]>>,
     pub settings_done: Vec<(ferrune_core::SettingsOp, Result<(), String>)>,
     pub badge: Option<u32>,
@@ -388,6 +389,7 @@ impl Model {
             Event::RingEnded(id) => self.rings.retain(|ring| ring.notification != id),
             Event::ScreenSources(sources) => self.screen_sources = Some(sources),
             Event::Settings(update) => match update {
+                ferrune_core::SettingsUpdate::Account(info) => self.account_info = Some(info),
                 ferrune_core::SettingsUpdate::Push(push) => self.push = Some(push),
                 ferrune_core::SettingsUpdate::Devices(devices) => self.devices = Some(devices),
                 ferrune_core::SettingsUpdate::Done { op, result } => self.settings_done.push((op, result)),

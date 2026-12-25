@@ -1,6 +1,6 @@
 //! Account: avatar, display name, user ID, password and deactivation.
 
-use ferrune_core::{AccountPage, Command, SettingsOp, SettingsRequest, Zeroizing};
+use ferrune_core::{AccountInfo, AccountManager, AccountPage, Command, SettingsOp, SettingsRequest, Zeroizing};
 use ferrune_l10n::tr;
 use rune::{El, FileDialogOptions, TextEdit, Tx, col, row, text};
 
@@ -74,12 +74,15 @@ pub(super) fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme)
         .child(description(t, tr!("Deactivating your account is permanent: you won't be able to sign in again or reuse your user ID, and you will leave every room.")));
     match info {
         None => manage = manage.child(description(t, tr!("Loading account details…"))),
-        Some(info) if info.oauth => {
+        Some(&AccountInfo { manager: AccountManager::Provider { page }, .. }) => {
             manage = manage.child(description(t, tr!("Your account details, password and sessions are managed by your account provider.")));
-            if info.account_page {
-                manage = manage.child(external(t, "settings-manage-account", tr!("Manage account"), AccountPage::Profile));
-                deactivate = deactivate.child(external(t, "settings-deactivate", tr!("Deactivate account"), AccountPage::Deactivate));
+            if page {
+                manage = manage.child(external(t, "settings-manage-account", tr!("Manage account"), Kind::Secondary, AccountPage::Profile));
+                deactivate = deactivate.child(external(t, "settings-deactivate", tr!("Deactivate account"), Kind::Secondary, AccountPage::Deactivate));
             }
+        }
+        Some(info) if info.manager == AccountManager::Unknown => {
+            manage = manage.child(super::fact(t, tr!("Homeserver"), &info.homeserver)).child(unknown_manager(t));
         }
         Some(info) => {
             manage = manage.child(super::fact(t, tr!("Homeserver"), &info.homeserver));
@@ -101,9 +104,20 @@ pub(super) fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme)
     col().child(profile).child(manage).child(deactivate)
 }
 
+/// Stands in for what depends on who manages the account while the server can't be asked.
+pub(super) fn unknown_manager(t: &Theme) -> El {
+    col()
+        .gap(12.0)
+        .child(description(t, tr!("Couldn't check how your homeserver manages accounts.")))
+        .child(
+            button(t, "settings-reload", tr!("Try again"), Kind::Secondary, false)
+                .on_press(|s: &mut State| s.send(Command::Settings(SettingsRequest::Load))),
+        )
+}
+
 /// A button that opens a page of the OAuth provider's account site.
-fn external(t: &Theme, key: &str, label: &str, page: AccountPage) -> El {
-    button(t, key, label, Kind::Secondary, false)
+pub(super) fn external(t: &Theme, key: &str, label: &str, kind: Kind, page: AccountPage) -> El {
+    button(t, key, label, kind, false)
         .child(rune::icon(&icons::ARROW_UP_RIGHT, 16.0).color(t.icon_secondary).ml(4.0))
         .on_press(move |s: &mut State| s.send(Command::Settings(SettingsRequest::AccountPage(page.clone()))))
 }
