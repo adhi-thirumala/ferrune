@@ -78,6 +78,14 @@ pub fn layer(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) {
     }
 }
 
+/// Puts the caret back in view `id`'s composer, for whatever was opened from it to close with.
+pub fn refocus(s: &mut State, id: &str, tx: &mut Tx) {
+    if let Some(view) = s.view_mut(id) {
+        // Where a recording was in its place, the composer is only being built again.
+        tx.focus_when_shown(key(view.is_thread, "composer"), false);
+    }
+}
+
 // Drafts
 
 pub fn drafts(s: &mut State, update: DraftUpdate, _: &mut Tx) {
@@ -713,13 +721,17 @@ pub fn drop_target(column: El, t: &Theme, view: &RoomView) -> El {
 
 #[cfg(test)]
 mod tests {
-    use rune::{Env, Runtime, a11y::Action};
+    use ferrune_core::StagedFile;
+    use rune::{App, AppSpec, Env, Runtime, a11y::Action};
 
     use super::*;
     use crate::ui::{self, scenes::SCENES};
 
     const ROOM: &str = "!design:example.org";
     const THREAD: &str = "$e3";
+
+    /// Something the user does.
+    type Act = fn(&mut Runtime<State>);
 
     /// `scene` with view `id`'s composer focused and empty.
     fn window(scene: &str, id: &str) -> Runtime<State> {
@@ -733,6 +745,32 @@ mod tests {
         assert!(rt.accessibility_action(&composer, Action::Focus, None));
         rt.frame(0.0);
         rt
+    }
+
+    /// Like [`window`], with the app's own hooks, in a window that has the system's focus.
+    fn app(scene: &str, id: &str) -> Runtime<State> {
+        let spec = AppSpec {
+            poll: Some(ui::poll),
+            on_key: Some(ui::on_key),
+            ..AppSpec::new("Ferrune", (1280.0, 820.0), || unreachable!("`init` makes the state"), ui::view)
+        };
+        let desktop = crate::desktop::Desktop::new(rune::prefs::Prefs::memory(), "logs".into());
+        let mut rt = App::new(spec)
+            .init(move || State::new(None, desktop))
+            .headless_runtime((1280.0, 820.0), Env { system_dark: false, scale: 1.0 });
+        SCENES.iter().find(|(name, _)| *name == scene).expect("scene").1(&mut rt.state);
+        let view = rt.state.view_mut(id).expect("the view");
+        view.composer.clear();
+        let composer = key(view.is_thread, "composer");
+        rt.window_focus(true);
+        rt.frame(0.0);
+        assert!(rt.accessibility_action(&composer, Action::Focus, None));
+        rt.frame(0.0);
+        rt
+    }
+
+    fn focused(rt: &Runtime<State>) -> Option<String> {
+        rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)
     }
 
     fn press(rt: &mut Runtime<State>, key: Key, mods: Mods) {
@@ -855,5 +893,90 @@ mod tests {
         rt.update(|s, tx| set_rich(s, false, tx));
         rt.frame(0.0);
         assert_eq!(text(&mut rt, ROOM), "a **bold** move");
+    }
+
+    /// Opens something from the composer of view `id` while writing in it, closes it, and
+    /// expects to go on writing at the same place.
+    fn writing_goes_on(scene: &str, id: &str, way: &str, open: impl Fn(&mut Runtime<State>), close: impl Fn(&mut Runtime<State>)) {
+        let mut rt = app(scene, id);
+        type_text(&mut rt, "held");
+        press(&mut rt, Key::Left, Mods::default());
+        press(&mut rt, Key::Left, Mods::default());
+        let composer = key(id == THREAD, "composer");
+        open(&mut rt);
+        rt.frame(1.0);
+        assert_ne!(focused(&rt).as_ref(), Some(&composer), "{way}: something opened");
+        close(&mut rt);
+        rt.frame(1.0);
+        assert_eq!(focused(&rt).as_ref(), Some(&composer), "{way} in {scene}");
+        type_text(&mut rt, "!");
+        assert_eq!(text(&mut rt, id), "he!ld", "{way} in {scene}");
+    }
+
+    fn click_on(rt: &mut Runtime<State>, key: &str) {
+        rt.click(key);
+        rt.frame(1.0);
+    }
+
+    fn escape_key(rt: &mut Runtime<State>) {
+        press(rt, Key::Escape, Mods::default());
+    }
+
+    #[test]
+    fn writing_goes_on_after_uploading() {
+        // Files of these sizes, attached with the button, to a server that takes up to 10 bytes.
+        let attach = |rt: &mut Runtime<State>, id: &'static str, sizes: &'static [u64]| {
+            click_on(rt, &key(id == THREAD, "attach"));
+            let file = |size| StagedFile {
+                source: UploadSource::Data { bytes: Arc::from([]), name: "cat.png".into() },
+                name: "cat.png".into(),
+                mime: "image/png".into(),
+                size,
+                image: None,
+            };
+            let files = sizes.iter().copied().map(file).collect();
+            rt.update(move |s, tx| attachments(s, AttachmentUpdate::Staged { view: id.into(), files, limit: Some(10) }, tx));
+        };
+        let ways: [(&str, &[u64], Act); 7] = [
+            ("sending", &[1], |rt| click_on(rt, "upload-confirm")),
+            ("sending with Return", &[1], |rt| press(rt, Key::Enter, Mods::default())),
+            ("sending all", &[1, 1], |rt| click_on(rt, "upload-all")),
+            ("sending one and skipping the last", &[1, 11], |rt| {
+                click_on(rt, "upload-confirm");
+                click_on(rt, "upload-skip");
+            }),
+            ("removing", &[1], |rt| click_on(rt, "upload-remove")),
+            ("cancelling", &[1], |rt| click_on(rt, "upload-cancel")),
+            ("Escape", &[1], escape_key),
+        ];
+        for (scene, id) in [("home", ROOM), ("thread", THREAD)] {
+            for (way, sizes, close) in ways {
+                writing_goes_on(scene, id, way, |rt| attach(rt, id, sizes), close);
+            }
+        }
+    }
+
+    #[test]
+    fn writing_goes_on_after_the_composers_other_dialogs() {
+        let ways: [(&str, Act, Act); 9] = [
+            ("cancelling a link", |rt| rt.update(|s, tx| apply_format(s, ROOM, Format::Link, tx)), |rt| click_on(rt, "link-cancel")),
+            ("Escape from a link", |rt| rt.update(|s, tx| apply_format(s, ROOM, Format::Link, tx)), escape_key),
+            ("cancelling a poll", |rt| click_on(rt, "poll-button"), |rt| click_on(rt, "poll-cancel")),
+            ("Escape from a poll", |rt| click_on(rt, "poll-button"), escape_key),
+            ("Escape from a location", |rt| click_on(rt, "location"), escape_key),
+            ("Escape from the stickers", |rt| click_on(rt, "sticker-button"), escape_key),
+            ("Escape from managing stickers", |rt| {
+                click_on(rt, "sticker-button");
+                click_on(rt, "stickers-manage-open");
+            }, escape_key),
+            ("Escape from the emoji", |rt| click_on(rt, "emoji-button"), escape_key),
+            ("deleting a voice message", |rt| rt.update(|s, _| {
+                let voice = ferrune_core::VoiceMessage { ogg: Arc::new([1]), duration: std::time::Duration::from_secs(2), waveform: Arc::new([1.0]) };
+                voice::preview_ready(&mut s.session_mut().expect("session").features.voice, &ROOM.into(), voice);
+            }), |rt| click_on(rt, "composer-voice-delete")),
+        ];
+        for (way, open, close) in ways {
+            writing_goes_on("home", ROOM, way, open, close);
+        }
     }
 }

@@ -153,6 +153,7 @@ fn send(s: &mut State, id: &Arc<str>, tx: &mut Tx) {
     };
     s.send_in(id, Command::Voice(VoiceRequest::Send { voice, reply_to }));
     composer::cancel_mode(s, id);
+    composer::refocus(s, id, tx);
     tx.scroll_to_bottom(timeline);
 }
 
@@ -219,7 +220,10 @@ pub fn panel(s: &State, t: &Theme, view: &RoomView) -> Option<El> {
     let id = view.id.clone();
     let delete = icon_button(t, &format!("{key}-voice-delete"), &icons::DELETE, tr!("Delete the recording"), 32.0).on_press({
         let id = id.clone();
-        move |s: &mut State| discard(s, &id)
+        move |s: &mut State, tx: &mut Tx| {
+            discard(s, &id);
+            composer::refocus(s, &id, tx);
+        }
     });
     let bar = row()
         .key(format!("{key}-voice"))

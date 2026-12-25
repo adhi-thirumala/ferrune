@@ -78,6 +78,8 @@ struct EditSticker {
 
 #[derive(Default)]
 struct Manage {
+    /// Whose composer the dialog was opened from.
+    view: Arc<str>,
     name: TextEdit,
     name_dirty: bool,
     add_path: Option<PathBuf>,
@@ -290,9 +292,9 @@ pub fn open(s: &mut State, view_id: Arc<str>, tx: &mut Tx) {
     tx.focus("sticker-search", false);
 }
 
-fn close(s: &mut State) {
-    if let Some(session) = s.session_mut() {
-        session.features.stickers.picker = None;
+fn close(s: &mut State, tx: &mut Tx) {
+    if let Some(picker) = s.session_mut().and_then(|session| session.features.stickers.picker.take()) {
+        composer::refocus(s, &picker.view, tx);
     }
 }
 
@@ -300,17 +302,17 @@ fn close(s: &mut State) {
 pub fn open_manage(s: &mut State) {
     let Some(session) = s.session_mut() else { return };
     let state = &mut session.features.stickers;
-    state.picker = None;
-    let mut manage = Manage::default();
+    let view = state.picker.take().map(|picker| picker.view).unwrap_or_default();
+    let mut manage = Manage { view, ..Manage::default() };
     if let Some(own) = state.packs.iter().find(|pack| pack.own) {
         manage.name = TextEdit::new(own.name.as_ref());
     }
     state.manage = Some(manage);
 }
 
-fn close_manage(s: &mut State) {
-    if let Some(session) = s.session_mut() {
-        session.features.stickers.manage = None;
+fn close_manage(s: &mut State, tx: &mut Tx) {
+    if let Some(manage) = s.session_mut().and_then(|session| session.features.stickers.manage.take()) {
+        composer::refocus(s, &manage.view, tx);
     }
 }
 
@@ -432,7 +434,7 @@ fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     match action {
         KeyAction::None => matches!(key.key, Key::Left | Key::Right | Key::Up | Key::Down),
         KeyAction::Close => {
-            close(s);
+            close(s, tx);
             true
         }
         KeyAction::Pick(index) => {
@@ -558,10 +560,10 @@ fn picker_view(s: &State, t: &Theme, state: &StickerState) -> El {
         .fill(t.bg_canvas_level1)
         .border(1.0, t.separator)
         .shadow(4.0, 24.0, Color::BLACK.alpha(if t.dark { 0.5 } else { 0.15 }))
-        .on_escape(|s: &mut State, _: &mut Tx| close(s))
+        .on_escape(close)
         .anchored(picker.anchor.clone(), Side::Top, Align::End, 8.0)
         .child(body);
-    let backdrop = el().key("sticker-picker-backdrop").absolute(0.0, 0.0).w_full().h_full().on_press(|s: &mut State| close(s));
+    let backdrop = el().key("sticker-picker-backdrop").absolute(0.0, 0.0).w_full().h_full().on_press(close);
     el().absolute(0.0, 0.0).w_full().h_full().child(backdrop).child(popover)
 }
 
@@ -845,7 +847,7 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
         .fit()
         .body_padded(true)
         .body_scrollable(true)
-        .on_close(|s: &mut State| close_manage(s))
+        .on_close_tx(close_manage)
         .child(col().gap(20.0).child(my_section).child(room_section))
 }
 

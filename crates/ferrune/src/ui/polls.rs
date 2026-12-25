@@ -14,7 +14,10 @@ use crate::{
     app::{RoomView, Session, State},
     icons,
     theme::{Theme, font},
-    ui::widgets::{Kind, button as compound_button, button_disabled, field, icon_button},
+    ui::{
+        composer,
+        widgets::{Kind, button as compound_button, button_disabled, field, icon_button},
+    },
 };
 
 #[derive(Default)]
@@ -279,9 +282,11 @@ pub fn layer(_s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) {
     }
 }
 
-fn close_dialog(s: &mut State) {
-    if let Some(polls) = polls_mut(s) {
-        polls.dialog = None;
+fn close_dialog(s: &mut State, tx: &mut Tx) {
+    let Some(dialog) = polls_mut(s).and_then(|polls| polls.dialog.take()) else { return };
+    // A poll is edited from its message, not from the composer.
+    if dialog.editing.is_none() {
+        composer::refocus(s, &dialog.view, tx);
     }
 }
 
@@ -398,7 +403,7 @@ fn poll_dialog(t: &Theme, poll: &PollDialog, layer: &mut Vec<El>) {
             .justify_end()
             .gap(8.0)
             .pt(8.0)
-            .child(compound_button(t, "poll-cancel", tr!("Cancel"), Kind::Secondary, false).on_press(|s: &mut State, _: &mut Tx| close_dialog(s)))
+            .child(compound_button(t, "poll-cancel", tr!("Cancel"), Kind::Secondary, false).on_press(close_dialog))
             .child(compound_button(t, "poll-submit", submit_label, Kind::Primary, false).on_press(submit)),
     );
     Dialog::new("poll-dialog", if editing { tr!("Edit poll") } else { tr!("Create poll") })
@@ -407,7 +412,7 @@ fn poll_dialog(t: &Theme, poll: &PollDialog, layer: &mut Vec<El>) {
         .body_scrollable(true)
         .width(520.0)
         .fit()
-        .on_close(close_dialog)
+        .on_close_tx(close_dialog)
         .child(body)
         .build(&t.kit(), layer);
 }
@@ -466,7 +471,7 @@ fn validate(question: &str, answers: &[String]) -> Result<(), Msg> {
     Ok(())
 }
 
-fn submit(s: &mut State, _: &mut Tx) {
+fn submit(s: &mut State, tx: &mut Tx) {
     let Some(session) = s.session_mut() else { return };
     let Some(dialog) = session.features.polls.dialog.as_mut() else { return };
     let question = dialog.question.text.trim().to_owned();
@@ -495,7 +500,7 @@ fn submit(s: &mut State, _: &mut Tx) {
             max_selections: 1,
         }),
     };
-    session.features.polls.dialog = None;
+    close_dialog(s, tx);
     s.send_in(&view, command);
 }
 

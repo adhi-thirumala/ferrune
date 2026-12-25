@@ -378,11 +378,12 @@ fn open_place(s: &mut State, view: Arc<str>, row: Arc<str>) {
     state.dialog = Some(Open::Place { view, row, map: Map::new(camera) });
 }
 
-fn close(s: &mut State) {
-    if let Some(state) = state(s) {
-        state.dialog = None;
-    }
+fn close(s: &mut State, tx: &mut Tx) {
+    let dialog = state(s).and_then(|state| state.dialog.take());
     run_locator(s);
+    if let Some(Open::Share(share)) = dialog {
+        composer::refocus(s, &share.view, tx);
+    }
 }
 
 fn share_mut(s: &mut State) -> Option<&mut Share> {
@@ -764,7 +765,7 @@ pub fn layer(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) {
             place_dialog(s, t, event, place, map)
         }
     };
-    dialog.open(true).body_padded(true).width(DIALOG_W).fit().on_close(close).build(&t.kit(), layer);
+    dialog.open(true).body_padded(true).width(DIALOG_W).fit().on_close_tx(close).build(&t.kit(), layer);
 }
 
 fn place_dialog(s: &State, t: &Theme, event: &EventRow, place: Place, map: &Map) -> Dialog {
@@ -945,7 +946,7 @@ fn live_section(t: &Theme, state: &LocationState, share: &Share) -> Option<El> {
 fn send_place(s: &mut State, tx: &mut Tx) {
     let Some(share) = share_mut(s) else { return };
     let (Some((place, own)), view, false) = (share.place, share.view.clone(), share.locating) else { return };
-    close(s);
+    close(s, tx);
     let Some(target) = s.view_mut(&view) else { return };
     let reply_to = match &target.mode {
         ComposerMode::Reply(row) => event(row).and_then(|event| event.event_id.clone()),
@@ -959,13 +960,13 @@ fn send_place(s: &mut State, tx: &mut Tx) {
     tx.scroll_to_bottom(timeline);
 }
 
-fn start_live(s: &mut State) {
+fn start_live(s: &mut State, tx: &mut Tx) {
     let Some(share) = share_mut(s) else { return };
     let starting = Starting { room: share.view.clone(), duration: share.duration, sent: false };
     if let Some(state) = state(s) {
         state.starting = Some(starting);
     }
-    close(s);
+    close(s, tx);
 }
 
 // Banners while sharing

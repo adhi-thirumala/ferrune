@@ -100,13 +100,25 @@ pub fn open(s: &mut State, target: Target, tx: &mut Tx) {
     tx.focus("emoji-search", false);
 }
 
-pub fn close(s: &mut State) {
+fn close(s: &mut State) {
     let Some(session) = s.session_mut() else { return };
     if let Some(Picker { target: Target::React { row, .. }, .. }) = session.emoji.picker.take()
         && let Some(view) = session.room.as_mut()
         && view.menu.as_deref() == Some(&*row)
     {
         view.menu = None;
+    }
+}
+
+/// Closes the picker without picking anything.
+fn dismiss(s: &mut State, tx: &mut Tx) {
+    let view = match picker_mut(s).map(|picker| &picker.target) {
+        Some(Target::Composer { view, .. }) => Some(view.clone()),
+        _ => None,
+    };
+    close(s);
+    if let Some(view) = view {
+        composer::refocus(s, &view, tx);
     }
 }
 
@@ -148,7 +160,7 @@ pub fn view(t: &Theme, emoji: &EmojiState) -> El {
         .fill(t.bg_canvas_level1)
         .border(1.0, t.separator)
         .shadow(4.0, 24.0, Color::BLACK.alpha(if t.dark { 0.5 } else { 0.15 }))
-        .on_escape(|s: &mut State, _: &mut Tx| close(s));
+        .on_escape(dismiss);
     popover = match &picker.target {
         Target::Composer { thread, .. } => popover.anchored(composer::key(*thread, "emoji-button"), Side::Top, Align::End, 8.0),
         Target::React { row, .. } => popover.anchored(format!("{row}-react"), Side::Bottom, Align::End, 4.0),
@@ -253,7 +265,7 @@ pub fn view(t: &Theme, emoji: &EmojiState) -> El {
         .child(grid)
         .child(preview.h(56.0).px(16.0).border_sides([1.0, 0.0, 0.0, 0.0], t.separator));
 
-    let backdrop = el().key("emoji-picker-backdrop").absolute(0.0, 0.0).w_full().h_full().on_press(|s: &mut State| close(s));
+    let backdrop = el().key("emoji-picker-backdrop").absolute(0.0, 0.0).w_full().h_full().on_press(dismiss);
     el().absolute(0.0, 0.0).w_full().h_full().child(backdrop).child(popover)
 }
 

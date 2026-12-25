@@ -97,16 +97,19 @@ fn advance(s: &mut State, tx: &mut Tx) {
     let Some(uploads) = uploads_mut(s) else { return };
     uploads.caption.clear();
     if uploads.files.is_empty() {
-        composer_dialog_closed(s);
+        close(s, tx);
     } else {
         tx.focus("upload-caption", false);
     }
 }
 
-fn composer_dialog_closed(s: &mut State) {
+fn close(s: &mut State, tx: &mut Tx) {
+    let Some(uploads) = uploads_mut(s) else { return };
+    let view = uploads.view.clone();
     if let Some(session) = s.session_mut() {
         session.features.composer.dialog = None;
     }
+    composer::refocus(s, &view, tx);
 }
 
 /// Sends the shown file with its caption; with `all`, every file after it too, except those
@@ -215,7 +218,7 @@ pub fn dialog(s: &State, t: &Theme, uploads: &Uploads, layer: &mut Vec<El>) {
     let mut footer = row().w_full().gap(8.0).justify_end();
     if several || too_large.is_none() {
         footer = footer.child(
-            button(t, "upload-cancel", if several { tr!("Cancel all") } else { tr!("Cancel") }, Kind::Tertiary, false).on_press(composer_dialog_closed),
+            button(t, "upload-cancel", if several { tr!("Cancel all") } else { tr!("Cancel") }, Kind::Tertiary, false).on_press(close),
         );
     }
     if several {
@@ -226,7 +229,7 @@ pub fn dialog(s: &State, t: &Theme, uploads: &Uploads, layer: &mut Vec<El>) {
         Some(_) => button(t, "upload-skip", tr!("Close"), Kind::Primary, false).on_press(skip),
         None => button(t, "upload-confirm", tr!("Upload"), Kind::Primary, false).on_press(|s: &mut State, tx: &mut Tx| upload(s, false, tx)),
     });
-    Dialog::new("upload", title).open(true).body_padded(true).width(480.0).fit().on_close(composer_dialog_closed).child(body).footer(footer).build(&t.kit(), layer);
+    Dialog::new("upload", title).open(true).body_padded(true).width(480.0).fit().on_close_tx(close).child(body).footer(footer).build(&t.kit(), layer);
 }
 
 fn preview(s: &State, t: &Theme, staged: &Staged) -> El {

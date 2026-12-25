@@ -32,24 +32,17 @@ pub fn build(s: &State, session: &Session, t: &Theme, dialog: &ComposerDialog, l
 }
 
 fn show(t: &Theme, key: &str, title: &str, body: El, footer: El, layer: &mut Vec<El>) {
-    Dialog::new(key, title).open(true).body_padded(true).width(480.0).fit().on_close(close).child(body).footer(footer).build(&t.kit(), layer);
+    Dialog::new(key, title).open(true).body_padded(true).width(480.0).fit().on_close_tx(close).child(body).footer(footer).build(&t.kit(), layer);
 }
 
-fn close(s: &mut State) {
-    if let Some(session) = s.session_mut() {
-        session.features.composer.dialog = None;
+fn close(s: &mut State, tx: &mut Tx) {
+    if let Some(ComposerDialog::Link { view, .. } | ComposerDialog::UnknownCommand { view, .. }) = take(s) {
+        composer::refocus(s, &view, tx);
     }
 }
 
 fn take(s: &mut State) -> Option<ComposerDialog> {
     s.session_mut()?.features.composer.dialog.take()
-}
-
-/// Closes the dialog, putting the caret back in view `id`'s composer.
-fn back_to(s: &mut State, id: &str, tx: &mut Tx) {
-    if let Some(view) = s.view_mut(id) {
-        tx.focus(composer::key(view.is_thread, "composer"), false);
-    }
 }
 
 fn link_fields(s: &mut State) -> Option<(&mut TextEdit, &mut TextEdit)> {
@@ -107,7 +100,7 @@ fn set_link(s: &mut State, keep: bool, tx: &mut Tx) {
         format::set_link(&mut view.composer, target.range, label, keep.then_some(&url));
     }
     composer::changed(s, &id);
-    back_to(s, &id, tx);
+    composer::refocus(s, &id, tx);
 }
 
 fn unknown(t: &Theme, name: &str, layer: &mut Vec<El>) {
@@ -118,20 +111,15 @@ fn unknown(t: &Theme, name: &str, layer: &mut Vec<El>) {
         .child(line(tr!("Unrecognised command: /{name}", name)))
         .child(line(tr!("You can use /help to list available commands. Did you mean to send this as a message?").into()))
         .child(line(tr!("Hint: Begin your message with // to start it with a slash.").into()).color(t.text_secondary));
-    let dismiss = |s: &mut State, tx: &mut Tx| {
-        if let Some(ComposerDialog::UnknownCommand { view, .. }) = take(s) {
-            back_to(s, &view, tx);
-        }
-    };
     let footer = row()
         .w_full()
         .gap(8.0)
         .justify_end()
-        .child(button(t, "unknown-command-cancel", tr!("Cancel"), Kind::Secondary, false).on_press(dismiss))
+        .child(button(t, "unknown-command-cancel", tr!("Cancel"), Kind::Secondary, false).on_press(close))
         .child(button(t, "unknown-command-send", tr!("Send as message"), Kind::Primary, false).on_press(|s: &mut State, tx: &mut Tx| {
             if let Some(ComposerDialog::UnknownCommand { view, .. }) = take(s) {
                 composer::send_as_message(s, &view, tx);
-                back_to(s, &view, tx);
+                composer::refocus(s, &view, tx);
             }
         }));
     show(t, "unknown-command", tr!("Unknown command"), body, footer, layer);
@@ -159,5 +147,5 @@ fn help(session: &Session, t: &Theme, layer: &mut Vec<El>) {
             );
         }
     }
-    Dialog::new("command-help", tr!("Commands")).open(true).body_padded(true).width(640.0).fit().on_close(close).child(body).build(&t.kit(), layer);
+    Dialog::new("command-help", tr!("Commands")).open(true).body_padded(true).width(640.0).fit().on_close_tx(close).child(body).build(&t.kit(), layer);
 }
