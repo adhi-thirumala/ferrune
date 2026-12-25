@@ -14,7 +14,7 @@ use ferrune_core::{
 };
 use ferrune_l10n::{tr, trn};
 use imbl::Vector;
-use rune::{Beat, Color, Cursor, El, Sequence, Tx, VisibleRows, el, icon, row, text};
+use rune::{Beat, Color, Cursor, El, Key, KeyEvent, Mods, ScrollPos, Sequence, Tx, VisibleRows, WheelCurve, el, icon, row, text};
 
 use crate::{
     app::{Phase, RoomView, State, event},
@@ -22,10 +22,13 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
-        message, room, threads,
+        composer, message, room, threads,
         widgets::{badge, icon_button},
     },
 };
+
+/// How far an arrow key scrolls the messages, in points.
+const LINE: f32 = 50.0;
 
 /// Load a page when fewer rows than this are there to begin with.
 const FILL: usize = 30;
@@ -371,6 +374,30 @@ pub fn on_scroll(s: &mut State) {
     catch_up(s);
 }
 
+/// Up and Down glide through the messages while nothing is being typed: the thread's with the
+/// pointer over one of them, else the room's.
+pub fn on_key(s: &State, key: &KeyEvent, tx: &mut Tx) -> bool {
+    let by = match key.key {
+        Key::Up => -LINE,
+        Key::Down => LINE,
+        _ => return false,
+    };
+    // Focus outside the shell is in something open over it.
+    let covered = tx.focused_path().is_some_and(|path| !path.split('/').any(|part| part == "shell"));
+    if key.mods != Mods::default() || tx.text_focused() || covered {
+        return false;
+    }
+    let Some(room) = s.session().and_then(|s| s.room.as_ref()) else { return false };
+    let in_thread = room.right.thread.as_ref().is_some_and(|thread| thread.hover.is_some());
+    let timeline = composer::key(in_thread, "timeline");
+    tx.read_scroll_offset(timeline.clone(), move |_: &mut State, pos: Option<ScrollPos>, tx: &mut Tx| {
+        if let Some(pos) = pos {
+            tx.scroll_to_with_hand(timeline, 0.0, pos.offset[1] + by, WheelCurve::FAST_START_SPRING);
+        }
+    });
+    true
+}
+
 /// The window came to the front, or left it.
 pub fn on_focus(s: &mut State) {
     let focused = s.desktop.focused();
@@ -622,17 +649,17 @@ mod tests {
         VectorDiff,
         vm::{Content, EventRow, StateKind},
     };
-    use rune::{Env, Runtime, a11y::Action};
+    use rune::{App, AppSpec, Env, Runtime, a11y::Action, prefs::Prefs};
 
     use super::{
         scenes::{ROOM, opened, rows},
         *,
     };
-    use crate::ui;
+    use crate::{desktop::Desktop, ui};
 
     /// The Design room as `setup` leaves it, laid out.
     fn room(setup: impl FnOnce(&mut State)) -> Runtime<State> {
-        let mut state = State::new(None, crate::desktop::Desktop::new(rune::prefs::Prefs::memory(), "logs".into()));
+        let mut state = State::new(None, Desktop::new(Prefs::memory(), "logs".into()));
         ui::scenes::home(&mut state);
         setup(&mut state);
         let mut rt = Runtime::new(state, ui::view, (1280.0, 820.0), Env { system_dark: false, scale: 1.0 });
@@ -647,6 +674,76 @@ mod tests {
             }
         }
         panic!("the view never came to rest");
+    }
+
+    /// The app, keys included, on `scene` with a long conversation in its room.
+    fn app(scene: &str) -> Runtime<State> {
+        let spec = AppSpec {
+            on_key: Some(ui::on_key),
+            ..AppSpec::new("Ferrune", (1280.0, 820.0), || State::new(None, Desktop::new(Prefs::memory(), "logs".into())), ui::view)
+        };
+        let mut rt = App::new(spec).headless_runtime((1280.0, 820.0), Env::default());
+        ui::scenes::SCENES.iter().find(|(name, _)| *name == scene).expect("a scene").1(&mut rt.state);
+        rt.update(|s, tx| s.apply(opened(1, true, Landing::Latest, None, rows(0..100)), tx));
+        settle(&mut rt);
+        rt
+    }
+
+    /// How far `key` moves the messages up the screen.
+    fn scrolled(rt: &mut Runtime<State>, key: Key) -> f32 {
+        let top = |rt: &Runtime<State>| span(rt, "m94").expect("on screen").0;
+        let before = top(rt);
+        rt.key(key.into());
+        settle(rt);
+        before - top(rt)
+    }
+
+    #[test]
+    fn arrows_scroll_the_messages_unless_typing() {
+        let mut rt = app("home");
+        let near = |by: f32, lines: f32| assert!((by - lines * LINE).abs() < 1.0, "{by} is not {lines} lines");
+        near(scrolled(&mut rt, Key::Up), -1.0);
+        near(scrolled(&mut rt, Key::Up), -1.0);
+        near(scrolled(&mut rt, Key::Down), 1.0);
+        near(scrolled(&mut rt, Key::Down), 1.0);
+        near(scrolled(&mut rt, Key::Down), 0.0);
+
+        // Held down, it moves on every frame and stops soon after.
+        let top = |rt: &Runtime<State>| span(rt, "m94").expect("on screen").0;
+        let from = top(&rt);
+        let mut last = from;
+        for frame in 0..24 {
+            if frame % 2 == 0 {
+                rt.key(Key::Up.into());
+            }
+            rt.frame(1.0 / 60.0);
+            let now = top(&rt);
+            assert!(frame == 0 || (now > last && now - last < LINE / 2.0), "frame {frame}: {last} to {now}");
+            last = now;
+        }
+        assert!(last - from > 2.0 * LINE, "{from} to {last}");
+        settle(&mut rt);
+        assert!(top(&rt) - last <= LINE, "{last} to {}", top(&rt));
+
+        assert!(rt.accessibility_action("composer", Action::Focus, None));
+        rt.key(Key::Text("a".into()).into());
+        settle(&mut rt);
+        near(scrolled(&mut rt, Key::Up), 0.0);
+    }
+
+    #[test]
+    fn arrows_leave_the_messages_behind_an_open_dialog_or_menu() {
+        for scene in ["settings-account", "lightbox", "account-menu", "message-forward", "create-room"] {
+            assert_eq!(scrolled(&mut app(scene), Key::Up), 0.0, "{scene}");
+        }
+        let mut rt = app("home");
+        rt.update(|s: &mut State, tx| ui::emoji_picker::open(s, ui::emoji_picker::Target::Composer { view: ROOM.into(), thread: false }, tx));
+        settle(&mut rt);
+        assert_eq!(scrolled(&mut rt, Key::Up), 0.0, "the emoji picker");
+        let mut rt = app("home");
+        rt.update(|s: &mut State, _| ui::message_menu::open_menu(s, ROOM, "m98", None));
+        settle(&mut rt);
+        assert_eq!(scrolled(&mut rt, Key::Up), 0.0, "the message menu");
     }
 
     fn report(rt: &mut Runtime<State>, event: Event) {

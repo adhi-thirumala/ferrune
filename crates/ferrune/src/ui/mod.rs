@@ -284,7 +284,7 @@ pub fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
 }
 
 /// Window-wide shortcuts, as in Element: ⌘/Ctrl+K opens the quick switcher, ⌘/Ctrl+F searches
-/// the open room, Escape backs out of replies, edits and menus.
+/// the open room, Escape backs out of replies, edits and menus, and the arrows scroll the messages.
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     if key.is_command('k') {
         switcher::toggle(s);
@@ -315,6 +315,6 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
             }
             composer::escape(s)
         }
-        _ => false,
+        _ => navigate::on_key(s, key, tx),
     }
 }
