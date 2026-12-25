@@ -282,9 +282,10 @@ caches the Cargo target directory, and publishes `.deb` and `.rpm` (both from
 `packaging/linux/nfpm.yaml.in`), `.dmg` (arm64 and x86_64), Windows `-setup.exe`, Flatpak
 (`packaging/flatpak/im.ferrune.Ferrune.yaml`), and Arch `.pkg.tar.zst` (from
 `packaging/arch/PKGBUILD`) installers. The `.deb`, `.rpm`, and Arch packages include the FreeDesktop
-desktop entry, AppStream metadata and hicolor icons. Run it manually with `force` to rebuild and
-re-upload an existing release; a manual run also builds the Flatpak and Arch packages without
-publishing.
+desktop entry, AppStream metadata and hicolor icons. The `.dmg` is laid out by
+[create-dmg](https://github.com/sindresorhus/create-dmg), so it opens to the app next to an
+Applications shortcut. Run it manually with `force` to rebuild and re-upload an existing release; a
+manual run also builds the Flatpak and Arch packages without publishing.
 
 The `.deb` and `.rpm` share one binary, built on Ubuntu 24.04 with its own libraries and Clang from
 apt.llvm.org. They need glibc 2.39 or newer: Ubuntu 24.04, Debian 13, or a supported Fedora. A

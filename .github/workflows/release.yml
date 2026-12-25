@@ -336,13 +336,31 @@ jobs:
           # shellcheck disable=SC2016
           nix develop "${nix_args[@]}" --command bash -euo pipefail -c '
             export PATH="$HOME/.cargo/bin:/usr/bin:/bin:$PATH"
-            args=(-p ferrune --format dmg,app-zip --out-dir dist)
+            args=(-p ferrune --format app,app-zip --out-dir dist)
             if [ -n "${APPLE_NOTARY_PROFILE:-}" ] || \
                { [ -n "${APPLE_NOTARY_KEY:-}" ] && [ -n "${APPLE_NOTARY_KEY_ID:-}" ] && [ -n "${APPLE_NOTARY_ISSUER_ID:-}" ]; }; then
               args+=(--notarize)
             fi
             rune bundle "${args[@]}"
           '
+
+      # `rune bundle` can only put the bare app in a disk image. create-dmg adds the window with
+      # the Applications shortcut to drag it onto.
+      - name: Build macOS disk image
+        if: matrix.platform == 'macos'
+        shell: bash
+        env:
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+        run: |
+          args=(--no-version-in-filename)
+          if [ -n "$APPLE_SIGN_IDENTITY" ]; then
+            args+=(--identity="$APPLE_SIGN_IDENTITY")
+          else
+            args+=(--no-code-sign)
+          fi
+          npx --yes create-dmg@8.1.0 "${args[@]}" dist/Ferrune.app dist
+          zip=(dist/*.app.zip)
+          mv dist/Ferrune.dmg "${zip[0]%.app.zip}.dmg"
 
       - name: Build Windows installer
         if: matrix.platform == 'windows'
@@ -537,6 +555,11 @@ jobs:
           args+=(--version "$VERSION" --sequence "$(date +%s)" --key-env UPDATE_SIGNING_KEY)
           for receipt in receipts/*.bundle.json; do
             args+=(--from-bundle "$receipt@$DOWNLOADS")
+          done
+          # The receipts don't list the disk images, which create-dmg builds.
+          for arch in aarch64 x86_64; do
+            dmg="ferrune-macos-$arch.dmg"
+            args+=(--target "darwin-$arch-dmg=dist/$dmg@$DOWNLOADS/$dmg")
           done
           rune-update-sign manifest "${args[@]}" --out dist/latest.json
 
