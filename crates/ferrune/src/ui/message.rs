@@ -153,17 +153,12 @@ pub fn row_key(row: &TimelineRow) -> std::borrow::Cow<'_, str> {
 
 pub fn timeline_row(s: &State, view: &RoomView, index: usize, t: &Theme) -> El {
     let Some(item) = view.items.get(index) else { return el() };
-    let row = item_row(s, view, item, index, t);
-    let starts_unread = navigate::starts_unread(view, index);
+    let unread = navigate::starts_unread(view, index).then(|| divider(tr!("New messages"), t.text_accent, t.border_accent_subtle));
     let highlight = navigate::highlight(t, view, crate::app::event(item).and_then(|event| event.event_id.as_deref()));
-    if !starts_unread && highlight.is_none() {
-        return row;
-    }
-    let mut column = col().w_full();
-    if starts_unread {
-        column = column.child(divider(tr!("New messages"), t.text_accent, t.border_accent_subtle));
-    }
-    column.child(col().w_full().children(highlight).child(row))
+    // A selection finds its ends by their path in the row, so what comes and goes around the
+    // text must not change it: the row always nests alike, and the text's parents have keys.
+    let row = col().key("row").w_full().children(highlight).child(item_row(s, view, item, index, t));
+    col().w_full().children(unread).child(row)
 }
 
 fn item_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, index: usize, t: &Theme) -> El {
@@ -407,6 +402,7 @@ fn bubble_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Event
     let accent = own && matches!(event.content, Content::Text { .. });
     let ink = if accent { Ink::on_accent(t) } else { Ink::plain(t) };
     let mut bubble = col()
+        .key("bubble")
         .gap(style.layout.gap())
         .padding(10.0)
         .radius(16.0)
@@ -850,7 +846,7 @@ fn content(s: &State, t: &Theme, view: &RoomView, event: &EventRow, style: &RowS
         Content::Text { kind, body, only_emoji } => {
             let color = if *kind == TextKind::Notice { ink.secondary } else { ink.text };
             if *only_emoji {
-                return text(body.plain()).font(font::MESSAGE_EMOJI).color(ink.text).selectable(true);
+                return text(body.plain()).key("text").font(font::MESSAGE_EMOJI).color(ink.text).selectable(true);
             }
             let rendered = rich_text_in(t, body, ink, style.layout.text());
             if *kind == TextKind::Emote {
@@ -997,9 +993,9 @@ pub(super) fn download_button(t: &Theme, key: &str, media: &Media, size: f32) ->
 /// Formatted message text as Rune rich text blocks.
 fn rich_text_in(t: &Theme, rich: &RichText, ink: Ink, body: TextStyle) -> El {
     if let [Block::Paragraph(inline)] = &*rich.blocks {
-        return inline_el(inline, body, ink);
+        return inline_el(inline, body, ink).key("text");
     }
-    col().gap(6.0).children(rich.blocks.iter().map(|block| block_el(t, block, ink, body)))
+    col().key("text").gap(6.0).children(rich.blocks.iter().map(|block| block_el(t, block, ink, body)))
 }
 
 fn block_el(t: &Theme, block: &Block, ink: Ink, body: TextStyle) -> El {

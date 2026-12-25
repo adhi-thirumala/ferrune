@@ -177,6 +177,8 @@ pub fn thread_panel(s: &State, session: &Session, room: &RoomView, thread: &Room
         .key("thread-timeline-rows")
         .w_full()
         .growth(rune::GrowthSpec::default())
+        .selection_group(true)
+        .virtual_selection_skip_eager(true)
         .pb(8.0)
         .virtual_rows(
             thread.items.len(),
