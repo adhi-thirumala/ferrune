@@ -1021,7 +1021,7 @@ mod tests {
 
     fn come_back(rt: &mut Runtime<State>) {
         rt.window_focus(true);
-        rt.frame(1.0);
+        rt.frame(0.1);
     }
 
     #[test]
@@ -1060,6 +1060,20 @@ mod tests {
                 assert_eq!(text(&mut rt, id), "he!ld", "{way}");
             }
         }
+    }
+
+    #[test]
+    fn a_click_long_after_coming_back_takes_the_focus_away() {
+        let mut rt = app("home", ROOM);
+        leave(&mut rt);
+        come_back(&mut rt);
+        rt.frame(2.0);
+        click(&mut rt, BLANK);
+        rt.frame(0.0);
+        assert_eq!(focused(&rt), None);
+        // So the arrows scroll the messages instead of editing the last one.
+        press(&mut rt, Key::Up, Mods::default());
+        assert!(matches!(rt.state.view_mut(ROOM).expect("room").mode, ComposerMode::Normal));
     }
 
     #[test]

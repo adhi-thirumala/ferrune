@@ -333,6 +333,8 @@ pub struct Desktop {
     /// picks the language itself, and until they have been looked up.
     pub dictionaries: Vec<String>,
     focused: bool,
+    /// When the window last got the focus, on the app's clock.
+    focused_at: f64,
     /// The text field that had the focus when the click that brought the window back began.
     refocus: Option<String>,
     /// A mouse button is down in the window.
@@ -417,6 +419,7 @@ impl Desktop {
             login_item: None,
             dictionaries: Vec::new(),
             focused: true,
+            focused_at: f64::NEG_INFINITY,
             refocus: None,
             pressing: Rc::default(),
             app: None,
@@ -818,19 +821,28 @@ pub fn on_window(s: &mut State, window: WindowHandle) {
     s.desktop.set_badge(s.desktop.badge);
 }
 
-pub fn on_focus(s: &mut State, focused: bool, _: &mut Tx) {
+pub fn on_focus(s: &mut State, focused: bool, tx: &mut Tx) {
     s.desktop.focused = focused;
+    s.desktop.focused_at = tx.clock();
     #[cfg(any(windows, target_os = "macos", test))]
     s.updates.set_focused(focused);
     navigate::on_focus(s);
     settings::on_focus(s);
 }
 
+/// How soon after the window got the focus a press counts as what gave it, in seconds.
+const RETURN_CLICK: f64 = 0.5;
+
 /// Runs on every press in the window, before the press moves the focus. A click on plain content
 /// takes the focus from a text field; one that brings the window back shouldn't.
 pub fn on_any_press(s: &mut State, _: PointerButton, _: PointerEvent, tx: &mut Tx) {
-    // Linux doesn't say what gave the window the focus: the first press since is `Unknown`.
-    let returning = matches!(tx.press_activation(), Some(PressActivation::Activating | PressActivation::Unknown));
+    let returning = match tx.press_activation() {
+        Some(PressActivation::Activating) => true,
+        // Linux doesn't say what gave the window the focus: the first press since is `Unknown`,
+        // and one that brought the window back comes right after.
+        Some(PressActivation::Unknown) => tx.clock() - s.desktop.focused_at < RETURN_CLICK,
+        _ => false,
+    };
     s.desktop.refocus = tx.focused().filter(|_| returning && tx.text_focused()).map(str::to_owned);
     if s.desktop.refocus.is_some() {
         tx.wake_after(Duration::ZERO);
