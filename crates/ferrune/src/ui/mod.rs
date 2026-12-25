@@ -76,6 +76,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     time::set_24_hour(prefs.time_format.uses_24_hour(cx.uses_24_hour_time()));
     cx.zoom(f32::from(prefs.font_size) / f32::from(crate::desktop::DEFAULT_FONT_SIZE));
     s.scale.set(cx.env().scale);
+    s.window_width.set(cx.window_width());
     let t = Theme::get(dark);
     // Overlays (menus, dialogs, viewers) stack above the window in this order.
     let mut layer = Vec::new();
@@ -133,7 +134,8 @@ fn shell(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) -> El {
         .h_full()
         .child(rooms::space_bar(s, session, t))
         .child(rooms::panel(s, session, t))
-        .child(main);
+        .child(main)
+        .child(rooms::resize_handle(s, t));
     if let Some(panel) = room_info::panel(s, session, t) {
         shell = shell.child(panel);
     }
@@ -284,8 +286,15 @@ pub fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
 }
 
 /// Window-wide shortcuts, as in Element: ⌘/Ctrl+K opens the quick switcher, ⌘/Ctrl+F searches
-/// the open room, Escape backs out of replies, edits and menus, and the arrows scroll the messages.
+/// the open room, ⌘/Ctrl with + and - zooms, Escape backs out of replies, edits and menus, and the
+/// arrows scroll the messages.
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
+    // + is a shifted = on many keyboards.
+    let larger = key.is_command('+') || key.is_command('=');
+    if larger || key.is_command('-') {
+        s.desktop.zoom(larger, tx);
+        return true;
+    }
     if key.is_command('k') {
         switcher::toggle(s);
         return true;

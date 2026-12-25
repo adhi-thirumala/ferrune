@@ -41,6 +41,8 @@ pub struct State {
     pub dark: Cell<bool>,
     /// Device pixels per point in the last view, for drawing on the pixel grid.
     pub scale: Cell<f32>,
+    /// The window's width in points in the last view.
+    pub window_width: Cell<f32>,
     pub images: Images,
     pub phase: Phase,
     pub toasts: VecDeque<Toast>,
@@ -256,6 +258,7 @@ impl State {
             engine,
             dark: Cell::new(false),
             scale: Cell::new(1.0),
+            window_width: Cell::new(0.0),
             images: Images::default(),
             phase: Phase::Starting,
             toasts: VecDeque::new(),

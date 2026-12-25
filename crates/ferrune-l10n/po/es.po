@@ -4097,6 +4097,10 @@ msgid "User menu"
 msgstr "Menú de usuario"
 
 #: crates/ferrune/src/ui/rooms.rs
+msgid "Resize the room list"
+msgstr "Cambiar el ancho de la lista de salas"
+
+#: crates/ferrune/src/ui/rooms.rs
 #: crates/ferrune/src/ui/spaces.rs
 msgid "Home"
 msgstr "Inicio"

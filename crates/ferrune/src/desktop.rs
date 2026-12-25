@@ -33,6 +33,9 @@ const TRAY_ICON: &[u8] = include_bytes!("../../../assets/app-icon/ferrune-64.png
 /// Element's font sizes, in points of message text; the whole interface scales with it.
 pub const FONT_SIZES: RangeInclusive<u8> = 12..=24;
 pub const DEFAULT_FONT_SIZE: u8 = 15;
+/// How wide the room list can be dragged, in points.
+pub const ROOM_LIST_WIDTHS: RangeInclusive<u16> = 240..=560;
+pub const DEFAULT_ROOM_LIST_WIDTH: u16 = 320;
 
 const THEME: &str = "appearance.theme";
 const FONT_SIZE: &str = "appearance.font_size";
@@ -66,6 +69,7 @@ const SPELLCHECK: &str = "composer.spellcheck";
 const SPELL_LANGUAGES: &str = "composer.spellcheck_languages";
 const DIRECTORY_SERVERS: &str = "directory.servers";
 const LANGUAGE: &str = "interface.language";
+const ROOM_LIST_WIDTH: &str = "window.room_list_width";
 const PLACEMENT: &str = "window.placement";
 
 /// "System default" among language tags, in the saved preferences and the picker.
@@ -177,6 +181,7 @@ pub struct Preferences {
     pub language: Option<Language>,
     pub theme: ThemeChoice,
     pub font_size: u8,
+    pub room_list_width: u16,
     /// Show OS notifications for new messages.
     pub notifications: bool,
     pub sound: bool,
@@ -234,6 +239,7 @@ impl Default for Preferences {
             language: None,
             theme: ThemeChoice::System,
             font_size: DEFAULT_FONT_SIZE,
+            room_list_width: DEFAULT_ROOM_LIST_WIDTH,
             notifications: true,
             sound: true,
             ringtone: true,
@@ -342,6 +348,10 @@ impl Desktop {
                 _ => ThemeChoice::System,
             },
             font_size: store.get::<u8>(FONT_SIZE).filter(|size| FONT_SIZES.contains(size)).unwrap_or(defaults.font_size),
+            room_list_width: store
+                .get::<u16>(ROOM_LIST_WIDTH)
+                .filter(|width| ROOM_LIST_WIDTHS.contains(width))
+                .unwrap_or(defaults.room_list_width),
             message_layout: match store.get::<String>(MESSAGE_LAYOUT).as_deref() {
                 Some("irc") => MessageLayout::Irc,
                 Some("bubbles") => MessageLayout::Bubbles,
@@ -540,6 +550,28 @@ impl Desktop {
         if old.directory_servers != new.directory_servers {
             writes.push((DIRECTORY_SERVERS, Saved::List(new.directory_servers.clone())));
         }
+        self.save(writes);
+    }
+
+    /// Saves the ringtone volume after a slider drag; the value itself is already in `prefs`.
+    pub fn save_ringtone_volume(&self) {
+        self.save(vec![(RINGTONE_VOLUME, Saved::Size(self.prefs.ringtone_volume))]);
+    }
+
+    /// Saves the room list's width after a drag; the value itself is already in `prefs`.
+    pub fn save_room_list_width(&self) {
+        self.save(vec![(ROOM_LIST_WIDTH, Saved::Width(self.prefs.room_list_width))]);
+    }
+
+    /// Makes everything one step larger or smaller, as the font size setting does.
+    pub fn zoom(&mut self, larger: bool, tx: &mut Tx) {
+        let size = if larger { self.prefs.font_size + 1 } else { self.prefs.font_size - 1 };
+        if FONT_SIZES.contains(&size) {
+            self.update(|p| p.font_size = size, tx);
+        }
+    }
+
+    fn save(&self, writes: Vec<(&'static str, Saved)>) {
         if writes.is_empty() {
             return;
         }
@@ -550,6 +582,7 @@ impl Desktop {
                 let saved = match value {
                     Saved::Text(text) => store.set(key, text),
                     Saved::Size(size) => store.set(key, &size),
+                    Saved::Width(width) => store.set(key, &width),
                     Saved::Flag(flag) => store.set(key, &flag),
                     Saved::List(list) => store.set(key, &list),
                     Saved::Owned(text) => store.set(key, &text),
@@ -557,21 +590,6 @@ impl Desktop {
                 if let Err(err) = saved {
                     warn!("couldn't save the {key} preference: {err}");
                 }
-            }
-        });
-        if let Err(err) = spawned {
-            warn!("couldn't save preferences: {err}");
-        }
-    }
-
-    /// Saves the ringtone volume after a slider drag; the value itself is already in `prefs`.
-    pub fn save_ringtone_volume(&mut self) {
-        let volume = self.prefs.ringtone_volume;
-        let store = self.store.clone();
-        let spawned = rune::task::spawn("ferrune save preferences", move || {
-            let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
-            if let Err(err) = store.set(RINGTONE_VOLUME, &volume) {
-                warn!("couldn't save the {RINGTONE_VOLUME} preference: {err}");
             }
         });
         if let Err(err) = spawned {
@@ -677,6 +695,7 @@ impl Desktop {
 enum Saved {
     Text(&'static str),
     Size(u8),
+    Width(u16),
     Flag(bool),
     List(Vec<String>),
     Owned(String),

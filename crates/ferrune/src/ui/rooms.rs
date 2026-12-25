@@ -7,10 +7,11 @@ use ferrune_core::{
     vm::{DeviceTrust, Recovery, RoomFilter, RoomSummary},
 };
 use ferrune_l10n::tr;
-use rune::{Cursor, El, ScrollPos, Tx, col, el, icon, row, text};
+use rune::{Cursor, Drag, El, Phase, ScrollPos, Tx, col, el, icon, row, text};
 
 use crate::{
     app::{Dialog, Session, State},
+    desktop::{DEFAULT_ROOM_LIST_WIDTH, ROOM_LIST_WIDTHS},
     icons,
     theme::{Theme, font},
     ui::{
@@ -20,7 +21,9 @@ use crate::{
 };
 
 pub const ROW_H: f32 = 60.0;
-pub const PANEL_W: f32 = 320.0;
+const SPACE_BAR_W: f32 = 68.0;
+/// What a widened room list leaves of the window for the room.
+const ROOM_W: f32 = 400.0;
 
 pub fn space_bar(s: &State, session: &Session, t: &Theme) -> El {
     let account = &session.account;
@@ -38,7 +41,7 @@ pub fn space_bar(s: &State, session: &Session, t: &Theme) -> El {
             }
         });
     col()
-        .w(68.0)
+        .w(SPACE_BAR_W)
         .h_full()
         .pt(12.0)
         .pb(12.0)
@@ -48,6 +51,37 @@ pub fn space_bar(s: &State, session: &Session, t: &Theme) -> El {
         .child(user)
         .child(el().w(36.0).h(1.0).fill(t.separator))
         .child(spaces::bar(s, session, t))
+}
+
+/// The room list's width: the one chosen, or less in a window too narrow for it.
+fn panel_width(s: &State) -> f32 {
+    let most = (s.window_width.get() - SPACE_BAR_W - ROOM_W).max(DEFAULT_ROOM_LIST_WIDTH.into());
+    f32::from(s.desktop.prefs.room_list_width).min(most)
+}
+
+/// The room list's edge, which drags to make the list wider or narrower.
+pub fn resize_handle(s: &State, t: &Theme) -> El {
+    el().key("room-list-resize")
+        .role("separator")
+        .label(tr!("Resize the room list"))
+        .cursor(Cursor::ResizeEw)
+        .absolute(SPACE_BAR_W + panel_width(s) - 4.0, 0.0)
+        .w(8.0)
+        .h_full()
+        .hover_group()
+        .child(el().absolute(3.0, 0.0).w(2.0).h_full().fill(t.border_interactive_secondary).group_opacity(0.0, 1.0))
+        .on_drag(|s: &mut State, drag: &mut Drag, _: &mut Tx| {
+            if drag.phase == Phase::Down {
+                drag.data = panel_width(s);
+                return;
+            }
+            let (least, most) = (f32::from(*ROOM_LIST_WIDTHS.start()), f32::from(*ROOM_LIST_WIDTHS.end()));
+            let by = if drag.cancelled { 0.0 } else { drag.dx };
+            s.desktop.prefs.room_list_width = (drag.data + by).clamp(least, most) as u16;
+            if drag.phase == Phase::Up {
+                s.desktop.save_room_list_width();
+            }
+        })
 }
 
 pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
@@ -84,7 +118,7 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
 
     let mut panel = col()
         .key("room-list-panel")
-        .w(PANEL_W)
+        .w(panel_width(s))
         .h_full()
         .min_h(0.0)
         .pt(12.0)
@@ -402,4 +436,94 @@ pub fn room_menu(t: &Theme, room: &RoomSummary, layer: &mut Vec<El>) {
             .item(item(tr!("Leave room"), &icons::LEAVE).danger(true).on_select(move |s: &mut State| crate::ui::room_settings::open_leave(s, c.clone())));
     }
     menu.build_overlay(&t.kit(), layer);
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime, prefs::Prefs};
+
+    use super::*;
+    use crate::{
+        desktop::{DEFAULT_FONT_SIZE, Desktop, FONT_SIZES},
+        ui,
+    };
+
+    fn app(width: f32) -> Runtime<State> {
+        let spec = AppSpec {
+            on_key: Some(ui::on_key),
+            ..AppSpec::new("Ferrune", (width, 820.0), || State::new(None, Desktop::new(Prefs::memory(), "logs".into())), ui::view)
+        };
+        let mut rt = App::new(spec).headless_runtime((width, 820.0), Env::default());
+        ui::scenes::home(&mut rt.state);
+        rt.frame(0.0);
+        rt
+    }
+
+    /// The list's right edge in the window.
+    fn edge(rt: &Runtime<State>) -> f32 {
+        let [x, _, w, _] = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("room-list-panel")).expect("the room list").rect;
+        x + w
+    }
+
+    fn drag(rt: &mut Runtime<State>, by: f32) {
+        let from = edge(rt);
+        rt.pointer_down(from, 600.0);
+        rt.frame(0.1);
+        for step in 1..=4 {
+            rt.pointer_move(from + by * step as f32 / 4.0, 600.0);
+            rt.frame(0.1);
+        }
+        rt.pointer_up(from + by, 600.0);
+        rt.frame(0.1);
+    }
+
+    fn zoom(rt: &mut Runtime<State>, key: char) -> u8 {
+        rt.key(KeyEvent { key: Key::Command(key), mods: Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() } });
+        rt.frame(0.1);
+        rt.state.desktop.prefs.font_size
+    }
+
+    #[test]
+    fn the_room_list_follows_its_edge_within_limits() {
+        let mut rt = app(1280.0);
+        let start = edge(&rt);
+        drag(&mut rt, 100.0);
+        assert!((edge(&rt) - start - 100.0).abs() < 1.5, "{start} to {}", edge(&rt));
+        drag(&mut rt, -40.0);
+        assert!((edge(&rt) - start - 60.0).abs() < 1.5, "{start} to {}", edge(&rt));
+        drag(&mut rt, 900.0);
+        assert_eq!(rt.state.desktop.prefs.room_list_width, *ROOM_LIST_WIDTHS.end());
+        drag(&mut rt, -900.0);
+        assert_eq!(rt.state.desktop.prefs.room_list_width, *ROOM_LIST_WIDTHS.start());
+
+        // Zoomed, the edge still stays under the pointer.
+        while zoom(&mut rt, '=') < 20 {}
+        let start = edge(&rt);
+        drag(&mut rt, 100.0);
+        assert!((edge(&rt) - start - 100.0).abs() < 2.0, "{start} to {}", edge(&rt));
+    }
+
+    #[test]
+    fn a_wide_room_list_gives_way_in_a_narrow_window() {
+        let mut rt = app(800.0);
+        rt.state.desktop.prefs.room_list_width = *ROOM_LIST_WIDTHS.end();
+        rt.frame(0.1);
+        rt.update(|_: &mut State, _| {});
+        rt.frame(0.1);
+        assert!(edge(&rt) <= 800.0 - ROOM_W, "{}", edge(&rt));
+    }
+
+    #[test]
+    fn plus_and_minus_zoom_even_while_typing() {
+        let mut rt = app(1280.0);
+        assert!(rt.accessibility_action("composer", rune::a11y::Action::Focus, None));
+        rt.frame(0.1);
+        assert_eq!(zoom(&mut rt, '='), DEFAULT_FONT_SIZE + 1);
+        assert_eq!(zoom(&mut rt, '+'), DEFAULT_FONT_SIZE + 2);
+        assert_eq!(zoom(&mut rt, '-'), DEFAULT_FONT_SIZE + 1);
+        for _ in 0..20 {
+            zoom(&mut rt, '-');
+        }
+        assert_eq!(rt.state.desktop.prefs.font_size, *FONT_SIZES.start());
+    }
 }
