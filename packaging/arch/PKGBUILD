@@ -50,6 +50,8 @@ makedepends=(
   linux-headers
   git
 )
+# makepkg's -flto makes clang emit LLVM bitcode for C dependencies, which not every linker reads.
+options=(!lto)
 source=(
   "ferrune-${pkgver}.tar.gz::https://github.com/adhi-thirumala/ferrune/archive/refs/tags/v${pkgver}.tar.gz"
   "webrtc-linux-x64-release.zip::https://github.com/livekit/rust-sdks/releases/download/webrtc-a6e4448/webrtc-linux-x64-release.zip"
@@ -61,6 +63,9 @@ sha256sums=(
 
 build() {
   cd "${srcdir}/ferrune-${pkgver}"
+  # Ignore the flake dev shell, whose cc wrapper forces the wild linker.
+  export PATH=/usr/bin
+  unset PKG_CONFIG_PATH BINDGEN_EXTRA_CLANG_ARGS CMAKE_INCLUDE_PATH CMAKE_LIBRARY_PATH
   export CC=clang
   export CXX=clang++
   export LIBCLANG_PATH=/usr/lib
