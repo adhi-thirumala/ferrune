@@ -14,7 +14,7 @@ mod support;
 use std::sync::Arc;
 
 use ferrune_core::{
-    AttachmentRequest, Command, JoinRule, NewRoom, Upload, UploadSource, VOICE_RATE, VoiceMessage, VoiceRequest,
+    AttachmentRequest, Command, JoinRule, NewRoom, SaveState, Upload, UploadSource, VOICE_RATE, VoiceMessage, VoiceRequest,
     vm::{Content, EventRow, Media, MediaSize, TimelineRow},
 };
 use support::{Device, User};
@@ -154,4 +154,32 @@ fn a_sent_video_arrives_with_its_poster() {
     b.send(Command::Media { media: poster.clone(), size: MediaSize::Original });
     let jpeg = b.wait("poster", |m| m.media.get(poster.key()).cloned()).expect("downloads");
     assert_eq!(&jpeg[..3], b"\xff\xd8\xff", "a JPEG, decrypted");
+}
+
+#[test]
+#[ignore = "needs local homeserver"]
+fn a_large_encrypted_file_is_saved_as_it_was_sent() {
+    let (a, mut b, room) = shared_room(true);
+    let bytes: Vec<u8> = (0..12_000_000_u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+    let sent = a.dir.path().join("backup.bin");
+    std::fs::write(&sent, &bytes).expect("writes");
+    a.send(Command::Attachment(AttachmentRequest::Send(vec![Upload::new(UploadSource::File(sent))])));
+    let media = b.wait("file", |m| {
+        m.events(&room).find_map(|event| match &event.content {
+            Content::File(media) => Some(media.clone()),
+            _ => None,
+        })
+    });
+    let path = b.dir.path().join("saved.bin");
+    b.send(Command::SaveMedia { id: 7, media: media.source.clone(), path: path.clone() });
+    let end = b.wait("the end of the download", |m| m.saves.get(&7).filter(|state| !matches!(state, SaveState::Running { .. })).cloned());
+    assert_eq!(end, SaveState::Done);
+    assert!(std::fs::read(&path).expect("reads") == bytes, "decrypted and whole");
+
+    // Nothing more is heard of a cancelled one, and its file isn't written.
+    let other = b.dir.path().join("cancelled.bin");
+    b.send(Command::SaveMedia { id: 8, media: media.source, path: other.clone() });
+    b.send(Command::CancelSave(8));
+    b.settle(std::time::Duration::from_secs(2));
+    assert!(!matches!(b.model.saves.get(&8), Some(SaveState::Done | SaveState::Failed(_))) && !other.exists());
 }

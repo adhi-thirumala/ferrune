@@ -241,6 +241,8 @@ pub struct Model {
     pub devices: Option<Arc<[ferrune_core::Device]>>,
     pub settings_done: Vec<(ferrune_core::SettingsOp, Result<(), String>)>,
     pub badge: Option<u32>,
+    /// What each download to disk last reported.
+    pub saves: HashMap<u64, ferrune_core::SaveState>,
     // Room settings
     pub configs: HashMap<Arc<str>, ferrune_core::RoomConfig>,
     /// Every other room settings update, in order.
@@ -427,6 +429,7 @@ impl Model {
             Event::History(ferrune_core::HistoryUpdate::Files(files)) => self.files = Some(files),
             Event::History(ferrune_core::HistoryUpdate::Export(state)) => self.exports.push(state),
             Event::Search(update) => self.apply_search(update),
+            Event::Save { id, state } => drop(self.saves.insert(id, state)),
             #[allow(unreachable_patterns)]
             _ => {}
         }
