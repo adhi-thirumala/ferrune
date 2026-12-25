@@ -5,16 +5,19 @@
 //! Rune's task threads; nothing here touches the disk, D-Bus or image decoding on the UI thread.
 
 use std::{
+    cell::Cell,
     ops::RangeInclusive,
     path::PathBuf,
+    rc::Rc,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use ferrune_core::{Command, Notify};
 use ferrune_l10n::{Language, tr, trn};
 use rune::{
-    AppHandle, ColorScheme, ImageLimits, Label, LoginItemStatus, Taskbar, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, Tx,
-    WindowHandle, WindowPlacement, prefs::Prefs,
+    AppHandle, ColorScheme, ImageLimits, Label, LoginItemStatus, PointerButton, PointerEvent, PressActivation, Taskbar, Tray, TrayEvent,
+    TrayIcon, TrayItem, TraySpec, Tx, WindowHandle, WindowPlacement, WindowPointerEvent, WindowPointerKind, prefs::Prefs,
 };
 use rune_notify::{Click, Identity, Notification, NotificationImage};
 use tracing::warn;
@@ -330,6 +333,10 @@ pub struct Desktop {
     /// picks the language itself, and until they have been looked up.
     pub dictionaries: Vec<String>,
     focused: bool,
+    /// The text field that had the focus when the click that brought the window back began.
+    refocus: Option<String>,
+    /// A mouse button is down in the window.
+    pressing: Rc<Cell<bool>>,
     app: Option<AppHandle<State>>,
     window: Option<WindowHandle>,
     tray: Option<Tray>,
@@ -410,6 +417,8 @@ impl Desktop {
             login_item: None,
             dictionaries: Vec::new(),
             focused: true,
+            refocus: None,
+            pressing: Rc::default(),
             app: None,
             window: None,
             tray: None,
@@ -425,6 +434,16 @@ impl Desktop {
     /// The window is the one the person is using.
     pub fn focused(&self) -> bool {
         self.focused
+    }
+
+    /// For `App::on_window_pointer`: keeps track of whether a mouse button is down.
+    pub fn watch_pointer(&self) -> impl FnMut(&WindowPointerEvent) + 'static {
+        let pressing = self.pressing.clone();
+        move |event| match event.kind() {
+            WindowPointerKind::Down => pressing.set(true),
+            WindowPointerKind::Up => pressing.set(false),
+            _ => {}
+        }
     }
 
     /// The saved preferences, for the updater to keep its own with.
@@ -805,6 +824,31 @@ pub fn on_focus(s: &mut State, focused: bool, _: &mut Tx) {
     s.updates.set_focused(focused);
     navigate::on_focus(s);
     settings::on_focus(s);
+}
+
+/// Runs on every press in the window, before the press moves the focus. A click on plain content
+/// takes the focus from a text field; one that brings the window back shouldn't.
+pub fn on_any_press(s: &mut State, _: PointerButton, _: PointerEvent, tx: &mut Tx) {
+    // Linux doesn't say what gave the window the focus: the first press since is `Unknown`.
+    let returning = matches!(tx.press_activation(), Some(PressActivation::Activating | PressActivation::Unknown));
+    s.desktop.refocus = tx.focused().filter(|_| returning && tx.text_focused()).map(str::to_owned);
+    if s.desktop.refocus.is_some() {
+        tx.wake_after(Duration::ZERO);
+    }
+}
+
+/// Once the click that brought the window back is over, returns the focus it took from a text
+/// field, unless it focused something else or selected text, which focusing the field would undo.
+pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    if s.desktop.pressing.get() {
+        return false;
+    }
+    let Some(field) = s.desktop.refocus.take() else { return false };
+    let lost = tx.focused().is_none() && tx.text_selection().is_none();
+    if lost {
+        tx.return_focus(field, false);
+    }
+    lost
 }
 
 /// Closing the window quits, unless the person keeps Ferrune in the tray.

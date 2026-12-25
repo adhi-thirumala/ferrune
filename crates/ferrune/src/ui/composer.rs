@@ -756,6 +756,8 @@ mod tests {
         };
         let desktop = crate::desktop::Desktop::new(rune::prefs::Prefs::memory(), "logs".into());
         let mut rt = App::new(spec)
+            .on_focus(crate::desktop::on_focus)
+            .on_window_pointer(desktop.watch_pointer())
             .init(move || State::new(None, desktop))
             .headless_runtime((1280.0, 820.0), Env { system_dark: false, scale: 1.0 });
         SCENES.iter().find(|(name, _)| *name == scene).expect("scene").1(&mut rt.state);
@@ -978,5 +980,128 @@ mod tests {
         for (way, open, close) in ways {
             writing_goes_on("home", ROOM, way, open, close);
         }
+    }
+
+    /// A place in the timeline with nothing in it.
+    const BLANK: (f32, f32) = (700.0, 600.0);
+
+    fn click(rt: &mut Runtime<State>, (x, y): (f32, f32)) {
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(0.0);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+    }
+
+    fn leave(rt: &mut Runtime<State>) {
+        rt.window_focus(false);
+        rt.frame(1.0);
+    }
+
+    fn come_back(rt: &mut Runtime<State>) {
+        rt.window_focus(true);
+        rt.frame(1.0);
+    }
+
+    #[test]
+    fn the_caret_is_where_it_was_when_the_window_comes_back() {
+        let ways: [(&str, Act); 4] = [
+            ("by the keyboard", come_back),
+            ("by a click", |rt| {
+                come_back(rt);
+                click(rt, BLANK);
+            }),
+            ("by a click that arrives before the focus", |rt| {
+                rt.pointer_down(BLANK.0, BLANK.1);
+                rt.window_focus(true);
+                rt.frame(0.0);
+                rt.pointer_up(BLANK.0, BLANK.1);
+                rt.frame(0.0);
+            }),
+            ("by a click within one frame", |rt| {
+                rt.window_focus(true);
+                rt.pointer_down(BLANK.0, BLANK.1);
+                rt.pointer_up(BLANK.0, BLANK.1);
+                rt.frame(0.0);
+            }),
+        ];
+        for (scene, id, composer) in [("home", ROOM, "composer"), ("thread", THREAD, "thread-composer")] {
+            for (way, come_back) in ways {
+                let mut rt = app(scene, id);
+                type_text(&mut rt, "held");
+                press(&mut rt, Key::Left, Mods::default());
+                press(&mut rt, Key::Left, Mods::default());
+                leave(&mut rt);
+                come_back(&mut rt);
+                rt.frame(0.0);
+                assert_eq!(focused(&rt).as_deref(), Some(composer), "{way}");
+                type_text(&mut rt, "!");
+                assert_eq!(text(&mut rt, id), "he!ld", "{way}");
+            }
+        }
+    }
+
+    #[test]
+    fn coming_back_takes_the_focus_from_nothing_else() {
+        // A control that is clicked on the way back.
+        let mut rt = app("home", ROOM);
+        let search = rt.find("room-search").expect("the room search");
+        leave(&mut rt);
+        come_back(&mut rt);
+        click(&mut rt, search);
+        rt.frame(0.0);
+        assert_eq!(focused(&rt).as_deref(), Some("room-search"));
+
+        // The room search, which had the focus itself.
+        leave(&mut rt);
+        come_back(&mut rt);
+        click(&mut rt, BLANK);
+        rt.frame(0.0);
+        assert_eq!(focused(&rt).as_deref(), Some("room-search"));
+
+        // Nothing: a click in a window already in front takes the focus away for good.
+        click(&mut rt, BLANK);
+        rt.frame(0.0);
+        assert_eq!(focused(&rt), None);
+        leave(&mut rt);
+        come_back(&mut rt);
+        click(&mut rt, BLANK);
+        rt.frame(0.0);
+        assert_eq!(focused(&rt), None);
+    }
+
+    #[test]
+    fn coming_back_to_a_dialog_leaves_the_composer_under_it_alone() {
+        let mut rt = app("home", ROOM);
+        rt.update(|s, _| ui::settings::open(s, ui::settings::Tab::Account));
+        rt.frame(1.0);
+        leave(&mut rt);
+        come_back(&mut rt);
+        assert_ne!(focused(&rt).as_deref(), Some("composer"));
+        click(&mut rt, BLANK);
+        rt.frame(0.0);
+        assert!(rt.state.session().is_some_and(|s| s.settings.is_some()), "the click was inside the settings");
+        assert_ne!(focused(&rt).as_deref(), Some("composer"));
+        type_text(&mut rt, "x");
+        assert_eq!(text(&mut rt, ROOM), "");
+    }
+
+    #[test]
+    fn text_selected_on_the_way_back_can_be_copied() {
+        let mut rt = app("home", ROOM);
+        leave(&mut rt);
+        come_back(&mut rt);
+        let message = rt.elements().into_iter().find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Yes! Let's"))).expect("the message");
+        let (x, y) = (message.rect[0] + 1.0, message.rect[1] + 8.0);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(0.0);
+        rt.pointer_move(x + 120.0, y);
+        rt.frame(0.0);
+        rt.pointer_up(x + 120.0, y);
+        rt.frame(0.0);
+        rt.frame(0.0);
+        press(&mut rt, Key::Command('c'), command_key());
+        assert!(rt.copy_request.as_deref().is_some_and(|copied| copied.starts_with("Yes!")));
     }
 }

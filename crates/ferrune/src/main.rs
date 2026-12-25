@@ -73,6 +73,7 @@ fn main() {
         .keep_running()
         .color_scheme(desktop.prefs.theme.scheme())
         .on_focus(desktop::on_focus)
+        .on_window_pointer(desktop.watch_pointer())
         .on_close(desktop::on_close)
         .on_quit(desktop::on_quit)
         .on_placement(desktop::on_placement)

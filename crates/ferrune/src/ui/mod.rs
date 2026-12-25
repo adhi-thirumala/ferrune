@@ -44,7 +44,7 @@ use rune::{Cx, El, Key, KeyEvent, Tx, col, el, icon, row, text};
 
 use crate::{
     app::{Dialog, Phase, Session, State},
-    icons,
+    desktop, icons,
     theme::{Theme, font},
     ui::widgets::avatar,
 };
@@ -74,7 +74,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     s.dark.set(dark);
     location::wake_at_expiry(s, cx);
     time::set_24_hour(prefs.time_format.uses_24_hour(cx.uses_24_hour_time()));
-    cx.zoom(f32::from(prefs.font_size) / f32::from(crate::desktop::DEFAULT_FONT_SIZE));
+    cx.zoom(f32::from(prefs.font_size) / f32::from(desktop::DEFAULT_FONT_SIZE));
     s.scale.set(cx.env().scale);
     s.window_width.set(cx.window_width());
     let t = Theme::get(dark);
@@ -98,7 +98,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         });
         drop(menu.build(&t.kit(), &mut layer));
     }
-    rune_kit::root(el().key("root").w_full().h_full().fill(t.bg_canvas).child(body), layer)
+    rune_kit::root(el().key("root").w_full().h_full().fill(t.bg_canvas).on_any_press(desktop::on_any_press).child(body), layer)
 }
 
 fn splash(t: &Theme) -> El {
@@ -279,10 +279,10 @@ fn toasts(s: &State, t: &Theme) -> El {
     region.build(&kit)
 }
 
-/// Runs before each frame: follows what plays and records.
+/// Runs before each frame: follows what plays and records, and hands the focus back after a click.
 pub fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
-    // Both always run.
-    player::poll(s, tx) | voice::poll(s, tx)
+    // All always run.
+    player::poll(s, tx) | voice::poll(s, tx) | desktop::poll(s, tx)
 }
 
 /// Window-wide shortcuts, as in Element: ⌘/Ctrl+K opens the quick switcher, ⌘/Ctrl+F searches
