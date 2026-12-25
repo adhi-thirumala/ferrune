@@ -1,7 +1,7 @@
 //! One timeline row: Element's modern, IRC and bubble layouts with grouped senders, reply
 //! quotes, media, reactions, receipts and the hover action bar.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use ferrune_core::{
     Command,
@@ -11,7 +11,7 @@ use ferrune_core::{
     },
 };
 use ferrune_l10n::{tr, trn};
-use rune::{Align, Color, Cursor, El, Link, ScrollSpec, Side, Span, SurfaceFit, TextStyle, Tx, col, el, icon, rich, row, text};
+use rune::{Align, Color, Cursor, El, Link, ScrollSpec, Side, Span, SurfaceFit, TextStyle, Tx, TxHandler, col, el, icon, rich, row, text};
 use rune_kit::Dialog;
 
 use crate::{
@@ -34,6 +34,16 @@ const GUTTER: f32 = 56.0;
 const TRAILING: f32 = 64.0;
 /// The IRC layout's right-aligned sender column.
 const IRC_NAME: f32 = 120.0;
+const BAR_H: f32 = 32.0;
+const BAR_BUTTON: f32 = 28.0;
+const BAR_GAP: f32 = 2.0;
+const BAR_PAD: f32 = 4.0;
+/// Message lists at least this wide have room for every action beside the sender's name.
+const FULL_BAR_FROM: f32 = 680.0;
+/// The least room for a sender's name and the time beside the action bar.
+const MIN_HEADER: f32 = 96.0;
+/// How long the pointer may cross other messages on its way to the action bar.
+const HOVER_HANDOVER: Duration = Duration::from_millis(200);
 pub const QUICK_REACTIONS: [&str; 5] = ["👍", "❤️", "😂", "😮", "🎉"];
 
 /// The chosen timeline layout, with the per-layout measurements and type in one place.
@@ -158,7 +168,9 @@ pub fn timeline_row(s: &State, view: &RoomView, index: usize, t: &Theme) -> El {
     // A selection finds its ends by their path in the row, so what comes and goes around the
     // text must not change it: the row always nests alike, and the text's parents have keys.
     let row = col().key("row").w_full().children(highlight).child(item_row(s, view, item, index, t));
-    col().w_full().children(unread).child(row)
+    // The action bar may reach over the rows around it.
+    let order = i16::from(crate::app::event(item).is_some_and(|event| is_hovered(view, event)));
+    col().w_full().paint_order(order).children(unread).child(row)
 }
 
 fn item_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, index: usize, t: &Theme) -> El {
@@ -247,9 +259,13 @@ fn state_row(s: &State, t: &Theme, event: &EventRow) -> El {
     }
 }
 
+/// Whether the row is under the pointer or has its menu open, and so shows its action bar.
+fn is_hovered(view: &RoomView, event: &EventRow) -> bool {
+    view.hover.as_deref() == Some(&*event.id) || view.menu.as_deref() == Some(&*event.id)
+}
+
 fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow, grouped: bool, t: &Theme) -> El {
-    let hovered = view.hover.as_deref() == Some(&*event.id) || view.menu.as_deref() == Some(&*event.id);
-    let style = RowStyle::new(s, event, grouped, hovered);
+    let style = RowStyle::new(s, event, grouped, is_hovered(view, event));
     match style.layout {
         Layout::Modern { .. } => modern_row(s, view, item, event, &style, t),
         Layout::Irc => irc_row(s, view, item, event, &style, t),
@@ -260,7 +276,6 @@ fn message_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Even
 /// The row's frame: key, semantics, padding, hover fill and hover tracking.
 fn row_frame(view: &RoomView, event: &EventRow, style: &RowStyle, t: &Theme) -> El {
     let (id, hover_view) = (event.id.clone(), view.id.clone());
-    let (menu_view, menu_row) = (view.id.clone(), event.id.clone());
     let (pt, pb) = style.layout.padding(style.grouped);
     let fill = if !style.hovered {
         Color::TRANSPARENT
@@ -269,7 +284,7 @@ fn row_frame(view: &RoomView, event: &EventRow, style: &RowStyle, t: &Theme) -> 
     } else {
         t.bg_subtle_secondary
     };
-    row()
+    let frame = row()
         .key(event.id.as_ref())
         .role("article")
         .label(tr!("{sender}: {message}", sender = event.sender_name, message = event.content.summary()))
@@ -278,6 +293,9 @@ fn row_frame(view: &RoomView, event: &EventRow, style: &RowStyle, t: &Theme) -> 
         .pt(pt)
         .pb(pb)
         .fill(fill)
+        // The first message lights up at once; from there the pointer may cut across others to
+        // reach the action bar.
+        .hover_delays(if view.hover.is_some() { HOVER_HANDOVER } else { Duration::ZERO }, HOVER_HANDOVER + Duration::from_millis(50))
         .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
             if let Some(view) = s.view_mut(&hover_view) {
                 if inside {
@@ -286,11 +304,20 @@ fn row_frame(view: &RoomView, event: &EventRow, style: &RowStyle, t: &Theme) -> 
                     view.hover = None;
                 }
             }
-        })
-        .on_secondary_press(move |s: &mut State, press: rune::PointerPress, _: &mut Tx| {
-            message_menu::context(s, &menu_view, &menu_row, press);
-        })
+        });
+    opens_menu(frame, view, event)
 }
+
+/// Opens the message's menu on a right-click of `e`.
+fn opens_menu(e: El, view: &RoomView, event: &EventRow) -> El {
+    let (view_id, row_id) = (view.id.clone(), event.id.clone());
+    e.on_secondary_press(move |s: &mut State, press: rune::PointerPress, _: &mut Tx| {
+        message_menu::context(s, &view_id, &row_id, press);
+    })
+}
+
+/// The height of [`header`], its name's line.
+const HEADER_H: f32 = 20.0;
 
 /// Sender name and timestamp above a message's body.
 fn header(t: &Theme, event: &EventRow, ink: Ink) -> El {
@@ -318,9 +345,14 @@ fn modern_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Event
     } else {
         el().w(GUTTER).pt(2.0)
     };
+    let trailing = trailing(s, t, view, event, style, ink);
+    let bar = style.hovered.then(|| action_bar(s, t, view, item, event, style));
+    // Beside a header, the bar also keeps off what trails the message.
+    let clear = if trailing.is_some() { 16.0 + style.layout.trailing_width() + 8.0 } else { 16.0 };
+    let beside = bar.as_ref().filter(|_| !style.grouped).and_then(|(_, width)| beside_header(s, view, *width, 16.0 + GUTTER, clear));
     let mut body = col().grow(1.0).shrink().gap(style.layout.gap());
     if !style.grouped {
-        body = body.child(header(t, event, ink));
+        body = body.child(header(t, event, ink).max_w(beside.unwrap_or(f32::INFINITY)));
     }
     if let Some(reply) = &event.reply {
         body = body.child(reply_quote(s, t, view, event, reply, style, ink));
@@ -339,16 +371,11 @@ fn modern_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Event
         body = body.child(reactions(t, view, event));
     }
     let mut frame = row_frame(view, event, style, t).child(gutter).child(body);
-    frame = frame.child(match trailing(s, t, view, event, style, ink) {
-        Some(bar) => bar.w(style.layout.trailing_width()),
-        None => row().w(style.layout.trailing_width()),
-    });
-    if style.hovered {
-        frame = frame.child(
-            action_bar(s, t, view, item, event).pin(None, Some(-14.0), Some(16.0 + style.layout.trailing_width() + 8.0), None),
-        );
-    }
-    frame
+    frame = frame.child(trailing.unwrap_or_else(row).w(style.layout.trailing_width()));
+    let Some((bar, _)) = bar else { return frame };
+    let (top, _) = style.layout.padding(style.grouped);
+    let (top, right) = if beside.is_some() { (top + HEADER_H + style.layout.gap(), clear) } else { (top, 16.0) };
+    frame.children(hang_bar(s, view, event, style, bar, top, right))
 }
 
 /// The IRC layout: timestamp, right-aligned sender and the message on one line.
@@ -383,16 +410,13 @@ fn irc_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow
         body = body.child(reactions(t, view, event));
     }
     let mut frame = row_frame(view, event, style, t).gap(8.0).child(stamp).child(name).child(body);
-    frame = frame.child(match trailing(s, t, view, event, style, ink) {
-        Some(bar) => bar.w(style.layout.trailing_width()),
-        None => row().w(style.layout.trailing_width()),
-    });
-    if style.hovered {
-        frame = frame.child(
-            action_bar(s, t, view, item, event).pin(None, Some(-14.0), Some(16.0 + style.layout.trailing_width() + 8.0), None),
-        );
+    frame = frame.child(trailing(s, t, view, event, style, ink).unwrap_or_else(row).w(style.layout.trailing_width()));
+    if !style.hovered {
+        return frame;
     }
-    frame
+    let (bar, _) = action_bar(s, t, view, item, event, style);
+    let (top, _) = style.layout.padding(style.grouped);
+    frame.children(hang_bar(s, view, event, style, bar, top, 16.0))
 }
 
 /// The bubbles layout: own messages on the right in the accent colour, others on the left.
@@ -420,9 +444,13 @@ fn bubble_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Event
     if own {
         column = column.items_end();
     }
+    let bar = style.hovered.then(|| action_bar(s, t, view, item, event, style));
+    // Own headers are on the right, where the bar is.
+    let left = 16.0 + if style.avatars { 32.0 + 8.0 } else { 0.0 };
+    let beside = bar.as_ref().filter(|_| !style.grouped && !own).and_then(|(_, width)| beside_header(s, view, *width, left, 16.0));
     if !style.grouped {
-        column = column.child(header(t, event, Ink::plain(t)));
-    } else if style.hovered || style.timestamps {
+        column = column.child(header(t, event, Ink::plain(t)).max_w(beside.unwrap_or(f32::INFINITY)));
+    } else if style.timestamps {
         column = column.child(text(time::clock(event.ts)).font(font::BODY_XS).color(t.text_secondary));
     }
     column = column.child(bubble).children(url_preview::below(s, t, view, event));
@@ -448,13 +476,10 @@ fn bubble_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Event
         (false, Some(avatar)) => frame.child(avatar).child(column),
         (false, None) => frame.child(column),
     };
-    if style.hovered {
-        // Above the bubble, clear of the sender's avatar.
-        let right = if own { 16.0 + 32.0 + 8.0 } else { 16.0 };
-        frame.child(action_bar(s, t, view, item, event).pin(None, Some(-12.0), Some(right), None))
-    } else {
-        frame
-    }
+    let Some((bar, _)) = bar else { return frame };
+    let (top, _) = style.layout.padding(style.grouped);
+    let top = if beside.is_some() { top + HEADER_H + style.layout.gap() } else { top };
+    frame.children(hang_bar(s, view, event, style, bar, top, 16.0))
 }
 
 /// Send state, receipts and the shield beside or below a message; `None` when there is nothing.
@@ -735,110 +760,183 @@ fn reactions(t: &Theme, view: &RoomView, event: &EventRow) -> El {
     }))
 }
 
-fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow) -> El {
+type Run = Box<dyn Fn(&mut State, &mut Tx)>;
+
+/// Something to do with a message, offered in its action bar and its menu.
+pub(super) struct Action {
+    key: &'static str,
+    pub glyph: &'static rune::Icon,
+    pub label: &'static str,
+    /// Stays in the short bar of a narrow message list.
+    primary: bool,
+    pub danger: bool,
+    pub run: Run,
+}
+
+impl Action {
+    fn new(key: &'static str, glyph: &'static rune::Icon, label: &'static str, run: impl Fn(&mut State, &mut Tx) + 'static) -> Self {
+        Self { key, glyph, label, primary: false, danger: false, run: Box::new(run) }
+    }
+
+    fn primary(self) -> Self {
+        Self { primary: true, ..self }
+    }
+}
+
+/// What can be done with a message, besides the quick reactions.
+pub(super) fn actions(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow) -> Vec<Action> {
     // A thread view has no details of its own; the room's govern what may be done.
     let details = s.session().and_then(|s| s.room.as_ref()).and_then(|room| room.details.as_ref());
-    let mut bar = row()
-        .key(format!("{}-actions", event.id))
-        .role("toolbar")
-        .h(32.0)
-        .px(4.0)
-        .gap(2.0)
-        .center_y()
-        .radius(8.0)
-        .fill(t.bg_canvas)
-        .border(1.0, t.separator)
-        .shadow(2.0, 8.0, Color::BLACK.alpha(if t.dark { 0.4 } else { 0.08 }));
-    for (i, emoji) in QUICK_REACTIONS.iter().enumerate() {
-        let (item, view_id) = (event.item.clone(), view.id.clone());
-        bar = bar.child(
-            el().key(format!("{}-quick-{i}", event.id))
-                .role("button")
-                .label(tr!("React with {emoji}", emoji))
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .size(28.0, 28.0)
-                .radius(6.0)
-                .center()
-                .hover_fill(t.bg_tertiary_hovered)
-                .child(text(*emoji).font(font::BODY_LG))
-                .on_press(move |s: &mut State| s.send_in(&view_id, Command::React { item: item.clone(), key: (*emoji).to_owned() })),
-        );
-    }
+    let mut actions = Vec::new();
     // The emoji picker reacts in the room's timeline, not a thread's.
     if !view.is_thread {
-        let (react_item, react_row) = (event.item.clone(), event.id.clone());
-        bar = bar.child(action(t, &format!("{}-react", event.id), &icons::REACTION_ADD, tr!("React"), move |s: &mut State, tx: &mut Tx| {
-            emoji_picker::open(s, Target::React { item: react_item.clone(), row: react_row.clone() }, tx);
-        }));
+        let (item, row) = (event.item.clone(), event.id.clone());
+        actions.push(
+            Action::new("react", &icons::REACTION_ADD, tr!("React"), move |s, tx| {
+                emoji_picker::open(s, Target::React { item: item.clone(), row: row.clone() }, tx);
+            })
+            .primary(),
+        );
     }
     if event.can_reply {
         let (reply, view_id) = (item.clone(), view.id.clone());
-        bar = bar.child(action(t, &format!("{}-reply", event.id), &icons::REPLY, tr!("Reply"), move |s: &mut State, tx: &mut Tx| {
-            composer::reply(s, &view_id, reply.clone(), tx);
-        }));
+        actions.push(Action::new("reply", &icons::REPLY, tr!("Reply"), move |s, tx| composer::reply(s, &view_id, reply.clone(), tx)).primary());
     }
     if let (false, true, Some(root)) = (view.is_thread, event.can_reply, event.event_id.clone()) {
-        bar = bar.child(action(t, &format!("{}-thread", event.id), &icons::THREADS, tr!("Reply in thread"), move |s: &mut State, tx: &mut Tx| {
-            threads::open(s, root.clone(), tx);
-        }));
+        actions.push(Action::new("thread", &icons::THREADS, tr!("Reply in thread"), move |s, tx| threads::open(s, root.clone(), tx)).primary());
     }
     if event.editable {
         let (edit, view_id) = (item.clone(), view.id.clone());
         if let Content::Poll(poll) = &event.content {
             if poll.can_edit {
-                bar = bar.child(action(t, &format!("{}-edit", event.id), &icons::EDIT, tr!("Edit poll"), move |s: &mut State, _: &mut Tx| {
+                actions.push(Action::new("edit", &icons::EDIT, tr!("Edit poll"), move |s, _| {
                     if let Some(event) = crate::app::event(&edit) {
                         polls::edit(s, &view_id, event);
                     }
                 }));
             }
         } else {
-            bar = bar.child(action(t, &format!("{}-edit", event.id), &icons::EDIT, tr!("Edit"), move |s: &mut State, tx: &mut Tx| {
-                composer::edit(s, &view_id, edit.clone(), tx);
-            }));
+            actions.push(Action::new("edit", &icons::EDIT, tr!("Edit"), move |s, tx| composer::edit(s, &view_id, edit.clone(), tx)));
         }
     }
     if let (Some(details), Some(event_id)) = (details.filter(|d| d.perms.pin), event.event_id.clone()) {
         let pinned = details.pinned.contains(&event_id);
         let (glyph, label) = if pinned { (&icons::UNPIN, tr!("Unpin")) } else { (&icons::PIN, tr!("Pin")) };
-        bar = bar.child(action(t, &format!("{}-pin", event.id), glyph, label, move |s: &mut State, _: &mut Tx| {
-            s.send(Command::Pin { event: event_id.clone(), pinned: !pinned });
-        }));
+        actions.push(Action::new("pin", glyph, label, move |s, _| s.send(Command::Pin { event: event_id.clone(), pinned: !pinned })));
     }
     let can_delete = event.own || details.is_some_and(|d| d.can_redact_others);
     if can_delete && !matches!(event.content, Content::Redacted) {
         let (view_id, row_id) = (view.id.clone(), event.id.clone());
-        bar = bar.child(action(t, &format!("{}-delete", event.id), &icons::DELETE, tr!(ctx: "a message", "Remove"), move |s: &mut State, _: &mut Tx| {
-            message_menu::open_remove(s, &view_id, &row_id);
-        }));
+        let remove = Action::new("delete", &icons::DELETE, tr!(ctx: "a message", "Remove"), move |s, _| message_menu::open_remove(s, &view_id, &row_id));
+        actions.push(Action { danger: true, ..remove });
     }
     if let Content::Sticker(media) = &event.content {
         let media = media.clone();
-        bar = bar.child(action(t, &format!("{}-add-sticker", event.id), &icons::STICKER, tr!("Add to my stickers"), move |s: &mut State, _: &mut Tx| {
-            stickers::add_received(s, &media);
-        }));
+        actions.push(Action::new("add-sticker", &icons::STICKER, tr!("Add to my stickers"), move |s, _| stickers::add_received(s, &media)));
     }
     let copy = event.content.summary();
-    bar.child(action(t, &format!("{}-copy", event.id), &icons::COPY, tr!("Copy text"), move |_: &mut State, tx: &mut Tx| {
+    actions.push(Action::new("copy", &icons::COPY, tr!("Copy text"), move |_, tx| {
         tx.copy(copy.to_string());
-    }))
-    .children(message_menu::button(t, view, event))
+    }));
+    actions
 }
 
-fn action(t: &Theme, key: &str, glyph: &'static rune::Icon, label: &str, f: impl Fn(&mut State, &mut Tx) + 'static) -> El {
-    el().key(key)
-        .role("button")
-        .label(label)
-        .help(label)
-        .focusable(true)
-        .cursor(Cursor::Pointer)
-        .size(28.0, 28.0)
-        .radius(6.0)
-        .center()
-        .hover_fill(t.bg_tertiary_hovered)
-        .child(icon(glyph, 18.0).color(t.icon_secondary))
-        .on_press(f)
+/// Buttons reacting with the first `count` quick reactions, keyed after `key`.
+pub(super) fn quick_reactions(t: &Theme, view: &RoomView, event: &EventRow, key: &str, count: usize) -> impl Iterator<Item = El> {
+    QUICK_REACTIONS.iter().take(count).enumerate().map(move |(i, emoji)| {
+        let (item, view_id) = (event.item.clone(), view.id.clone());
+        el().key(format!("{key}-quick-{i}"))
+            .role("button")
+            .label(tr!("React with {emoji}", emoji))
+            .focusable(true)
+            .cursor(Cursor::Pointer)
+            .size(BAR_BUTTON, BAR_BUTTON)
+            .radius(6.0)
+            .center()
+            .hover_fill(t.bg_tertiary_hovered)
+            .child(text(*emoji).font(font::BODY_LG))
+            .on_press(move |s: &mut State| {
+                message_menu::close_menu(s);
+                s.send_in(&view_id, Command::React { item: item.clone(), key: (*emoji).to_owned() });
+            })
+    })
+}
+
+/// The hovered message's action bar and its width: every action, or the few most used where the
+/// message list is narrow. The menu behind "More" always has them all.
+fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow, style: &RowStyle) -> (El, f32) {
+    let short = list_width(s, view) < FULL_BAR_FROM;
+    let reactions = match (short, view.is_thread) {
+        (false, _) => QUICK_REACTIONS.len(),
+        // In place of the picker.
+        (true, true) => 1,
+        (true, false) => 0,
+    };
+    let mut buttons: Vec<El> = quick_reactions(t, view, event, &event.id, reactions).collect();
+    for action in actions(s, view, item, event).into_iter().filter(|action| action.primary || !short) {
+        buttons.push(
+            el().key(format!("{}-{}", event.id, action.key))
+                .role("button")
+                .label(action.label)
+                .help(action.label)
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .size(BAR_BUTTON, BAR_BUTTON)
+                .radius(6.0)
+                .center()
+                .hover_fill(t.bg_tertiary_hovered)
+                .child(icon(action.glyph, 18.0).color(t.icon_secondary))
+                .on_press(action.run),
+        );
+    }
+    buttons.push(message_menu::button(t, view, event));
+    let width = buttons.len() as f32 * (BAR_BUTTON + BAR_GAP) - BAR_GAP + 2.0 * BAR_PAD;
+    // A bubble of a group says when it was sent here: a line of its own would move the message
+    // from under the pointer.
+    let clock = (style.layout == Layout::Bubbles && style.grouped && !style.timestamps)
+        .then(|| text(time::clock(event.ts)).font(font::BODY_XS).color(t.text_secondary).px(4.0));
+    let bar = row()
+        .key(format!("{}-actions", event.id))
+        .role("toolbar")
+        .h(BAR_H)
+        .px(BAR_PAD)
+        .gap(BAR_GAP)
+        .center_y()
+        .radius(8.0)
+        .fill(t.bg_canvas)
+        .border(1.0, t.separator)
+        .shadow(2.0, 8.0, Color::BLACK.alpha(if t.dark { 0.4 } else { 0.08 }))
+        .children(clock)
+        .children(buttons)
+        // Between its buttons the bar is still the bar, not the message under it.
+        .on_press(TxHandler::any(|tx| tx.live_only()))
+        .preserve_focus_on_press(true);
+    (opens_menu(bar, view, event), width)
+}
+
+/// How much of the width of `view`'s message list the window shows.
+fn list_width(s: &State, view: &RoomView) -> f32 {
+    let (room, thread) = s.list_widths.get();
+    if view.is_thread { thread } else { room }
+}
+
+/// The room a header has left of an action bar `bar` wide, when both fit on the header's line:
+/// the header starts `left` points into the row and the bar ends `right` points before its end.
+fn beside_header(s: &State, view: &RoomView, bar: f32, left: f32, right: f32) -> Option<f32> {
+    Some(list_width(s, view) - left - right - bar - 8.0).filter(|room| *room >= MIN_HEADER)
+}
+
+/// The action bar in its place on a row, and what it is placed by: on top of the part of the row
+/// from `top` points down, or under the row where the message list has no space above.
+fn hang_bar(s: &State, view: &RoomView, event: &EventRow, style: &RowStyle, bar: El, top: f32, right: f32) -> [El; 2] {
+    let clear = format!("{}-{}-clear", view.id, event.id);
+    let (_, bottom) = style.layout.padding(style.grouped);
+    let list = if view.is_thread { "thread-timeline" } else { "timeline" };
+    [
+        el().key(clear.clone()).pin(Some(0.0), Some(top), None, Some(bottom)).w((list_width(s, view) - right).max(0.0)),
+        // A message taller than the list keeps its bar out of view rather than over it.
+        bar.anchored(clear, Side::Top, Align::End, 0.0).anchored_in(list).anchored_margin(0.0).anchored_shift(false),
+    ]
 }
 
 fn content(s: &State, t: &Theme, view: &RoomView, event: &EventRow, style: &RowStyle, ink: Ink) -> El {
@@ -1074,4 +1172,241 @@ fn inline_el(inline: &Inline, style: TextStyle, ink: Ink) -> El {
             tx.open_url(target).ok();
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Env, Runtime};
+
+    use super::*;
+    use crate::{app::ComposerMode, ui::{self, scenes::SCENES}};
+
+    const LAYOUTS: [MessageLayout; 3] = [MessageLayout::Modern, MessageLayout::Irc, MessageLayout::Bubbles];
+    const LINKS: [&str; 5] = ["l1", "l2", "l3", "l4", "l5"];
+
+    fn window(scene: &str, layout: MessageLayout, size: (f32, f32)) -> Runtime<State> {
+        let mut state = State::new(None, crate::desktop::Desktop::new(rune::prefs::Prefs::memory(), "logs".into()));
+        SCENES.iter().find(|(name, _)| *name == scene).expect("scene").1(&mut state);
+        state.desktop.prefs.message_layout = layout;
+        let room = state.room_mut().expect("the room");
+        room.hover = None;
+        if let Some(thread) = &mut room.right.thread {
+            thread.hover = None;
+        }
+        let mut rt = Runtime::new(state, ui::view, size, Env { system_dark: false, scale: 1.0 });
+        settle(&mut rt);
+        rt
+    }
+
+    fn settle(rt: &mut Runtime<State>) {
+        // A hover waiting to be handed over isn't a frame to draw, so rest comes no sooner than it.
+        for frame in 0..100 {
+            if !rt.frame(1.0 / 15.0) && frame >= 5 {
+                return;
+            }
+        }
+        panic!("the view never came to rest");
+    }
+
+    /// The element `key` inside the message list `list`.
+    fn rect(rt: &Runtime<State>, list: &str, key: &str) -> Option<[f32; 4]> {
+        let within = format!("/{list}/");
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && e.path.contains(&within)).map(|e| e.rect)
+    }
+
+    /// Where the text that holds message `id`'s link is drawn.
+    fn text_rect(rt: &Runtime<State>, list: &str, id: &str) -> [f32; 4] {
+        let within = format!("/{list}/");
+        let elements = rt.elements();
+        let link = elements.iter().find(|e| e.key.as_deref() == Some(&*url(id)) && e.path.contains(&within)).expect("the link");
+        let (path, _) = link.path.rsplit_once("#link-").expect("a link in a text");
+        elements.iter().find(|e| e.path == path).expect("its text").rect
+    }
+
+    fn url(id: &str) -> String {
+        format!("https://example.org/design/{id}/room-list-and-timeline")
+    }
+
+    fn overlap(a: [f32; 4], b: [f32; 4]) -> bool {
+        a[0] < b[0] + b[2] - 0.5 && b[0] < a[0] + a[2] - 0.5 && a[1] < b[1] + b[3] - 0.5 && b[1] < a[1] + a[3] - 0.5
+    }
+
+    fn inside(inner: [f32; 4], outer: [f32; 4]) -> bool {
+        inner[0] >= outer[0] - 0.5
+            && inner[1] >= outer[1] - 0.5
+            && inner[0] + inner[2] <= outer[0] + outer[2] + 0.5
+            && inner[1] + inner[3] <= outer[1] + outer[3] + 0.5
+    }
+
+    /// Scrolls to message `id`, points at the right end of the first line of its link and lets
+    /// the bar show.
+    fn point_at_link(rt: &mut Runtime<State>, list: &'static str, id: &'static str) -> (f32, f32) {
+        rt.pointer_leave();
+        rt.update(move |_: &mut State, tx: &mut Tx| tx.scroll_center_in_instant(list, id));
+        settle(rt);
+        let (link, text) = (rect(rt, list, &url(id)).expect("the link"), text_rect(rt, list, id));
+        let y = link[1] + 8.0;
+        let mut x = (link[0] + link[2]).min(text[0] + text[2]) - 2.0;
+        loop {
+            assert!(x > link[0], "{id}: no link on the first line");
+            rt.pointer_move(x, y);
+            rt.frame(0.0);
+            if rt.cursor() == Cursor::Pointer {
+                break;
+            }
+            x -= 8.0;
+        }
+        settle(rt);
+        (x, y)
+    }
+
+    fn click(rt: &mut Runtime<State>, (x, y): (f32, f32)) {
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(rt);
+    }
+
+    fn labels(rt: &Runtime<State>, within: &str) -> Vec<String> {
+        let within = format!("/{within}/");
+        rt.elements().into_iter().filter(|e| e.path.contains(&within) && matches!(e.role, "button" | "menuitem")).filter_map(|e| e.accessible_name).collect()
+    }
+
+    /// Presses "More" in the bar of message `id`, and says whether its menu opened.
+    fn more(rt: &mut Runtime<State>, list: &str, id: &str) -> bool {
+        let [x, y, w, h] = rect(rt, list, &format!("message-menu-{id}-trigger")).expect("the More button");
+        rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        click(rt, (x + w / 2.0, y + h / 2.0));
+        !labels(rt, &format!("message-menu-{id}-menu")).is_empty()
+    }
+
+    /// Hovers and clicks every link of `list`, checking the bar against all the message shows.
+    fn check_links(scene: &str, layout: MessageLayout, width: f32, list: &'static str) {
+        let mut rt = window(scene, layout, (width, 1000.0));
+        for id in LINKS {
+            let at = point_at_link(&mut rt, list, id);
+            let context = format!("{scene} {layout:?} at {width}, {id}");
+            let bar = rect(&rt, list, &format!("{id}-actions")).unwrap_or_else(|| panic!("{context}: no bar"));
+            let content = [url(id), format!("{id}-quote"), format!("{id}-reaction-0")];
+            let content = content.iter().filter_map(|key| rect(&rt, list, key)).chain([text_rect(&rt, list, id)]);
+            for part in content {
+                assert!(!overlap(bar, part), "{context}: the bar {bar:?} covers {part:?}");
+            }
+            let shown = rect(&rt, "root", list).expect("the list");
+            assert!(inside(bar, shown) && inside(bar, [0.0, 0.0, width, 1000.0]), "{context}: the bar {bar:?} is cut off");
+            click(&mut rt, at);
+            assert_eq!(rt.take_url_requests(), [url(id)], "{context}");
+        }
+    }
+
+    #[test]
+    fn the_action_bar_keeps_off_the_message_and_its_links() {
+        for layout in LAYOUTS {
+            check_links("links", layout, 720.0, "timeline");
+            check_links("links", layout, 1280.0, "timeline");
+            check_links("links-thread", layout, 720.0, "thread-timeline");
+        }
+    }
+
+    #[test]
+    fn the_pointer_reaches_the_bar_across_the_message_above() {
+        for layout in LAYOUTS {
+            for width in [720.0, 1280.0] {
+                let mut rt = window("links", layout, (width, 1000.0));
+                point_at_link(&mut rt, "timeline", "l2");
+                let text = text_rect(&rt, "timeline", "l2");
+                let from = [text[0] + 4.0, text[1] + 8.0];
+                rt.pointer_move(from[0], from[1]);
+                settle(&mut rt);
+                let bar = rect(&rt, "timeline", "l2-actions").expect("the bar");
+                // Between two buttons.
+                let to = [bar[0] + bar[2] / 2.0, bar[1] + bar[3] / 2.0];
+                for step in 1..=8 {
+                    let k = step as f32 / 8.0;
+                    rt.pointer_move(from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k);
+                    rt.frame(1.0 / 60.0);
+                }
+                settle(&mut rt);
+                assert_eq!(rect(&rt, "timeline", "l2-actions"), Some(bar), "{layout:?} at {width}");
+                assert!(more(&mut rt, "timeline", "l2"), "{layout:?} at {width}: More opens the menu");
+            }
+        }
+    }
+
+    #[test]
+    fn the_bar_goes_below_a_message_at_the_top_of_the_list() {
+        for layout in LAYOUTS {
+            let mut rt = window("links", layout, (720.0, 480.0));
+            rt.update(|_, tx: &mut Tx| tx.scroll_key_to("l2", 0.0));
+            settle(&mut rt);
+            let text = text_rect(&rt, "timeline", "l2");
+            rt.pointer_move(text[0] + 4.0, text[1] + 8.0);
+            settle(&mut rt);
+            let bar = rect(&rt, "timeline", "l2-actions").expect("the bar");
+            assert!(!overlap(bar, text), "{layout:?}: the bar {bar:?} covers {text:?}");
+            assert!(inside(bar, rect(&rt, "root", "timeline").expect("the list")), "{layout:?}: the bar {bar:?} is cut off");
+            // The message below doesn't take what is pressed on it.
+            assert!(more(&mut rt, "timeline", "l2"), "{layout:?}: More opens the menu");
+        }
+    }
+
+    #[test]
+    fn a_narrow_list_has_a_short_bar_and_the_rest_in_its_menu() {
+        for (scene, list) in [("links", "timeline"), ("links-thread", "thread-timeline")] {
+            for id in ["l2", "l4"] {
+                let shown = |width: f32| {
+                    let mut rt = window(scene, MessageLayout::Modern, (width, 1000.0));
+                    point_at_link(&mut rt, list, id);
+                    let bar = labels(&rt, &format!("{id}-actions"));
+                    assert!(more(&mut rt, list, id));
+                    (bar, labels(&rt, &format!("message-menu-{id}-menu")))
+                };
+                let (short, menu) = shown(720.0);
+                assert!(short.len() <= 4, "{short:?}");
+                let (bar, _) = shown(1280.0);
+                for action in bar.iter().filter(|label| *label != tr!("More actions")) {
+                    assert!(menu.contains(action), "{action} is missing from {menu:?}");
+                }
+            }
+        }
+        let mut rt = window("links", MessageLayout::Modern, (1280.0, 1000.0));
+        point_at_link(&mut rt, "timeline", "l4");
+        assert!(labels(&rt, "l4-actions").len() > 10, "a wide list keeps every action in the bar");
+    }
+
+    #[test]
+    fn a_drag_over_other_messages_brings_up_no_bar_on_them() {
+        for layout in LAYOUTS {
+            let mut rt = window("links", layout, (1280.0, 1000.0));
+            point_at_link(&mut rt, "timeline", "l2");
+            let end = |rt: &Runtime<State>, id: &str| {
+                let [x, y, w, h] = text_rect(rt, "timeline", id);
+                (x + w - 2.0, y + h - 6.0)
+            };
+            let (from, to) = (end(&rt, "l2"), end(&rt, "l4"));
+            rt.pointer_move(from.0, from.1);
+            rt.pointer_down(from.0, from.1);
+            settle(&mut rt);
+            rt.pointer_move(to.0, to.1);
+            settle(&mut rt);
+            assert_eq!(rect(&rt, "timeline", "l4-actions"), None, "{layout:?}");
+            rt.pointer_up(to.0, to.1);
+            settle(&mut rt);
+            rt.pointer_move(to.0 - 1.0, to.1);
+            settle(&mut rt);
+            assert!(rect(&rt, "timeline", "l4-actions").is_some(), "{layout:?}: the bar is back after the drag");
+        }
+    }
+
+    #[test]
+    fn replying_from_the_menu_puts_the_caret_in_the_composer() {
+        let mut rt = window("links", MessageLayout::Modern, (720.0, 1000.0));
+        point_at_link(&mut rt, "timeline", "l2");
+        assert!(more(&mut rt, "timeline", "l2"));
+        rt.click_by_role_in("message-menu-l2-menu", "menuitem", tr!("Reply"));
+        settle(&mut rt);
+        let room = rt.state.room_mut().expect("the room");
+        assert!(matches!(&room.mode, ComposerMode::Reply(row) if &*row_key(row) == "l2"));
+        assert!(room.composer.focused);
+        assert!(labels(&rt, "message-menu-l2-menu").is_empty(), "the menu closes");
+    }
 }

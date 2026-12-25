@@ -688,6 +688,13 @@ pub const SCENES: &[Scene] = &[
         home(s);
         crate::ui::message_menu::open_menu(s, "!design:example.org", "e5", None);
     }),
+    ("links", |s| links(s, MessageLayout::Modern)),
+    ("links-irc", |s| links(s, MessageLayout::Irc)),
+    ("links-bubbles", |s| links(s, MessageLayout::Bubbles)),
+    ("links-thread", |s| {
+        links(s, MessageLayout::Modern);
+        links_thread(s);
+    }),
     ("message-forward", message_forward),
     ("message-source", message_source),
     ("message-report", |s| {
@@ -1071,6 +1078,49 @@ fn preview_room(session: &mut Session, messages: &[(&str, &str)]) {
         room.items.push_back(Arc::new(TimelineRow::Event(Box::new(message(id, "@bob:example.org", "Bob", 5, body)))));
     }
     room.version += 1;
+}
+
+/// Messages that open with a long link, on their own and grouped, from Carol and from Alice.
+fn link_messages() -> Vector<Arc<TimelineRow>> {
+    let link = |id: &str, sender: &str, name: &str, minutes_ago| {
+        message(id, sender, name, minutes_ago, &format!("https://example.org/design/{id}/room-list-and-timeline is worth a read before the sync"))
+    };
+    let mut quoting = link("l3", "@alice:example.org", "Alice", 3);
+    quoting.reply = Some(ReplyPreview {
+        event_id: "$l1".into(),
+        sender_name: Some("Carol".into()),
+        sender_avatar: None,
+        text: Some("The room list and the timeline are worth a read before the sync".into()),
+    });
+    let mut reacted = link("l4", "@alice:example.org", "Alice", 2);
+    reacted.reactions = Box::new([Reaction { key: "🎉".into(), count: 3, mine: true, senders: Box::new(["@alice:example.org".into()]) }]);
+    let mut read = link("l5", "@carol:example.org", "Carol", 1);
+    read.receipts = Arc::new([ReadReceipt { user: "@dave:example.org".into(), ts: None }]);
+    [link("l1", "@carol:example.org", "Carol", 5), link("l2", "@carol:example.org", "Carol", 4), quoting, reacted, read]
+        .into_iter()
+        .map(|row| Arc::new(TimelineRow::Event(Box::new(row))))
+        .collect()
+}
+
+/// The home room ending in [`link_messages`], the pointer on a grouped one.
+fn links(s: &mut State, layout: MessageLayout) {
+    home(s);
+    s.desktop.prefs.message_layout = layout;
+    let room = session(s).room.as_mut().expect("home opens a room");
+    room.items.append(link_messages());
+    room.hover = Some("l2".into());
+}
+
+/// A thread of [`link_messages`] in the right panel, the pointer on a grouped one.
+fn links_thread(s: &mut State) {
+    let room = session(s).room.as_mut().expect("home opens a room");
+    let mut view = RoomView::new("$l1".into(), true);
+    view.items = link_messages();
+    view.pagination = Pagination::ReachedStart;
+    view.hover = Some("l2".into());
+    room.right.thread = Some(Box::new(view));
+    room.right.open = Panel::Thread;
+    room.hover = None;
 }
 
 /// Alice in the Design room's call with three others, one with the camera on; `presenting`

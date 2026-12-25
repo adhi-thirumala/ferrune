@@ -77,6 +77,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.zoom(f32::from(prefs.font_size) / f32::from(desktop::DEFAULT_FONT_SIZE));
     s.scale.set(cx.env().scale);
     s.window_width.set(cx.window_width());
+    let shown = |list: &str| {
+        let (x, w) = cx.layout_with(list, |[x, _, w, _]| (x, w)).unwrap_or_default();
+        w.min(cx.window_width() - x)
+    };
+    s.list_widths.set((shown("timeline"), shown("thread-timeline")));
     let t = Theme::get(dark);
     // Overlays (menus, dialogs, viewers) stack above the window in this order.
     let mut layer = Vec::new();

@@ -43,6 +43,9 @@ pub struct State {
     pub scale: Cell<f32>,
     /// The window's width in points in the last view.
     pub window_width: Cell<f32>,
+    /// How much of the width of the room's message list, and of its thread's, the window showed
+    /// in the last view, in points.
+    pub list_widths: Cell<(f32, f32)>,
     pub images: Images,
     pub phase: Phase,
     pub toasts: VecDeque<Toast>,
@@ -259,6 +262,7 @@ impl State {
             dark: Cell::new(false),
             scale: Cell::new(1.0),
             window_width: Cell::new(0.0),
+            list_widths: Cell::new((0.0, 0.0)),
             images: Images::default(),
             phase: Phase::Starting,
             toasts: VecDeque::new(),

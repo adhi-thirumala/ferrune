@@ -1,10 +1,11 @@
-//! The "More" menu of a message: forward, copy link, view source, report.
+//! The "More" menu of a message: everything its action bar offers, forward, copy link, view
+//! source, report.
 
 use std::{collections::HashMap, sync::Arc};
 
 use ferrune_core::{
     ActionRequest, ActionUpdate, Command,
-    vm::{Content, EventRow, ItemKey, RoomDetails, RoomSummary, SendState},
+    vm::{Content, EventRow, ItemKey, RoomSummary, SendState, TimelineRow},
 };
 use ferrune_l10n::tr;
 use rune::{Color, Cursor, El, PointerPress, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
@@ -14,7 +15,10 @@ use crate::{
     app::{RoomView, Session, State, event},
     icons,
     theme::{Theme, font},
-    ui::widgets::{Kind, avatar, button as push_button, button_disabled as push_button_disabled, field},
+    ui::{
+        message,
+        widgets::{Kind, avatar, button as push_button, button_disabled as push_button_disabled, field},
+    },
 };
 
 #[derive(Default)]
@@ -130,17 +134,6 @@ fn find_event<'a>(s: &'a State, view_id: &str, row_id: &str) -> Option<&'a Event
     view(s, view_id)?.items.iter().find_map(|row| event(row).filter(|event| *event.id == *row_id))
 }
 
-/// Whether the message has anything the menu can offer.
-fn menu_available(event: &EventRow, can_redact_others: bool) -> bool {
-    if !event.is_message() || matches!(event.content, Content::Redacted) {
-        return false;
-    }
-    event.event_id.is_some()
-        || event.own
-        || can_redact_others
-        || matches!(event.send, SendState::Sending | SendState::Failed { .. })
-}
-
 fn can_forward(event: &EventRow) -> bool {
     event.event_id.is_some()
         && matches!(
@@ -241,43 +234,33 @@ pub fn apply(s: &mut State, update: ActionUpdate, tx: &mut Tx) {
 }
 
 /// The action bar's "More" button.
-pub fn button(t: &Theme, view: &RoomView, event: &EventRow) -> Option<El> {
-    if !menu_available(event, false) {
-        return None;
-    }
+pub fn button(t: &Theme, view: &RoomView, event: &EventRow) -> El {
     let open = view.menu.as_deref() == Some(&*event.id);
     let (view_id, row_id) = (view.id.clone(), event.id.clone());
-    Some(
-        el().key(format!("message-menu-{}-trigger", event.id))
-            .role("button")
-            .label(tr!("More actions"))
-            .help(tr!("More actions"))
-            .expanded(open)
-            .focusable(true)
-            .cursor(Cursor::Pointer)
-            .size(28.0, 28.0)
-            .radius(6.0)
-            .center()
-            .hover_fill(t.bg_tertiary_hovered)
-            .child(icon(&icons::OVERFLOW_HORIZONTAL, 18.0).color(t.icon_secondary))
-            .on_press(move |s: &mut State, _: &mut Tx| {
-                if open {
-                    close_menu(s);
-                } else {
-                    open_menu(s, &view_id, &row_id, None);
-                }
-            }),
-    )
+    el().key(format!("message-menu-{}-trigger", event.id))
+        .role("button")
+        .label(tr!("More actions"))
+        .help(tr!("More actions"))
+        .expanded(open)
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .size(28.0, 28.0)
+        .radius(6.0)
+        .center()
+        .hover_fill(t.bg_tertiary_hovered)
+        .child(icon(&icons::OVERFLOW_HORIZONTAL, 18.0).color(t.icon_secondary))
+        .on_press(move |s: &mut State, _: &mut Tx| {
+            if open {
+                close_menu(s);
+            } else {
+                open_menu(s, &view_id, &row_id, None);
+            }
+        })
 }
 
 /// Opens the message menu at a right-click's point.
 pub fn context(s: &mut State, view_id: &str, row_id: &str, press: PointerPress) {
-    let can_redact = s
-        .session()
-        .and_then(|session| session.room.as_ref())
-        .and_then(|room| room.details.as_ref())
-        .is_some_and(|details| details.can_redact_others);
-    if find_event(s, view_id, row_id).is_some_and(|event| menu_available(event, can_redact)) {
+    if find_event(s, view_id, row_id).is_some_and(EventRow::is_message) {
         open_menu(s, view_id, row_id, Some(press));
     }
 }
@@ -398,9 +381,9 @@ pub fn layer(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) {
         let view =
             if room.id == open.view { Some(room) } else { room.right.thread.as_deref().filter(|view| view.id == open.view) };
         if let Some(view) = view
-            && let Some(row) = view.items.iter().find_map(|row| event(row).filter(|event| event.id == open.row))
+            && let Some((item, row)) = view.items.iter().find_map(|item| Some((item, event(item).filter(|event| event.id == open.row)?)))
         {
-            menu(t, view, row, room.details.as_ref(), open, layer);
+            menu(s, t, view, item, row, open, layer);
         }
     }
     if let Some(forward) = &state.forward {
@@ -420,56 +403,58 @@ pub fn layer(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) {
     }
 }
 
-fn menu(
-    t: &Theme,
-    view: &RoomView,
-    event: &EventRow,
-    details: Option<&RoomDetails>,
-    open: &MenuOpen,
-    layer: &mut Vec<El>,
-) {
+fn menu(s: &State, t: &Theme, view: &RoomView, timeline_row: &Arc<TimelineRow>, event: &EventRow, open: &MenuOpen, layer: &mut Vec<El>) {
     let item = |label: &'static str, glyph: &'static rune::Icon| MenuItem::new(label).icon(glyph);
     let (view_id, row_id) = (view.id.clone(), event.id.clone());
-    let can_delete = event.own || details.is_some_and(|details| details.can_redact_others);
-    let mut menu = Menu::new(format!("message-menu-{}", event.id))
+    let key = format!("message-menu-{}", event.id);
+    let reactions = row().gap(2.0).px(4.0).children(message::quick_reactions(t, view, event, &key, message::QUICK_REACTIONS.len()));
+    let (danger, actions): (Vec<_>, Vec<_>) = message::actions(s, view, timeline_row, event).into_iter().partition(|action| action.danger);
+    let act = |action: message::Action| {
+        let run = action.run;
+        item(action.label, action.glyph).danger(action.danger).on_select_tx(move |s: &mut State, tx: &mut Tx| {
+            close_menu(s);
+            run(s, tx);
+        })
+    };
+    let mut menu = Menu::new(key)
         .label(tr!("Message actions"))
         .placement(Placement::BottomEnd)
         .gutter(4.0)
         .min_width(200.0)
         .open(true)
-        .on_close(close_menu);
+        .on_close(close_menu)
+        .custom(reactions)
+        .separator();
     if let Some(at) = open.at {
         menu = menu.at(at.x, at.y);
     }
-    let mut entries = false;
-    if can_forward(event) {
-        let (v, r) = (view_id.clone(), row_id.clone());
-        menu = menu.item(item(tr!("Forward"), &icons::FORWARD).on_select(move |s: &mut State| {
-            close_menu(s);
-            open_forward(s, &v, &r);
-        }));
-        entries = true;
+    for action in actions {
+        menu = menu.item(act(action));
     }
-    if event.event_id.is_some() && !matches!(event.content, Content::Redacted) {
-        let event_id = event.event_id.clone().expect("checked above");
-        let (v, id) = (view_id.clone(), event_id.clone());
+    if let Some(event_id) = event.event_id.clone().filter(|_| !matches!(event.content, Content::Redacted)) {
+        menu = menu.separator();
+        if can_forward(event) {
+            let (v, r) = (view_id.clone(), row_id.clone());
+            menu = menu.item(item(tr!("Forward"), &icons::FORWARD).on_select(move |s: &mut State| {
+                close_menu(s);
+                open_forward(s, &v, &r);
+            }));
+        }
+        let v = view_id.clone();
         menu = menu.item(item(tr!("Copy link to message"), &icons::LINK).on_select(move |s: &mut State| {
             close_menu(s);
-            s.send_in(&v, Command::MessageAction(ActionRequest::Permalink { event_id: id.clone() }));
+            s.send_in(&v, Command::MessageAction(ActionRequest::Permalink { event_id: event_id.clone() }));
         }));
         let (v, r) = (view_id.clone(), row_id.clone());
         menu = menu.item(item(tr!("View source"), &icons::CODE).on_select(move |s: &mut State| {
             close_menu(s);
             open_source(s, &v, &r);
         }));
-        entries = true;
     }
     let failed = matches!(event.send, SendState::Failed { .. });
     let sending = matches!(event.send, SendState::Sending);
     if failed || sending {
-        if entries {
-            menu = menu.separator();
-        }
+        menu = menu.separator();
         if failed {
             let (v, key) = (view_id.clone(), event.item.clone());
             menu = menu.item(item(tr!("Resend"), &icons::SEND_SOLID).on_select(move |s: &mut State| {
@@ -482,21 +467,12 @@ fn menu(
             close_menu(s);
             s.send_in(&v, Command::CancelSend(key.clone()));
         }));
-        entries = true;
     }
-    let can_remove = can_delete && !matches!(event.content, Content::Redacted);
-    let can_report =
-        !event.own && event.event_id.is_some() && !matches!(event.content, Content::Redacted | Content::State { .. });
-    if can_remove || can_report {
-        if entries {
-            menu = menu.separator();
-        }
-        if can_remove {
-            let (v, r) = (view_id.clone(), row_id.clone());
-            menu = menu.item(item(tr!(ctx: "a message", "Remove"), &icons::DELETE).danger(true).on_select(move |s: &mut State| {
-                close_menu(s);
-                open_remove(s, &v, &r);
-            }));
+    let can_report = !event.own && event.event_id.is_some() && !matches!(event.content, Content::Redacted);
+    if !danger.is_empty() || can_report {
+        menu = menu.separator();
+        for action in danger {
+            menu = menu.item(act(action));
         }
         if can_report {
             let (v, r) = (view_id.clone(), row_id.clone());
