@@ -649,17 +649,18 @@ fn sessions_of_other_servers_are_signed_out_with_the_password() {
 }
 
 #[test]
-fn an_unreachable_server_does_not_say_who_manages_the_account() {
-    let server = Homeserver::start(json!([{ "type": "m.login.password" }]));
-    server.mount(
-        Mock::given(method("GET"))
-            .and(path("/_matrix/client/v1/auth_metadata"))
-            .respond_with_err(|_: &Request| std::io::Error::from(std::io::ErrorKind::ConnectionReset)),
-    );
-    let mut device = server.password_session();
-    device.send(Command::Settings(SettingsRequest::Load));
-    let info = device.wait("account details", |m| m.account_info.clone());
-    assert_eq!((info.manager, info.can_change_password), (AccountManager::Unknown, false));
+fn an_unreachable_or_failing_server_does_not_say_who_manages_the_account() {
+    let metadata = || Mock::given(method("GET")).and(path("/_matrix/client/v1/auth_metadata"));
+    let unreachable = metadata().respond_with_err(|_: &Request| std::io::Error::from(std::io::ErrorKind::ConnectionReset));
+    let failing = metadata().respond_with(ResponseTemplate::new(502));
+    for answer in [unreachable, failing] {
+        let server = Homeserver::start(json!([{ "type": "m.login.password" }]));
+        server.mount(answer);
+        let mut device = server.password_session();
+        device.send(Command::Settings(SettingsRequest::Load));
+        let info = device.wait("account details", |m| m.account_info.clone());
+        assert_eq!((info.manager, info.can_change_password), (AccountManager::Unknown, false));
+    }
 }
 
 #[test]

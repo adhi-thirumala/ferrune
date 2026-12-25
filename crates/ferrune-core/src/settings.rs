@@ -2,7 +2,7 @@
 //! interactive auth), sessions, push rules, ignored users, recovery and room-key files, plus the
 //! account page of OAuth servers and resolving Matrix links.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use ferrune_l10n::{msg, tr, trn};
 use futures_util::StreamExt;
@@ -326,12 +326,19 @@ async fn refresh_devices(ctx: &Ctx, client: &Client) {
     }
 }
 
+/// How long to ask a failing server who manages the account. The SDK alone goes on for 15 minutes.
+const MANAGER_TIMEOUT: Duration = Duration::from_secs(10);
+
 async fn account_info(client: &Client) -> AccountInfo {
-    let manager = match client.oauth().cached_server_metadata().await {
-        Ok(metadata) => AccountManager::Provider { page: metadata.account_management_uri.is_some() },
-        Err(OAuthDiscoveryError::NotSupported) => AccountManager::Homeserver,
-        Err(err) => {
+    let manager = match tokio::time::timeout(MANAGER_TIMEOUT, client.oauth().cached_server_metadata()).await {
+        Ok(Ok(metadata)) => AccountManager::Provider { page: metadata.account_management_uri.is_some() },
+        Ok(Err(OAuthDiscoveryError::NotSupported)) => AccountManager::Homeserver,
+        Ok(Err(err)) => {
             tracing::warn!("couldn't find out who manages the account: {err}");
+            AccountManager::Unknown
+        }
+        Err(_) => {
+            tracing::warn!("the server didn't say in time who manages the account");
             AccountManager::Unknown
         }
     };
