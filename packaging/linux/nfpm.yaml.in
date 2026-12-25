@@ -1,7 +1,7 @@
-# RPM packaging template for Ferrune.
-# Placeholders (version, arch, linux dir) are substituted by CI with sed before running nfpm.
+# .deb and .rpm packaging template for Ferrune.
+# CI substitutes the version with sed, then runs nfpm from the repository root.
 name: ferrune
-arch: @ARCH@
+arch: amd64
 platform: linux
 version: "@VERSION@"
 version_schema: semver
@@ -10,16 +10,107 @@ section: utils
 priority: optional
 maintainer: Ferrune contributors
 description: A Matrix client modelled on Element, built with Rune.
+homepage: https://github.com/adhi-thirumala/ferrune
 license: AGPL-3.0-or-later
-# Audio, voice messages and videos play through GStreamer, loaded when first needed. Without it
-# they can only be downloaded. libav and openh264 decode H.264 and AAC, the usual video formats.
-recommends:
-  - gstreamer1
-  - gstreamer1-plugins-base
-  - gstreamer1-plugins-good
-  - gstreamer1-plugin-libav
-  - gstreamer1-plugin-openh264
+# Only glibc, libgcc and GLib are linked. Rune and WebRTC open the rest when first needed, so a
+# missing one doesn't show up in ldd:
+# - depends: no window opens without them (Wayland, XCB, xkbcommon), drawing falls back to the CPU
+#   and the built-in fonts (Vulkan, Fontconfig), or WebRTC aborts the app when sharing a screen
+#   (Xlib and its extensions, DRM, GBM).
+# - recommends: Ferrune runs without them, but lacks sound, hardware video encoding, Wayland screen
+#   sharing, media playback, or word breaking in languages that don't use spaces. libav and
+#   openh264 decode H.264 and AAC, the usual video formats.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.39)
+      - libgcc-s1
+      - libglib2.0-0t64
+      - libwayland-client0
+      - libxcb1
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libvulkan1
+      - libfontconfig1
+      - libx11-6
+      - libxcomposite1
+      - libxdamage1
+      - libxext6
+      - libxfixes3
+      - libxrandr2
+      - libdrm2
+      - libgbm1
+    recommends:
+      - libasound2t64
+      - libpulse0
+      - libopus0
+      - libpipewire-0.3-0t64
+      - libegl1
+      - libgl1
+      - libva2
+      - libva-drm2
+      - libicu74 | libicu76 | libicu78
+      - gstreamer1.0-plugins-base
+      - gstreamer1.0-plugins-good
+      - gstreamer1.0-libav
+  # Sonames, as rpmbuild generates them, name the same library on every RPM distribution.
+  rpm:
+    depends:
+      - libc.so.6(GLIBC_2.39)(64bit)
+      - libgcc_s.so.1()(64bit)
+      - libgio-2.0.so.0()(64bit)
+      - libglib-2.0.so.0()(64bit)
+      - libgobject-2.0.so.0()(64bit)
+      - libwayland-client.so.0()(64bit)
+      - libxcb.so.1()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
+      - libvulkan.so.1()(64bit)
+      - libfontconfig.so.1()(64bit)
+      - libX11.so.6()(64bit)
+      - libXcomposite.so.1()(64bit)
+      - libXdamage.so.1()(64bit)
+      - libXext.so.6()(64bit)
+      - libXfixes.so.3()(64bit)
+      - libXrandr.so.2()(64bit)
+      - libdrm.so.2()(64bit)
+      - libgbm.so.1()(64bit)
+    recommends:
+      - libasound.so.2()(64bit)
+      - libpulse.so.0()(64bit)
+      - libpulse-simple.so.0()(64bit)
+      - libopus.so.0()(64bit)
+      - libpipewire-0.3.so.0()(64bit)
+      - libEGL.so.1()(64bit)
+      - libGL.so.1()(64bit)
+      - libva.so.2()(64bit)
+      - libva-drm.so.2()(64bit)
+      - libicu
+      - gstreamer1
+      - gstreamer1-plugins-base
+      - gstreamer1-plugins-good
+      - gstreamer1-plugin-libav
+      - gstreamer1-plugin-openh264
 contents:
-  - src: @LINUX_DIR@/usr
-    dst: /usr
-    type: tree
+  - src: target/release/ferrune
+    dst: /usr/bin/ferrune
+  - src: packaging/linux/im.ferrune.Ferrune.desktop
+    dst: /usr/share/applications/im.ferrune.Ferrune.desktop
+  - src: packaging/linux/im.ferrune.Ferrune.metainfo.xml
+    dst: /usr/share/metainfo/im.ferrune.Ferrune.metainfo.xml
+  - src: assets/app-icon/ferrune-16.png
+    dst: /usr/share/icons/hicolor/16x16/apps/im.ferrune.Ferrune.png
+  - src: assets/app-icon/ferrune-24.png
+    dst: /usr/share/icons/hicolor/24x24/apps/im.ferrune.Ferrune.png
+  - src: assets/app-icon/ferrune-32.png
+    dst: /usr/share/icons/hicolor/32x32/apps/im.ferrune.Ferrune.png
+  - src: assets/app-icon/ferrune-48.png
+    dst: /usr/share/icons/hicolor/48x48/apps/im.ferrune.Ferrune.png
+  - src: assets/app-icon/ferrune-64.png
+    dst: /usr/share/icons/hicolor/64x64/apps/im.ferrune.Ferrune.png
+  - src: assets/app-icon/ferrune-128.png
+    dst: /usr/share/icons/hicolor/128x128/apps/im.ferrune.Ferrune.png
+  - src: assets/app-icon/ferrune-256.png
+    dst: /usr/share/icons/hicolor/256x256/apps/im.ferrune.Ferrune.png
+  - src: assets/app-icon/ferrune-512.png
+    dst: /usr/share/icons/hicolor/512x512/apps/im.ferrune.Ferrune.png

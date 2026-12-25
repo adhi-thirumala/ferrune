@@ -277,13 +277,19 @@ AppStream metadata templates live in `packaging/linux/`.
 
 Releases are automated by `.github/workflows/release.yml`. Bump `[workspace.package] version` in
 `Cargo.toml` on `main`, or push a matching `v<version>` tag. The workflow skips versions that
-already have a GitHub Release, builds with the Nix dev shell on Linux and macOS and with MSVC on
-Windows, caches the Cargo target directory, and publishes `.deb`, `.rpm` (from
+already have a GitHub Release, builds with the Nix dev shell on macOS and with MSVC on Windows,
+caches the Cargo target directory, and publishes `.deb` and `.rpm` (both from
 `packaging/linux/nfpm.yaml.in`), `.dmg` (arm64 and x86_64), Windows `-setup.exe`, Flatpak
 (`packaging/flatpak/im.ferrune.Ferrune.yaml`), and Arch `.pkg.tar.zst` (from
 `packaging/arch/PKGBUILD`) installers. The `.deb`, `.rpm`, and Arch packages include the FreeDesktop
-desktop entry and hicolor icon. Run it manually with `force` to rebuild and re-upload an existing
-release; a manual run also builds the Flatpak and Arch packages without publishing.
+desktop entry, AppStream metadata and hicolor icons. Run it manually with `force` to rebuild and
+re-upload an existing release; a manual run also builds the Flatpak and Arch packages without
+publishing.
+
+The `.deb` and `.rpm` share one binary, built on Ubuntu 24.04 with its own libraries and Clang from
+apt.llvm.org. They need glibc 2.39 or newer: Ubuntu 24.04, Debian 13, or a supported Fedora. A
+binary built in the Nix dev shell, including by `rune bundle`, starts only on machines with the same
+`/nix/store` paths; the workflow fails if a package contains one.
 
 Each release also carries a `PKGBUILD` (from `packaging/arch-bin/PKGBUILD`) that installs the
 prebuilt Arch package as `ferrune-bin`:

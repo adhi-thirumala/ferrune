@@ -127,7 +127,9 @@ jobs:
           - name: linux-x86_64
             os: ubuntu-24.04
             platform: linux
-            cache-key: linux-x86_64
+            # Objects from another toolchain must not end up in this binary: change the key along
+            # with the runner image or Clang version.
+            cache-key: linux-x86_64-ubuntu-24.04-clang-22
           - name: macos-arm64
             os: macos-26
             platform: macos
@@ -156,13 +158,14 @@ jobs:
           cache-on-failure: true
 
       - name: Cache Rune CLI
+        if: matrix.platform != 'linux'
         uses: actions/cache@v6
         with:
           path: ~/.cargo/bin/rune*
           key: rune-cli-${{ runner.os }}-${{ runner.arch }}-${{ needs.version.outputs.rune_rev }}
 
       - name: Install Nix
-        if: matrix.platform != 'windows'
+        if: matrix.platform == 'macos'
         uses: nixbuild/nix-quick-install-action@v36
         with:
           # v36 ships no 2.36.0 x86_64-darwin archive; 2.35.6 covers all runners.
@@ -172,6 +175,7 @@ jobs:
             max-jobs = auto
 
       - name: Install Rune CLI
+        if: matrix.platform != 'linux'
         shell: bash
         env:
           RUNE_REV: ${{ needs.version.outputs.rune_rev }}
@@ -240,25 +244,77 @@ jobs:
             "WINDOWS_SIGN_PFX=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           }
 
+      # The .deb and .rpm run on other distributions, so they are built with Ubuntu's libraries
+      # rather than the Nix dev shell's, whose loader and glibc exist only under /nix/store.
+      - name: Install Linux build tools
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          NFPM_VERSION: 2.49.1
+          NFPM_SHA256: 381db5efc5b65219f14b91aae0493577191ac399d1108abd5d1387a6ff900dd6
+        run: |
+          # LiveKit's bundled libc++ needs Clang 21 or newer; Ubuntu 24.04 has 18.
+          sudo curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+            -o /etc/apt/keyrings/apt.llvm.org.asc
+          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-22 main" \
+            | sudo tee /etc/apt/sources.list.d/llvm-22.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-22 libclang-22-dev cmake nasm pkg-config \
+            libglib2.0-dev libx11-dev libva-dev cpio rpm2cpio
+          curl -fsSL -o "$RUNNER_TEMP/nfpm.tar.gz" \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          echo "$NFPM_SHA256  $RUNNER_TEMP/nfpm.tar.gz" | sha256sum --check
+          sudo tar -xzf "$RUNNER_TEMP/nfpm.tar.gz" -C /usr/local/bin nfpm
+
       - name: Build Linux installers
         if: matrix.platform == 'linux'
         shell: bash
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          CC: clang-22
+          CXX: clang++-22
+          LIBCLANG_PATH: /usr/lib/llvm-22/lib
         run: |
-          # Variables inside the single-quoted script are expanded by the inner bash.
-          # shellcheck disable=SC2016
-          nix develop --command bash -euo pipefail -c '
-            export PATH="$HOME/.cargo/bin:$PATH"
-            rune bundle -p ferrune --format deb,linux-dir --out-dir dist
-            sed \
-              -e "s|@VERSION@|$VERSION|g" \
-              -e "s|@ARCH@|amd64|g" \
-              -e "s|@LINUX_DIR@|dist/ferrune-linux-x86_64|g" \
-              packaging/linux/nfpm.yaml.in > dist/nfpm.yaml
-            nfpm package --packager rpm --config dist/nfpm.yaml \
-              --target "dist/ferrune-${VERSION}-1.x86_64.rpm"
-          '
+          cargo build --release --locked -p ferrune --bin ferrune
+          mkdir -p dist
+          sed "s|@VERSION@|$VERSION|g" packaging/linux/nfpm.yaml.in > dist/nfpm.yaml
+          nfpm package --packager deb --config dist/nfpm.yaml \
+            --target "dist/ferrune_${VERSION/-/\~}_amd64.deb"
+          nfpm package --packager rpm --config dist/nfpm.yaml \
+            --target "dist/ferrune-${VERSION}-1.x86_64.rpm"
+
+      - name: Check Linux packages
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          # Ubuntu 24.04's. The packages' glibc dependency in nfpm.yaml.in says the same.
+          MAX_GLIBC: "2.39"
+        run: |
+          mkdir -p "$RUNNER_TEMP/deb" "$RUNNER_TEMP/rpm"
+          dpkg-deb -x dist/*.deb "$RUNNER_TEMP/deb"
+          rpm2cpio dist/*.rpm | cpio -idm --quiet -D "$RUNNER_TEMP/rpm"
+          failed=0
+          for package in deb rpm; do
+            binary="$RUNNER_TEMP/$package/usr/bin/ferrune"
+            interpreter="$(readelf -lW "$binary" | sed -n 's/.*program interpreter: \(.*\)\]$/\1/p')"
+            run_path="$(readelf -dW "$binary" | grep -E '\((RPATH|RUNPATH)\)' || true)"
+            glibc="$(readelf -VW "$binary" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)"
+            echo "$package: interpreter $interpreter, newest symbol version $glibc"
+            if [ "$interpreter" != /lib64/ld-linux-x86-64.so.2 ]; then
+              echo "::error::The $package's binary needs the loader $interpreter"
+              failed=1
+            fi
+            if [ -n "$run_path" ]; then
+              echo "::error::The $package's binary looks for libraries in $run_path"
+              failed=1
+            fi
+            if [ "$(printf '%s\n' "$glibc" "GLIBC_$MAX_GLIBC" | sort -V | tail -n 1)" != "GLIBC_$MAX_GLIBC" ]; then
+              echo "::error::The $package's binary needs $glibc, newer than $MAX_GLIBC"
+              failed=1
+            fi
+          done
+          exit "$failed"
 
       - name: Build macOS installer
         if: matrix.platform == 'macos'
