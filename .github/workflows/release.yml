@@ -336,7 +336,7 @@ jobs:
           # shellcheck disable=SC2016
           nix develop "${nix_args[@]}" --command bash -euo pipefail -c '
             export PATH="$HOME/.cargo/bin:/usr/bin:/bin:$PATH"
-            args=(-p ferrune --format app,app-zip --out-dir dist)
+            args=(-p ferrune --format app,app-zip --out-dir dist --icon packaging/macos/Ferrune.icon)
             if [ -n "${APPLE_NOTARY_PROFILE:-}" ] || \
                { [ -n "${APPLE_NOTARY_KEY:-}" ] && [ -n "${APPLE_NOTARY_KEY_ID:-}" ] && [ -n "${APPLE_NOTARY_ISSUER_ID:-}" ]; }; then
               args+=(--notarize)

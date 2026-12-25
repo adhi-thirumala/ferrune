@@ -318,8 +318,9 @@ release. `packaging/update/public-keys` explains how to create its key and the
 `UPDATE_SIGNING_KEY` secret. Until both exist, Ferrune only links to new releases.
 
 `rune bundle` takes a single icon and category for every target. The manifest points at the 1024 px
-PNG (used by Linux and MSIX) and the FreeDesktop category; macOS release builds should override
-these with an `.icns` or Icon Composer icon and `--category public.app-category.social-networking`.
+PNG and the FreeDesktop category. macOS release builds pass `--icon packaging/macos/Ferrune.icon`,
+an Icon Composer icon with light and dark backgrounds, which needs Xcode 26 to compile; they should
+also override the category with `--category public.app-category.social-networking`.
 
 The application icon is `assets/app-icon/ferrune.svg`; `ferrune-16.png` through
 `ferrune-1024.png` are its renders. Regenerate them after editing the SVG:
@@ -331,6 +332,9 @@ for s in 16 24 32 48 64 128 256 512 1024; do
 done
 magick ferrune-{16,24,32,48,64,128,256}.png ferrune.ico   # embedded in ferrune.exe
 ```
+
+The macOS icon has the same drawing in two layers, `crab.svg` and `sunglasses.svg` in
+`packaging/macos/Ferrune.icon/Assets`. Change them along with `ferrune.svg`.
 
 The crab is [Ferris](https://rustacean.net) by Karen Rustad Tölva, which is in the public domain
 (CC0).

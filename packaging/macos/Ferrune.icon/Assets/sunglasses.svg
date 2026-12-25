@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#00240e"/><stop offset="1" stop-color="#00501f"/></linearGradient>
+<clipPath id="lenses"><path d="M374 338H582Q604 338 604 360C604 448 574 524 514 524H440C386 524 362 430 352 360Q350 338 374 338Z"/><path d="M882 338H674Q652 338 652 360C652 448 682 524 742 524H816C870 524 894 430 904 360Q906 338 882 338Z"/></clipPath>
+<g id="d0" fill="none" stroke-width="17"><rect x="-26" y="-42" width="52" height="84" rx="26"/></g>
+<g id="d1" fill="none" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"><path d="M-20 -24L4 -42V42M-20 42H26"/></g>
+</defs>
+<g transform="translate(512 512) scale(0.85) translate(-600 -400)">
+<g transform="translate(628 528) scale(1.36) translate(-628 -524)">
+<path fill="url(#glass)" d="M374 338H582Q604 338 604 360C604 448 574 524 514 524H440C386 524 362 430 352 360Q350 338 374 338ZM882 338H674Q652 338 652 360C652 448 682 524 742 524H816C870 524 894 430 904 360Q906 338 882 338Z"/>
+<g clip-path="url(#lenses)">
+<use href="#d0" transform="translate(385.2 372.2) scale(0.340)" stroke="#22ff6c" opacity="0.80"/>
+<use href="#d1" transform="translate(431.6 372.2) scale(0.340)" stroke="#22ff6c" opacity="0.60"/>
+<use href="#d1" transform="translate(431.6 412.8) scale(0.340)" stroke="#22ff6c" opacity="0.80"/>
+<use href="#d0" transform="translate(431.6 453.2) scale(0.340)" stroke="#d9ffe6" opacity="1.00"/>
+<use href="#d1" transform="translate(478.0 372.2) scale(0.340)" stroke="#22ff6c" opacity="0.45"/>
+<use href="#d1" transform="translate(478.0 412.8) scale(0.340)" stroke="#22ff6c" opacity="0.60"/>
+<use href="#d0" transform="translate(478.0 453.2) scale(0.340)" stroke="#22ff6c" opacity="0.80"/>
+<use href="#d0" transform="translate(478.0 493.8) scale(0.340)" stroke="#d9ffe6" opacity="1.00"/>
+<use href="#d1" transform="translate(524.4 372.2) scale(0.340)" stroke="#22ff6c" opacity="0.80"/>
+<use href="#d0" transform="translate(524.4 412.8) scale(0.340)" stroke="#d9ffe6" opacity="1.00"/>
+<use href="#d0" transform="translate(524.4 453.2) scale(0.340)" stroke="#22ff6c" opacity="0.45"/>
+<use href="#d0" transform="translate(524.4 493.8) scale(0.340)" stroke="#22ff6c" opacity="0.60"/>
+<use href="#d1" transform="translate(570.8 372.2) scale(0.340)" stroke="#22ff6c" opacity="0.60"/>
+<use href="#d0" transform="translate(570.8 412.8) scale(0.340)" stroke="#22ff6c" opacity="0.80"/>
+<use href="#d1" transform="translate(685.2 372.2) scale(0.340)" stroke="#22ff6c" opacity="0.45"/>
+<use href="#d1" transform="translate(685.2 412.8) scale(0.340)" stroke="#22ff6c" opacity="0.60"/>
+<use href="#d1" transform="translate(731.6 372.2) scale(0.340)" stroke="#22ff6c" opacity="0.80"/>
+<use href="#d0" transform="translate(731.6 412.8) scale(0.340)" stroke="#d9ffe6" opacity="1.00"/>
+<use href="#d0" transform="translate(731.6 453.2) scale(0.340)" stroke="#22ff6c" opacity="0.45"/>
+<use href="#d0" transform="translate(731.6 493.8) scale(0.340)" stroke="#22ff6c" opacity="0.60"/>
+<use href="#d0" transform="translate(778.0 372.2) scale(0.340)" stroke="#22ff6c" opacity="0.45"/>
+<use href="#d1" transform="translate(778.0 412.8) scale(0.340)" stroke="#22ff6c" opacity="0.60"/>
+<use href="#d1" transform="translate(778.0 453.2) scale(0.340)" stroke="#22ff6c" opacity="0.80"/>
+<use href="#d1" transform="translate(778.0 493.8) scale(0.340)" stroke="#d9ffe6" opacity="1.00"/>
+<use href="#d1" transform="translate(824.4 372.2) scale(0.340)" stroke="#22ff6c" opacity="0.60"/>
+<use href="#d1" transform="translate(824.4 412.8) scale(0.340)" stroke="#22ff6c" opacity="0.80"/>
+<use href="#d1" transform="translate(824.4 453.2) scale(0.340)" stroke="#d9ffe6" opacity="1.00"/>
+<use href="#d0" transform="translate(870.8 372.2) scale(0.340)" stroke="#22ff6c" opacity="0.45"/>
+</g>
+<path fill="none" stroke="#0b0b0d" stroke-width="22" stroke-linejoin="round" d="M374 338H582Q604 338 604 360C604 448 574 524 514 524H440C386 524 362 430 352 360Q350 338 374 338ZM882 338H674Q652 338 652 360C652 448 682 524 742 524H816C870 524 894 430 904 360Q906 338 882 338Z"/>
+<path fill="none" stroke="#0b0b0d" stroke-width="30" stroke-linecap="round" d="M600 366Q628 344 656 366"/>
+<path fill="none" stroke="#0b0b0d" stroke-width="26" stroke-linecap="round" d="M350 350L312 358M906 350L944 358"/>
+</g>
+</g>
+</svg>
