@@ -95,7 +95,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Phase::Login(login) => login::view(s, login, t),
         Phase::Session(session) => shell(s, session, t, &mut layer),
     };
-    layer.extend(toasts(s, t, cx.window_height()));
+    // Where the message lists end, whatever the composers below them hold.
+    let ends = ["timeline", "thread-timeline"].map(|list| cx.layout_with(list, |[_, y, _, h]| y + h));
+    let lists_end = ends.into_iter().flatten().reduce(f32::min);
+    layer.extend(toasts(s, t, cx.window_height(), lists_end));
     if let Some(menu) = &s.popup_menu {
         let menu = rune_kit::Menu::from_popup_menu("popup-menu", menu, |s: &mut State, picked, tx: &mut Tx| {
             s.popup_menu = None;
@@ -266,7 +269,7 @@ fn account_menu(s: &State, t: &Theme, session: &Session, layer: &mut Vec<El>) {
 }
 
 /// The bottom right corner: toasts, and below them the downloads.
-fn toasts(s: &State, t: &Theme, window_h: f32) -> Option<El> {
+fn toasts(s: &State, t: &Theme, window_h: f32, lists_end: Option<f32>) -> Option<El> {
     // Leaves room for the update popup in the top corner.
     let downloads = s.session().and_then(|session| downloads::popup(session, t, (window_h - 360.0).clamp(80.0, 264.0)));
     if s.toasts.is_empty() && downloads.is_none() {
@@ -276,7 +279,7 @@ fn toasts(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         // Downloads stay a while, so not over the video controls, or the composer and the
         // button to the latest message.
         Some(session) if downloads.is_some() && session.lightbox.is_some() => 76.0,
-        Some(session) if downloads.is_some() && session.room.is_some() => 124.0,
+        Some(session) if downloads.is_some() && session.room.is_some() => lists_end.map_or(124.0, |end| (window_h - end + 64.0).min(window_h - 200.0)),
         _ => 24.0,
     };
     let kit = t.kit();

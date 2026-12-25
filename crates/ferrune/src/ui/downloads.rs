@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use ferrune_core::{Command, SaveState, file_size, vm::MediaRef};
 use ferrune_l10n::tr;
-use rune::{El, FileDialogOptions, LiveRegion, ScrollSpec, Tx, col, icon, row, text};
+use rune::{El, FileDialogOptions, LiveRegion, ScrollSpec, Tx, TxHandler, col, icon, row, text};
 use rune_kit::{Progress, Toast};
 
 use crate::{
@@ -139,7 +139,8 @@ pub fn popup(session: &Session, t: &Theme, max_h: f32) -> Option<El> {
                 session.features.downloads.hovered = hovered;
             }
         });
-    Some(card.build(&t.kit()))
+    // A press on the card stops there, rather than at what it covers.
+    Some(card.build(&t.kit()).on_press(TxHandler::any(|tx| tx.live_only())).preserve_focus_on_press(true))
 }
 
 fn download_row(t: &Theme, download: &Download) -> El {
@@ -165,13 +166,14 @@ fn download_row(t: &Theme, download: &Download) -> El {
                 if let Err(err) = tx.reveal_path(&path) {
                     s.toast(tr!("Couldn't open the folder: {error}", error = format!("{err:?}")), true);
                 }
-            });
+            }).preserve_focus_on_press(true);
             let body = body.child(line(tr!("Download complete").into()).role("status")).child(row().pt(4.0).child(show));
             (&icons::CHECK_CIRCLE_SOLID, t.icon_success, body, tr!("Dismiss"))
         }
         SaveState::Failed(problem) => {
             let retry = button(t, &format!("save-retry-{id}"), tr!("Retry"), Kind::Secondary, false)
-                .on_press(move |s: &mut State| send(s, |downloads| downloads.retry(id)));
+                .on_press(move |s: &mut State| send(s, |downloads| downloads.retry(id)))
+                .preserve_focus_on_press(true);
             let body = body.child(line(problem.clone()).wrap().role("alert")).child(row().pt(4.0).child(retry));
             (&icons::ERROR_SOLID, t.icon_critical, body, tr!("Dismiss"))
         }
@@ -185,7 +187,7 @@ fn download_row(t: &Theme, download: &Download) -> El {
         .items_start()
         .child(icon(glyph, 20.0).color(color))
         .child(body)
-        .child(icon_button(t, &format!("save-close-{id}"), &icons::CLOSE, close, 24.0).on_press(move |s: &mut State| send(s, |downloads| downloads.close(id))))
+        .child(icon_button(t, &format!("save-close-{id}"), &icons::CLOSE, close, 24.0).on_press(move |s: &mut State| send(s, |downloads| downloads.close(id))).preserve_focus_on_press(true))
 }
 
 /// Shows downloads of files called so, for scenes.
@@ -331,5 +333,26 @@ mod tests {
         wait(&mut app, 1.0);
         assert!(app.find("downloads").is_none());
         assert!(app.state.session().expect("signed in").lightbox.is_some(), "the viewer stays open");
+    }
+
+    #[test]
+    fn a_press_on_the_popup_stays_there_and_leaves_the_caret() {
+        let mut app = app("home");
+        assert!(app.accessibility_action("composer", rune::a11y::Action::Focus, None));
+        start(&mut app, "one.mkv");
+        start(&mut app, "two.mkv");
+        wait(&mut app, 1.0);
+        let focused = |app: &Runtime<State>| app.elements().into_iter().find(|e| e.focused).and_then(|e| e.key);
+        let (x, y) = app.find("downloads").expect("the popup");
+        app.pointer_move(x, y);
+        app.pointer_down(x, y);
+        app.pointer_up(x, y);
+        app.frame(0.1);
+        assert_eq!(focused(&app).as_deref(), Some("composer"));
+
+        app.click("save-close-1");
+        app.frame(0.1);
+        assert!(app.find("save-1").is_none() && app.find("save-2").is_some());
+        assert_eq!(focused(&app).as_deref(), Some("composer"), "a space typed next doesn't cancel the other");
     }
 }
