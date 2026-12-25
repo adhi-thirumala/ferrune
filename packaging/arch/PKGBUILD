@@ -51,7 +51,7 @@ makedepends=(
   git
 )
 # makepkg's -flto makes clang emit LLVM bitcode for C dependencies, which not every linker reads.
-options=(!lto)
+options=(!lto !debug)
 source=(
   "ferrune-${pkgver}.tar.gz::https://github.com/adhi-thirumala/ferrune/archive/refs/tags/v${pkgver}.tar.gz"
   "webrtc-linux-x64-release.zip::https://github.com/livekit/rust-sdks/releases/download/webrtc-a6e4448/webrtc-linux-x64-release.zip"
