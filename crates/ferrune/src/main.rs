@@ -38,6 +38,9 @@ fn main() {
     update::startup();
     let headless = rune::is_headless();
     rune::set_app_id(APP_ID);
+    // The icon build.rs embeds in the executable.
+    #[cfg(windows)]
+    rune::set_app_icon_resource(1);
     if !headless {
         desktop::register();
         if !rune::single_instance(APP_ID) {

@@ -16,7 +16,7 @@ ferrune-l10n = { path = "crates/ferrune-l10n" }
 
 rune = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91", features = ["native-file-dialog"] }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91" }
-rune-update = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91" }
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91", default-features = false }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91", default-features = false, features = ["menu", "media-viewer"] }
 rune-audio = { git = "https://github.com/anomalyco/rune", rev = "ac4883a328c5cf6fc94780f5b00ceec85fc08a91" }
 

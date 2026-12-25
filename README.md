@@ -328,7 +328,11 @@ cd assets/app-icon
 for s in 16 24 32 48 64 128 256 512 1024; do
   rsvg-convert -w "$s" -h "$s" -o "ferrune-$s.png" ferrune.svg
 done
+magick ferrune-{16,24,32,48,64,128,256}.png ferrune.ico   # embedded in ferrune.exe
 ```
+
+The crab is [Ferris](https://rustacean.net) by Karen Rustad Tölva, which is in the public domain
+(CC0).
 
 ## Data locations
 
