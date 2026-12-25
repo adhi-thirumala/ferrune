@@ -603,7 +603,10 @@ fn send_button(t: &Theme, view: &RoomView) -> El {
         .fill(if ready { t.bg_accent } else { Color::TRANSPARENT })
         .cursor(if ready { Cursor::Pointer } else { Cursor::Default })
         .child(icon(if editing { &icons::CHECK } else { &icons::SEND_SOLID }, 18.0).color(if ready { t.icon_on_solid } else { t.icon_tertiary }))
-        .on_press(move |s: &mut State, tx: &mut Tx| send(s, &id, tx))
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            refocus(s, &id, tx);
+            send(s, &id, tx);
+        })
 }
 
 /// The formatting buttons, and the switch between Markdown and rich text.
@@ -980,6 +983,24 @@ mod tests {
         for (way, open, close) in ways {
             writing_goes_on("home", ROOM, way, open, close);
         }
+    }
+
+    #[test]
+    fn writing_goes_on_after_pressing_send() {
+        for (scene, id, name) in [("home", ROOM, "composer"), ("thread", THREAD, "thread-composer")] {
+            let mut rt = app(scene, id);
+            type_text(&mut rt, "one");
+            click_on(&mut rt, &key(id == THREAD, "send"));
+            assert_eq!((focused(&rt).as_deref(), text(&mut rt, id)), (Some(name), String::new()));
+        }
+        // What sending asks about first keeps the keyboard.
+        let mut rt = app("home", ROOM);
+        type_text(&mut rt, "/dance");
+        click_on(&mut rt, "send");
+        assert_ne!(focused(&rt).as_deref(), Some("composer"));
+        escape_key(&mut rt);
+        rt.frame(1.0);
+        assert_eq!((focused(&rt).as_deref(), text(&mut rt, ROOM)), (Some("composer"), "/dance".to_owned()));
     }
 
     /// A place in the timeline with nothing in it.
