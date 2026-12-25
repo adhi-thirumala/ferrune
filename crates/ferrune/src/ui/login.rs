@@ -258,10 +258,7 @@ pub fn view(s: &State, login: &Login, t: &Theme) -> El {
     };
     let mut column = col().key("login-card").w(440.0).gap(24.0).padding(40.0).radius(16.0).fill(t.bg_canvas).border(1.0, t.separator);
     column = column.child(
-        row().gap(12.0).center_y().child(
-            el().size(40.0, 40.0).radius(12.0).fill(t.bg_accent).center().child(icon(&icons::LOCK_SOLID, 22.0).color(t.icon_on_solid)),
-        )
-        .child(text("Ferrune").font(font::HEADING_MD).color(t.text_primary)),
+        row().gap(12.0).center_y().child(icon(&icons::FERRUNE, 48.0)).child(text("Ferrune").font(font::HEADING_MD).color(t.text_primary)),
     );
     if let Some(notice) = &login.notice {
         column = column.child(callout(t, notice, false));

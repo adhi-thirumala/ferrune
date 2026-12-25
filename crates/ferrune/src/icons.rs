@@ -102,6 +102,8 @@ pub static STICKER: Icon = Icon::svg("sticker", include_str!("../../../assets/ic
 pub static ARROW_UP: Icon = Icon::svg("arrow-up", include_str!("../../../assets/icons/arrow-up.svg"));
 pub static ASK_TO_JOIN: Icon = Icon::svg("ask-to-join", include_str!("../../../assets/icons/ask-to-join.svg"));
 pub static POP_OUT: Icon = Icon::svg("pop-out", include_str!("../../../assets/icons/pop-out.svg"));
+/// The app's own icon, which draws in its own colours.
+pub static FERRUNE: Icon = Icon::svg("ferrune", include_str!("../../../assets/app-icon/ferrune.svg"));
 // Identity providers' logos, from Simple Icons (assets/icons/LICENSE-simple-icons).
 pub static BRAND_APPLE: Icon = Icon::svg("brand-apple", include_str!("../../../assets/icons/brand-apple.svg"));
 pub static BRAND_FACEBOOK: Icon = Icon::svg("brand-facebook", include_str!("../../../assets/icons/brand-facebook.svg"));

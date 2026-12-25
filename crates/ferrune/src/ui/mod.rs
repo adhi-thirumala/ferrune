@@ -114,8 +114,7 @@ fn splash(t: &Theme) -> El {
         .w_full()
         .h_full()
         .center()
-        .gap(16.0)
-        .child(el().size(64.0, 64.0).radius(16.0).fill(t.bg_accent).center().child(icon(&icons::LOCK_SOLID, 32.0).color(t.icon_on_solid)))
+        .child(icon(&icons::FERRUNE, 128.0))
         .child(text("Ferrune").font(font::HEADING_MD).color(t.text_primary))
 }
 
