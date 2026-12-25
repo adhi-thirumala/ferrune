@@ -72,7 +72,7 @@ pub use knocks::{JoinRequest, KnockRequest, KnockUpdate, RoomPreview};
 pub use live_location::{LiveLocationRequest, Sharing};
 pub use location::{LocationRequest, LocationUpdate};
 pub use maps::{MapRequest, MapSource};
-pub use media::{MAX_IN_MEMORY, MediaFacts, MediaProbe, Picture};
+pub use media::{MAX_IN_MEMORY, MediaFacts, MediaProbe, Picture, SaveState};
 pub use message_actions::{ActionRequest, ActionUpdate, EventSource};
 pub use notifications::{Notify, PushChange, PushSettings};
 pub use polls::{PollAnswerInput, PollRequest};
@@ -184,8 +184,11 @@ pub enum Command {
     LanguageChanged,
 
     Media { media: MediaRef, size: MediaSize },
-    /// Download the original file and write it to `path`.
-    SaveMedia { media: MediaRef, path: PathBuf },
+    /// Download the original file and write it to `path`, replacing a file that is there once
+    /// all of it arrived; answered with [`Event::Save`] carrying the same `id`.
+    SaveMedia { id: u64, media: MediaRef, path: PathBuf },
+    /// Stop a [`Command::SaveMedia`]; nothing more is reported about it.
+    CancelSave(u64),
     /// Download a file to play it, in place of any still downloading; answered with
     /// [`Event::Playback`]. `None` only cancels.
     LoadPlayback(Option<MediaRef>),
@@ -389,6 +392,8 @@ pub enum Event {
     /// The file a [`Command::LoadPlayback`] asked for.
     Playback { key: Arc<str>, bytes: Result<Arc<[u8]>, String> },
     VoiceEncoded { id: Arc<str>, voice: Result<VoiceMessage, String> },
+    /// How a [`Command::SaveMedia`] is going, until it is done or failed.
+    Save { id: u64, state: SaveState },
 
     Security(Security),
     Verification(Option<Verification>),

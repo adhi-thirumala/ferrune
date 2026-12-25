@@ -1191,6 +1191,60 @@ msgstr "Vetar"
 msgid "Reason (optional)"
 msgstr "Motivo (opcional)"
 
+#: crates/ferrune/src/ui/downloads.rs
+#: crates/ferrune/src/ui/history.rs
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/settings/account.rs
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Couldn't open the file chooser: {error}"
+msgstr "No se pudo abrir el selector de archivos: {error}"
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Downloads"
+msgstr "Descargas"
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "{received} of {total}"
+msgstr "{received} de {total}"
+
+#: crates/ferrune/src/ui/downloads.rs
+#: crates/ferrune/src/ui/uploads.rs
+msgid "{percent}%"
+msgstr "{percent}%"
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Downloading {name}"
+msgstr "Descargando {name}"
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Cancel download"
+msgstr "Cancelar descarga"
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Show in folder"
+msgstr "Mostrar en la carpeta"
+
+#: crates/ferrune/src/ui/downloads.rs
+#: crates/ferrune/src/ui/history.rs
+msgid "Couldn't open the folder: {error}"
+msgstr "No se pudo abrir la carpeta: {error}"
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Download complete"
+msgstr "Descarga completada"
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Dismiss"
+msgstr "Cerrar"
+
+#: crates/ferrune/src/ui/downloads.rs
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune/src/ui/message_menu.rs
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Retry"
+msgstr "Reintentar"
+
 #: crates/ferrune/src/ui/emoji_picker.rs
 msgctxt "emoji category"
 msgid "Smileys & Emotion"
@@ -1411,14 +1465,6 @@ msgid "Download"
 msgstr "Descargar"
 
 #: crates/ferrune/src/ui/history.rs
-#: crates/ferrune/src/ui/room_settings/general.rs
-#: crates/ferrune/src/ui/security.rs
-#: crates/ferrune/src/ui/settings/account.rs
-#: crates/ferrune/src/ui/settings/security.rs
-msgid "Couldn't open the file chooser: {error}"
-msgstr "No se pudo abrir el selector de archivos: {error}"
-
-#: crates/ferrune/src/ui/history.rs
 #: crates/ferrune/src/ui/room_info.rs
 msgid "Export chat"
 msgstr "Exportar chat"
@@ -1539,10 +1585,6 @@ msgstr "Archivos adjuntos omitidos, por superar el límite de tamaño o por no e
 #: crates/ferrune/src/ui/history.rs
 msgid "Open folder"
 msgstr "Abrir carpeta"
-
-#: crates/ferrune/src/ui/history.rs
-msgid "Couldn't open the folder: {error}"
-msgstr "No se pudo abrir la carpeta: {error}"
 
 #: crates/ferrune/src/ui/history.rs
 msgid "Couldn't export the chat: {error}"
@@ -2360,12 +2402,6 @@ msgstr "No se pudo enviar. Reintentar"
 #: crates/ferrune/src/ui/message.rs
 msgid "Failed to send: {reason}"
 msgstr "No se pudo enviar: {reason}"
-
-#: crates/ferrune/src/ui/message.rs
-#: crates/ferrune/src/ui/message_menu.rs
-#: crates/ferrune/src/ui/uploads.rs
-msgid "Retry"
-msgstr "Reintentar"
 
 #: crates/ferrune/src/ui/message.rs
 #: crates/ferrune/src/ui/message_menu.rs
@@ -6098,10 +6134,6 @@ msgid "Uploading"
 msgstr "Subiendo"
 
 #: crates/ferrune/src/ui/uploads.rs
-msgid "{percent}%"
-msgstr "{percent}%"
-
-#: crates/ferrune/src/ui/uploads.rs
 msgid "Cancel upload"
 msgstr "Cancelar subida"
 
@@ -7299,6 +7331,7 @@ msgid "[Message deleted]"
 msgstr "[Mensaje eliminado]"
 
 #: crates/ferrune-core/src/history/export.rs
+#: crates/ferrune-core/src/media.rs
 msgid "There is no folder to write to."
 msgstr "No hay ninguna carpeta donde escribir."
 
@@ -7491,10 +7524,6 @@ msgstr "Mapa de tu servidor base"
 #: crates/ferrune-core/src/maps.rs
 msgid "the map server's answer is too large"
 msgstr "la respuesta del servidor de mapas es demasiado grande"
-
-#: crates/ferrune-core/src/media.rs
-msgid "Saved to {path}"
-msgstr "Guardado en {path}"
 
 #: crates/ferrune-core/src/media.rs
 msgid "Couldn't save the file"

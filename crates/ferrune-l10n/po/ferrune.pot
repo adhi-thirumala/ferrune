@@ -1188,6 +1188,60 @@ msgstr ""
 msgid "Reason (optional)"
 msgstr ""
 
+#: crates/ferrune/src/ui/downloads.rs
+#: crates/ferrune/src/ui/history.rs
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/settings/account.rs
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Couldn't open the file chooser: {error}"
+msgstr ""
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Downloads"
+msgstr ""
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "{received} of {total}"
+msgstr ""
+
+#: crates/ferrune/src/ui/downloads.rs
+#: crates/ferrune/src/ui/uploads.rs
+msgid "{percent}%"
+msgstr ""
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Downloading {name}"
+msgstr ""
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Cancel download"
+msgstr ""
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Show in folder"
+msgstr ""
+
+#: crates/ferrune/src/ui/downloads.rs
+#: crates/ferrune/src/ui/history.rs
+msgid "Couldn't open the folder: {error}"
+msgstr ""
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Download complete"
+msgstr ""
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Dismiss"
+msgstr ""
+
+#: crates/ferrune/src/ui/downloads.rs
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune/src/ui/message_menu.rs
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Retry"
+msgstr ""
+
 #: crates/ferrune/src/ui/emoji_picker.rs
 msgctxt "emoji category"
 msgid "Smileys & Emotion"
@@ -1408,14 +1462,6 @@ msgid "Download"
 msgstr ""
 
 #: crates/ferrune/src/ui/history.rs
-#: crates/ferrune/src/ui/room_settings/general.rs
-#: crates/ferrune/src/ui/security.rs
-#: crates/ferrune/src/ui/settings/account.rs
-#: crates/ferrune/src/ui/settings/security.rs
-msgid "Couldn't open the file chooser: {error}"
-msgstr ""
-
-#: crates/ferrune/src/ui/history.rs
 #: crates/ferrune/src/ui/room_info.rs
 msgid "Export chat"
 msgstr ""
@@ -1535,10 +1581,6 @@ msgstr ""
 
 #: crates/ferrune/src/ui/history.rs
 msgid "Open folder"
-msgstr ""
-
-#: crates/ferrune/src/ui/history.rs
-msgid "Couldn't open the folder: {error}"
 msgstr ""
 
 #: crates/ferrune/src/ui/history.rs
@@ -2356,12 +2398,6 @@ msgstr ""
 
 #: crates/ferrune/src/ui/message.rs
 msgid "Failed to send: {reason}"
-msgstr ""
-
-#: crates/ferrune/src/ui/message.rs
-#: crates/ferrune/src/ui/message_menu.rs
-#: crates/ferrune/src/ui/uploads.rs
-msgid "Retry"
 msgstr ""
 
 #: crates/ferrune/src/ui/message.rs
@@ -6095,10 +6131,6 @@ msgid "Uploading"
 msgstr ""
 
 #: crates/ferrune/src/ui/uploads.rs
-msgid "{percent}%"
-msgstr ""
-
-#: crates/ferrune/src/ui/uploads.rs
 msgid "Cancel upload"
 msgstr ""
 
@@ -7295,6 +7327,7 @@ msgid "[Message deleted]"
 msgstr ""
 
 #: crates/ferrune-core/src/history/export.rs
+#: crates/ferrune-core/src/media.rs
 msgid "There is no folder to write to."
 msgstr ""
 
@@ -7486,10 +7519,6 @@ msgstr ""
 
 #: crates/ferrune-core/src/maps.rs
 msgid "the map server's answer is too large"
-msgstr ""
-
-#: crates/ferrune-core/src/media.rs
-msgid "Saved to {path}"
 msgstr ""
 
 #: crates/ferrune-core/src/media.rs

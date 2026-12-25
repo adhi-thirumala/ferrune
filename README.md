@@ -31,6 +31,7 @@ Implemented today:
 - Composer in Markdown or rich text, with a formatting toolbar, slash commands, mention and
   shortcode autocomplete, an emoji picker, spell check, and drafts that survive restarts. Uploads
   get a preview, a caption, progress, cancel and retry.
+- Downloads show their progress in a popup, with cancel, retry and a way to the finished file.
 - Polls, stickers from MSC2545 image packs, voice messages, and shared and live locations on a
   built-in map that loads only after you allow it.
 - Audio and video playback in the app, encrypted files included.

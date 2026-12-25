@@ -3,12 +3,9 @@
 
 use std::sync::Arc;
 
-use ferrune_core::{
-    Command,
-    vm::{Content, Media, MediaSize},
-};
+use ferrune_core::vm::{Content, Media, MediaSize};
 use ferrune_l10n::tr;
-use rune::{Color, Cursor, El, FileDialogOptions, Key, KeyEvent, SurfaceFit, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Key, KeyEvent, SurfaceFit, Tx, col, el, icon, row, text};
 use rune_kit::{ImageZoom, Preview, Spinner};
 
 use crate::{
@@ -16,6 +13,7 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
+        downloads,
         player::{self, Kind, Place, Track},
         time,
         widgets::avatar,
@@ -136,15 +134,8 @@ fn round_button(key: &str, glyph: &'static rune::Icon, label: &str) -> El {
 fn download_button(media: &Media) -> El {
     let source = media.source.clone();
     let name = media.name.clone();
-    round_button("lightbox-download", &icons::DOWNLOAD, tr!("Download")).on_press(move |_: &mut State, tx: &mut Tx| {
-        let source = source.clone();
-        let options = FileDialogOptions { file_name: Some(name.to_string()), ..Default::default() };
-        tx.save_file(options, move |s: &mut State, answer, _: &mut Tx| {
-            if let Ok(Some(path)) = answer {
-                s.send(Command::SaveMedia { media: source, path });
-            }
-        });
-    })
+    round_button("lightbox-download", &icons::DOWNLOAD, tr!("Download"))
+        .on_press(move |_: &mut State, tx: &mut Tx| downloads::save_as(source.clone(), &name, tx))
 }
 
 pub fn view(s: &State, t: &Theme, lightbox: &Lightbox) -> El {

@@ -29,7 +29,7 @@ eyeball-im = "0.9.1"
 imbl = "7.0.2"
 futures-util = "0.3"
 rayon = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "fs"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "fs", "io-util"] }
 tokio-util = { version = "0.7.20", features = ["rt"] }
 tracing = "0.1"
 tracing-appender = "0.2"

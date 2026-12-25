@@ -5,7 +5,7 @@ use std::{collections::{HashMap, HashSet}, sync::Arc};
 use ferrune_core::{
     AccountInfo, AccountManager, Brand, BrowserTask, CrossSigning, Device, DirectoryNetwork, EmailNeed, IdentityChange, IdentityProvider, JoinRequest,
     JoinRule, LinkPreview, Moderation, Policy, PublicRoom, PushSettings, RegisterFailure, RegisterField, ResetTicket,
-    Role, RoomMember, RoomNetworkChoice, RoomPreview, RoomTypeFilterChoice, ServerInfo, SpaceCandidate, SpaceChild,
+    Role, RoomMember, RoomNetworkChoice, RoomPreview, RoomTypeFilterChoice, SaveState, ServerInfo, SpaceCandidate, SpaceChild,
     SpaceHome, SpaceLeaveRoom, SpaceSummary, Stage, StagedFile, Sticker, StickerPack, StickerUsage, SyncStatus, ThreadReply,
     ThreadSummary, UploadSource, UserInfo, UsernameCheck, VoiceMessage,
     vm::{
@@ -39,6 +39,7 @@ use crate::{
         autocomplete::{Autocomplete, Suggestions},
         call::Picker,
         composer::{self, ComposerDialog},
+        downloads,
         emoji_picker::{EmojiState, Target},
         lightbox::Lightbox,
         player,
@@ -946,6 +947,20 @@ pub const SCENES: &[Scene] = &[
         home(s);
         s.toast("Link copied", false);
         s.toast("Couldn't open the file chooser: no portal available", true);
+    }),
+    ("downloads", |s| {
+        home(s);
+        let running = |received, total| SaveState::Running { received, total };
+        downloads::preview(session(s), [("backup-2026-12.tar.zst", running(7_340_032, None)), ("Team offsite recording.mkv", running(148_897_792, Some(354_418_688)))]);
+    }),
+    ("downloads-done", |s| {
+        home(s);
+        downloads::preview(session(s), [("Team offsite recording.mkv", SaveState::Done)]);
+    }),
+    ("downloads-failed", |s| {
+        home(s);
+        s.toast("Link copied", false);
+        downloads::preview(session(s), [("Team offsite recording.mkv", SaveState::Failed("Couldn't save the file: No space left on device (os error 28)".into()))]);
     }),
 ];
 

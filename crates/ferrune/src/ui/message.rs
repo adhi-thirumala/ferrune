@@ -20,7 +20,7 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
-        composer,
+        composer, downloads,
         emoji_picker::{self, Target},
         lightbox, location, message_menu, navigate, player, polls, stickers, threads, time, uploads, url_preview,
         widgets::avatar,
@@ -1077,15 +1077,7 @@ pub(super) fn download_button(t: &Theme, key: &str, media: &Media, size: f32) ->
         .center()
         .hover_fill(t.bg_tertiary_hovered)
         .child(icon(&icons::DOWNLOAD, 20.0).color(t.icon_secondary))
-        .on_press(move |_: &mut State, tx: &mut Tx| {
-            let source = source.clone();
-            let options = rune::FileDialogOptions { file_name: Some(name.to_string()), ..Default::default() };
-            tx.save_file(options, move |s: &mut State, answer, _: &mut Tx| {
-                if let Ok(Some(path)) = answer {
-                    s.send(Command::SaveMedia { media: source, path });
-                }
-            });
-        })
+        .on_press(move |_: &mut State, tx: &mut Tx| downloads::save_as(source.clone(), &name, tx))
 }
 
 /// Formatted message text as Rune rich text blocks.

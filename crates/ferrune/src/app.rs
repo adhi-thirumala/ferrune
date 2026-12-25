@@ -461,6 +461,7 @@ impl State {
             Event::Media { key, size, bytes } => self.images.loaded(key, size, bytes),
             Event::Playback { key, bytes } => crate::ui::player::loaded(self, &key, bytes.and_then(crate::ui::player::Clip::new)),
             Event::VoiceEncoded { id, voice } => crate::ui::voice::encoded(self, &id, voice),
+            Event::Save { id, state } => crate::ui::downloads::apply(self, id, state),
             Event::Security(security) => {
                 if let Some(session) = self.session_mut() {
                     let newly_unverified =

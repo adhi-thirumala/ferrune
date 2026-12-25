@@ -16,7 +16,7 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
-        lightbox, navigate,
+        downloads, lightbox, navigate,
         room_info::{PANEL_W, Panel, panel_header},
         settings::toggle,
         time,
@@ -410,15 +410,7 @@ fn file_row(t: &Theme, file: &Arc<SharedFile>) -> El {
                         .on_press(move |s: &mut State, tx: &mut Tx| show_in_chat(s, &event, tx)),
                 )
                 .child(icon_button(t, &format!("file-download-{}", file.event), &icons::DOWNLOAD, tr!("Download"), 32.0).on_press(
-                    move |_: &mut State, tx: &mut Tx| {
-                        let source = source.clone();
-                        let options = FileDialogOptions { file_name: Some(name.to_string()), ..Default::default() };
-                        tx.save_file(options, move |s: &mut State, answer, _: &mut Tx| match answer {
-                            Ok(Some(path)) => s.send(Command::SaveMedia { media: source, path }),
-                            Ok(None) => {}
-                            Err(err) => s.toast(tr!("Couldn't open the file chooser: {error}", error = err), true),
-                        });
-                    },
+                    move |_: &mut State, tx: &mut Tx| downloads::save_as(source.clone(), &name, tx),
                 )),
         )
 }

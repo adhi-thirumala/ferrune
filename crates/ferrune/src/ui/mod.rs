@@ -6,6 +6,7 @@ pub mod commands;
 pub mod composer;
 mod composer_dialogs;
 pub mod create_room;
+pub mod downloads;
 pub mod emoji_picker;
 pub mod format;
 pub mod history;
@@ -53,6 +54,7 @@ use crate::{
 #[derive(Default)]
 pub struct Features {
     pub composer: composer::ComposerState,
+    pub downloads: downloads::DownloadsState,
     pub history: history::HistoryState,
     pub knocks: knocks::KnockState,
     pub location: location::LocationState,
@@ -93,9 +95,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Phase::Login(login) => login::view(s, login, t),
         Phase::Session(session) => shell(s, session, t, &mut layer),
     };
-    if !s.toasts.is_empty() {
-        layer.push(toasts(s, t));
-    }
+    layer.extend(toasts(s, t, cx.window_height()));
     if let Some(menu) = &s.popup_menu {
         let menu = rune_kit::Menu::from_popup_menu("popup-menu", menu, |s: &mut State, picked, tx: &mut Tx| {
             s.popup_menu = None;
@@ -265,9 +265,22 @@ fn account_menu(s: &State, t: &Theme, session: &Session, layer: &mut Vec<El>) {
     .build_overlay(&t.kit(), layer);
 }
 
-fn toasts(s: &State, t: &Theme) -> El {
+/// The bottom right corner: toasts, and below them the downloads.
+fn toasts(s: &State, t: &Theme, window_h: f32) -> Option<El> {
+    // Leaves room for the update popup in the top corner.
+    let downloads = s.session().and_then(|session| downloads::popup(session, t, (window_h - 360.0).clamp(80.0, 264.0)));
+    if s.toasts.is_empty() && downloads.is_none() {
+        return None;
+    }
+    let bottom = match s.session() {
+        // Downloads stay a while, so not over the video controls, or the composer and the
+        // button to the latest message.
+        Some(session) if downloads.is_some() && session.lightbox.is_some() => 76.0,
+        Some(session) if downloads.is_some() && session.room.is_some() => 124.0,
+        _ => 24.0,
+    };
     let kit = t.kit();
-    let mut region = rune_kit::ToastRegion::new().pin(None, None, Some(24.0), Some(24.0)).gap(8.0);
+    let mut region = rune_kit::ToastRegion::new().pin(None, None, Some(24.0), Some(bottom)).gap(8.0);
     for toast in &s.toasts {
         let id = toast.id;
         let base = rune_kit::Toast::new(format!("toast-{id}"), toast.text.as_str())
@@ -281,13 +294,18 @@ fn toasts(s: &State, t: &Theme) -> El {
         };
         region = region.toast(toast.build(&kit));
     }
-    region.build(&kit)
+    if let Some(downloads) = downloads {
+        region = region.toast(downloads);
+    }
+    // They work over the media viewer and dialogs too.
+    Some(region.build(&kit).modal_exempt(true))
 }
 
-/// Runs before each frame: follows what plays and records, and hands the focus back after a click.
+/// Runs before each frame: follows what plays, records and downloads, and hands the focus back
+/// after a click.
 pub fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
     // All always run.
-    player::poll(s, tx) | voice::poll(s, tx) | desktop::poll(s, tx)
+    player::poll(s, tx) | voice::poll(s, tx) | downloads::poll(s, tx) | desktop::poll(s, tx)
 }
 
 /// Window-wide shortcuts, as in Element: ⌘/Ctrl+K opens the quick switcher, ⌘/Ctrl+F searches

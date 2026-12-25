@@ -1187,6 +1187,60 @@ msgstr "ブロック"
 msgid "Reason (optional)"
 msgstr "理由（任意）"
 
+#: crates/ferrune/src/ui/downloads.rs
+#: crates/ferrune/src/ui/history.rs
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/settings/account.rs
+#: crates/ferrune/src/ui/settings/security.rs
+msgid "Couldn't open the file chooser: {error}"
+msgstr "ファイル選択画面を開けませんでした：{error}"
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Downloads"
+msgstr "ダウンロード"
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "{received} of {total}"
+msgstr "{received} / {total}"
+
+#: crates/ferrune/src/ui/downloads.rs
+#: crates/ferrune/src/ui/uploads.rs
+msgid "{percent}%"
+msgstr "{percent}%"
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Downloading {name}"
+msgstr "{name}をダウンロード中"
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Cancel download"
+msgstr "ダウンロードをキャンセル"
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Show in folder"
+msgstr "フォルダーに表示"
+
+#: crates/ferrune/src/ui/downloads.rs
+#: crates/ferrune/src/ui/history.rs
+msgid "Couldn't open the folder: {error}"
+msgstr "フォルダーを開けませんでした：{error}"
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Download complete"
+msgstr "ダウンロードが完了しました"
+
+#: crates/ferrune/src/ui/downloads.rs
+msgid "Dismiss"
+msgstr "閉じる"
+
+#: crates/ferrune/src/ui/downloads.rs
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune/src/ui/message_menu.rs
+#: crates/ferrune/src/ui/uploads.rs
+msgid "Retry"
+msgstr "再試行"
+
 #: crates/ferrune/src/ui/emoji_picker.rs
 msgctxt "emoji category"
 msgid "Smileys & Emotion"
@@ -1406,14 +1460,6 @@ msgid "Download"
 msgstr "ダウンロード"
 
 #: crates/ferrune/src/ui/history.rs
-#: crates/ferrune/src/ui/room_settings/general.rs
-#: crates/ferrune/src/ui/security.rs
-#: crates/ferrune/src/ui/settings/account.rs
-#: crates/ferrune/src/ui/settings/security.rs
-msgid "Couldn't open the file chooser: {error}"
-msgstr "ファイル選択画面を開けませんでした：{error}"
-
-#: crates/ferrune/src/ui/history.rs
 #: crates/ferrune/src/ui/room_info.rs
 msgid "Export chat"
 msgstr "チャットをエクスポート"
@@ -1534,10 +1580,6 @@ msgstr "サイズ上限を超えているか利用できないため除外した
 #: crates/ferrune/src/ui/history.rs
 msgid "Open folder"
 msgstr "フォルダーを開く"
-
-#: crates/ferrune/src/ui/history.rs
-msgid "Couldn't open the folder: {error}"
-msgstr "フォルダーを開けませんでした：{error}"
 
 #: crates/ferrune/src/ui/history.rs
 msgid "Couldn't export the chat: {error}"
@@ -2352,12 +2394,6 @@ msgstr "送信に失敗しました。再試行"
 #: crates/ferrune/src/ui/message.rs
 msgid "Failed to send: {reason}"
 msgstr "送信に失敗しました：{reason}"
-
-#: crates/ferrune/src/ui/message.rs
-#: crates/ferrune/src/ui/message_menu.rs
-#: crates/ferrune/src/ui/uploads.rs
-msgid "Retry"
-msgstr "再試行"
 
 #: crates/ferrune/src/ui/message.rs
 #: crates/ferrune/src/ui/message_menu.rs
@@ -6064,10 +6100,6 @@ msgid "Uploading"
 msgstr "アップロード中"
 
 #: crates/ferrune/src/ui/uploads.rs
-msgid "{percent}%"
-msgstr "{percent}%"
-
-#: crates/ferrune/src/ui/uploads.rs
 msgid "Cancel upload"
 msgstr "アップロードをキャンセル"
 
@@ -7262,6 +7294,7 @@ msgid "[Message deleted]"
 msgstr "[メッセージは削除されました]"
 
 #: crates/ferrune-core/src/history/export.rs
+#: crates/ferrune-core/src/media.rs
 msgid "There is no folder to write to."
 msgstr "書き込み先のフォルダーがありません。"
 
@@ -7450,10 +7483,6 @@ msgstr "ホームサーバーの地図"
 #: crates/ferrune-core/src/maps.rs
 msgid "the map server's answer is too large"
 msgstr "地図サーバーの応答が大きすぎます"
-
-#: crates/ferrune-core/src/media.rs
-msgid "Saved to {path}"
-msgstr "{path}に保存しました"
 
 #: crates/ferrune-core/src/media.rs
 msgid "Couldn't save the file"

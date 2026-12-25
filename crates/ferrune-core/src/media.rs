@@ -2,6 +2,8 @@
 //! and what the events of sent files say about them: size, length and thumbnail.
 
 use std::{
+    collections::HashMap,
+    convert::Infallible,
     io::Cursor,
     path::{Path, PathBuf},
     sync::Arc,
@@ -14,16 +16,17 @@ use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbImage, meta
 use matrix_sdk::{
     Client, TransmissionProgress,
     attachment::{AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo, Thumbnail},
-    media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
+    media::{DefaultMediaFetcher, MediaFetcher, MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
     ruma::{UInt, events::room::MediaSource},
 };
 use mime_guess::{Mime, mime};
-use tracing::debug;
+use tokio::io::AsyncWriteExt;
+use tracing::{debug, warn};
 
 use crate::{
     Event, UploadSource,
     engine::{Ctx, Task},
-    problem::Problem,
+    problem::{Problem, problem},
     vm::{MediaRef, MediaSize},
 };
 
@@ -35,6 +38,10 @@ const THUMBNAIL: (u32, u32) = (800, 600);
 const SMALL_IMAGE: usize = 32 << 10;
 /// An image's thumbnail must save this many bytes, or a tenth of the file, to be worth sending.
 const MIN_SAVING: usize = 64 << 10;
+/// How often a download to disk reports its progress.
+const REPORT_EVERY: Duration = Duration::from_millis(100);
+/// How often a download to disk asks a failing server. The SDK alone goes on for 15 minutes.
+const SAVE_ATTEMPTS: usize = 3;
 
 /// Reads video and audio files the user sends, which the engine has no decoder for. Called off
 /// the async threads, so it may block.
@@ -62,18 +69,87 @@ pub struct Picture {
     pub rgb: Vec<u8>,
 }
 
-pub(crate) fn save(ctx: Arc<Ctx>, client: Client, media: MediaRef, path: PathBuf) {
-    ctx.tasks().spawn(async move {
-        let request = MediaRequestParameters { source: (*media.source).clone(), format: MediaFormat::File };
-        let result = match client.media().get_media_content(&request, true).await {
-            Ok(bytes) => tokio::fs::write(&path, bytes).await.map_err(Problem::from),
-            Err(err) => Err(err.into()),
-        };
-        match result {
-            Ok(()) => ctx.emit(Event::Notice(tr!("Saved to {path}", path = path.display()))),
-            Err(err) => ctx.error(msg!("Couldn't save the file"), err),
+/// How a [`Command::SaveMedia`](crate::Command::SaveMedia) is going.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SaveState {
+    /// Bytes so far; `total` is `None` if the server didn't say.
+    Running { received: u64, total: Option<u64> },
+    Done,
+    /// Nothing was written.
+    Failed(String),
+}
+
+/// The downloads to disk, by the ID the UI gave them. Dropping one cancels it.
+#[derive(Default)]
+pub(crate) struct Saves(HashMap<u64, Task>);
+
+impl Saves {
+    pub fn start(&mut self, ctx: Arc<Ctx>, client: Client, id: u64, media: MediaRef, path: PathBuf) {
+        self.0.retain(|_, task| !task.is_finished());
+        let tasks = ctx.tasks();
+        let task = tasks.task(async move {
+            let state = match save(&ctx, &client, id, &media, &path).await {
+                Ok(()) => SaveState::Done,
+                Err(err) => {
+                    let problem = Problem::during(msg!("Couldn't save the file"), err);
+                    warn!("{}", problem.log);
+                    SaveState::Failed(problem.shown)
+                }
+            };
+            ctx.emit(Event::Save { id, state });
+        });
+        self.0.insert(id, task);
+    }
+
+    pub fn cancel(&mut self, id: u64) {
+        self.0.remove(&id);
+    }
+}
+
+async fn save(ctx: &Ctx, client: &Client, id: u64, media: &MediaRef, path: &Path) -> Result<(), Problem> {
+    let folder = path.parent().ok_or_else(|| problem!(tr!("There is no folder to write to.")))?;
+    let request = MediaRequestParameters { source: (*media.source).clone(), format: MediaFormat::File };
+    let progress = SharedObservable::new(TransmissionProgress::default());
+    let mut updates = progress.subscribe();
+    // Not added to the cache: the file is about to be on disk anyway.
+    let fetch = async {
+        if let Some(bytes) = client.media().get_cached_media_content(&request).await? {
+            return Ok(bytes);
         }
-    });
+        let config = client.request_config().timeout(Duration::MAX).retry_limit(SAVE_ATTEMPTS);
+        DefaultMediaFetcher.fetch_media_content_with_config(client, &request, config, Some(progress)).await
+    };
+    let report = async {
+        while let Some(TransmissionProgress { current, total }) = updates.next().await {
+            // The SDK has 0 for an unknown total, and counts on when it asks again.
+            let total = (total > 0 && current <= total).then_some(total as u64);
+            ctx.emit(Event::Save { id, state: SaveState::Running { received: current as u64, total } });
+            tokio::time::sleep(REPORT_EVERY).await;
+        }
+        std::future::pending::<Infallible>().await
+    };
+    let bytes = tokio::select! {
+        bytes = fetch => bytes?,
+        never = report => match never {},
+    };
+
+    // Written beside the destination and renamed, so that whatever ends this early leaves no
+    // partial file, and an older file as it was. The temporary file goes when dropped.
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".ferrune-download-");
+    #[cfg(unix)]
+    {
+        // As other new files, minus the umask, rather than private.
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o666));
+    }
+    let (file, temporary) = builder.tempfile_in(folder)?.into_parts();
+    let mut file = tokio::fs::File::from_std(file);
+    file.write_all(&bytes).await?;
+    file.flush().await?;
+    drop(file);
+    temporary.persist(path).map_err(|err| err.error)?;
+    Ok(())
 }
 
 pub(crate) fn fetch(ctx: Arc<Ctx>, client: Client, media: MediaRef, size: MediaSize) {
@@ -228,6 +304,9 @@ fn encode_thumbnail(image: DynamicImage) -> Option<Thumbnail> {
 
 #[cfg(test)]
 mod tests {
+    use matrix_sdk::ruma::api::MatrixVersion;
+    use tokio::{io::AsyncReadExt, sync::mpsc};
+
     use super::*;
 
     struct NoProbe;
@@ -310,5 +389,133 @@ mod tests {
         let AttachmentInfo::Video(info) = outgoing.info else { panic!("video info") };
         assert_eq!((info.size, info.width, info.duration), (Some(123u32.into()), None, None));
         assert!(outgoing.thumbnail.is_none());
+    }
+
+    /// Where saves go, with a file already there that they may replace.
+    fn folder() -> (tempfile::TempDir, PathBuf) {
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("film.mkv");
+        std::fs::write(&path, "older").expect("writes");
+        (folder, path)
+    }
+
+    /// The names and contents of the files in `folder`.
+    fn files(folder: &tempfile::TempDir) -> Vec<(String, String)> {
+        let files = std::fs::read_dir(folder.path()).expect("lists").map(|file| file.expect("a file").path());
+        files.map(|path| (path.file_name().unwrap().to_string_lossy().into(), std::fs::read_to_string(path).expect("reads"))).collect()
+    }
+
+    async fn saving(server: &str) -> (Arc<Ctx>, mpsc::UnboundedReceiver<Event>, Client) {
+        // Media needs no session on a server this old.
+        let client = Client::builder().homeserver_url(server).server_versions([MatrixVersion::V1_1]).build().await.expect("client");
+        let (tx, rx) = mpsc::unbounded_channel();
+        (crate::engine::test_ctx(Arc::new(move |event| drop(tx.send(event)))), rx, client)
+    }
+
+    /// The next news of download 1; `None` once nothing can report any more.
+    async fn news(rx: &mut mpsc::UnboundedReceiver<Event>) -> Option<SaveState> {
+        match tokio::time::timeout(Duration::from_secs(20), rx.recv()).await.expect("news in time")? {
+            Event::Save { id: 1, state } => Some(state),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// Waits until `count` bytes are reported, checking that the numbers only grow.
+    async fn received(rx: &mut mpsc::UnboundedReceiver<Event>, count: u64, expected_total: Option<u64>) {
+        let mut last = 0;
+        while last < count {
+            let Some(SaveState::Running { received, total }) = news(rx).await else { panic!("still running") };
+            assert!(received >= last, "{received} after {last}");
+            assert!(received == 0 || total == expected_total, "{total:?}");
+            last = received;
+        }
+        assert_eq!(last, count);
+    }
+
+    /// A server that answers one request with `head` and then what the test sends, until it
+    /// drops the sender.
+    async fn slow_server(head: &'static str) -> (String, mpsc::UnboundedSender<&'static str>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("binds");
+        let url = format!("http://{}", listener.local_addr().expect("an address"));
+        let (chunks, mut inbox) = mpsc::unbounded_channel::<&str>();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("a request");
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(stream.read_u8().await.expect("a request"));
+            }
+            stream.write_all(format!("HTTP/1.1 200 OK\r\nConnection: close\r\n{head}\r\n").as_bytes()).await.ok();
+            while let Some(chunk) = inbox.recv().await {
+                stream.write_all(chunk.as_bytes()).await.ok();
+            }
+        });
+        (url, chunks)
+    }
+
+    #[tokio::test]
+    async fn saving_reports_progress_and_replaces_the_file_at_the_end() {
+        for (head, total) in [("Content-Length: 9\r\n", Some(9)), ("", None)] {
+            let (folder, path) = folder();
+            let (url, chunks) = slow_server(head).await;
+            let (ctx, mut rx, client) = saving(&url).await;
+            let mut saves = Saves::default();
+            saves.start(ctx, client, 1, MediaRef::preview("mxc://example.org/film"), path);
+            for (chunk, sum) in [("one", 3), ("two", 6)] {
+                chunks.send(chunk).expect("still downloading");
+                received(&mut rx, sum, total).await;
+            }
+            assert_eq!(files(&folder), [("film.mkv".into(), "older".into())], "nothing partial");
+            chunks.send("end").expect("still downloading");
+            drop(chunks);
+            let mut last = news(&mut rx).await;
+            while let Some(SaveState::Running { .. }) = last {
+                last = news(&mut rx).await;
+            }
+            assert_eq!(last, Some(SaveState::Done));
+            assert_eq!(files(&folder), [("film.mkv".into(), "onetwoend".into())]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_save_leaves_the_file_that_was_there() {
+        let (folder, path) = folder();
+        let (url, chunks) = slow_server("Content-Length: 9\r\n").await;
+        let (ctx, mut rx, client) = saving(&url).await;
+        let mut saves = Saves::default();
+        saves.start(ctx, client, 1, MediaRef::preview("mxc://example.org/film"), path);
+        chunks.send("one").expect("still downloading");
+        received(&mut rx, 3, Some(9)).await;
+        saves.cancel(1);
+        chunks.send("twoend").ok();
+        while let Some(state) = news(&mut rx).await {
+            assert!(matches!(state, SaveState::Running { .. }), "{state:?}");
+        }
+        assert_eq!(files(&folder), [("film.mkv".into(), "older".into())]);
+    }
+
+    #[tokio::test]
+    async fn a_failed_save_says_why_and_can_be_tried_again() {
+        let (folder, path) = folder();
+        let server = wiremock::MockServer::start().await;
+        let error = serde_json::json!({ "errcode": "M_UNKNOWN", "error": "Remote server is down" });
+        let media = || wiremock::Mock::given(wiremock::matchers::path("/_matrix/media/v3/download/example.org/film"));
+        media().respond_with(wiremock::ResponseTemplate::new(502).set_body_json(error)).up_to_n_times(SAVE_ATTEMPTS as u64).mount(&server).await;
+        media().respond_with(wiremock::ResponseTemplate::new(200).set_body_string("newer")).mount(&server).await;
+        let (ctx, mut rx, client) = saving(&server.uri()).await;
+        let mut saves = Saves::default();
+        let mut ended = async || {
+            saves.start(ctx.clone(), client.clone(), 1, MediaRef::preview("mxc://example.org/film"), path.clone());
+            loop {
+                match news(&mut rx).await.expect("an end") {
+                    SaveState::Running { .. } => {}
+                    end => return end,
+                }
+            }
+        };
+        let SaveState::Failed(why) = ended().await else { panic!("the server is down") };
+        assert!(why.starts_with("Couldn't save the file: ") && why.contains("Remote server is down"), "{why}");
+        assert_eq!(files(&folder), [("film.mkv".into(), "older".into())]);
+        assert_eq!(ended().await, SaveState::Done);
+        assert_eq!(files(&folder), [("film.mkv".into(), "newer".into())]);
     }
 }
