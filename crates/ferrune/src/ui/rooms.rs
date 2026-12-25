@@ -15,7 +15,7 @@ use crate::{
     icons,
     theme::{Theme, font},
     ui::{
-        location, search, spaces, time,
+        location, room_info, search, spaces, time,
         widgets::{avatar, badge, dot, field, icon_button},
     },
 };
@@ -55,7 +55,9 @@ pub fn space_bar(s: &State, session: &Session, t: &Theme) -> El {
 
 /// The room list's width: the one chosen, or less in a window too narrow for it.
 fn panel_width(s: &State) -> f32 {
-    let most = (s.window_width.get() - SPACE_BAR_W - ROOM_W).max(DEFAULT_ROOM_LIST_WIDTH.into());
+    let room = s.session().and_then(|session| session.room.as_ref());
+    let beside = if room.is_some_and(|room| room.details.is_some() && room.right.open != room_info::Panel::Closed) { room_info::PANEL_W } else { 0.0 };
+    let most = (s.window_width.get() - SPACE_BAR_W - ROOM_W - beside).max(DEFAULT_ROOM_LIST_WIDTH.into());
     f32::from(s.desktop.prefs.room_list_width).min(most)
 }
 
@@ -77,7 +79,10 @@ pub fn resize_handle(s: &State, t: &Theme) -> El {
             }
             let (least, most) = (f32::from(*ROOM_LIST_WIDTHS.start()), f32::from(*ROOM_LIST_WIDTHS.end()));
             let by = if drag.cancelled { 0.0 } else { drag.dx };
-            s.desktop.prefs.room_list_width = (drag.data + by).clamp(least, most) as u16;
+            // A click leaves a width alone that this window is too narrow for.
+            if drag.data + by != panel_width(s) {
+                s.desktop.prefs.room_list_width = (drag.data + by).clamp(least, most) as u16;
+            }
             if drag.phase == Phase::Up {
                 s.desktop.save_room_list_width();
             }
@@ -511,6 +516,22 @@ mod tests {
         rt.update(|_: &mut State, _| {});
         rt.frame(0.1);
         assert!(edge(&rt) <= 800.0 - ROOM_W, "{}", edge(&rt));
+    }
+
+    #[test]
+    fn a_wide_room_list_makes_way_for_the_right_panel_and_comes_back() {
+        let mut rt = app(1280.0);
+        rt.update(|s: &mut State, _| s.desktop.prefs.room_list_width = *ROOM_LIST_WIDTHS.end());
+        rt.frame(0.1);
+        let wide = edge(&rt);
+        rt.update(|s: &mut State, _| s.room_mut().expect("a room").right.open = room_info::Panel::Info);
+        rt.frame(0.1);
+        assert!(edge(&rt) <= 1280.0 - ROOM_W - room_info::PANEL_W, "{}", edge(&rt));
+        // A click on the edge isn't a choice of this narrower width.
+        drag(&mut rt, 0.0);
+        rt.update(|s: &mut State, _| s.room_mut().expect("a room").right.open = room_info::Panel::Closed);
+        rt.frame(0.1);
+        assert_eq!(edge(&rt), wide);
     }
 
     #[test]
