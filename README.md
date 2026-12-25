@@ -285,6 +285,14 @@ Windows, caches the Cargo target directory, and publishes `.deb`, `.rpm` (from
 desktop entry and hicolor icon. Run it manually with `force` to rebuild and re-upload an existing
 release; a manual run also builds the Flatpak and Arch packages without publishing.
 
+Each release also carries a `PKGBUILD` (from `packaging/arch-bin/PKGBUILD`) that installs the
+prebuilt Arch package as `ferrune-bin`:
+
+```sh
+curl -LO https://github.com/adhi-thirumala/ferrune/releases/latest/download/PKGBUILD
+makepkg -si
+```
+
 Signing is optional and off by default. Add repository secrets to sign releases:
 
 - macOS: `APPLE_CERT_P12_BASE64` (base64 Developer ID Application `.p12`),

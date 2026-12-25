@@ -399,7 +399,8 @@ jobs:
           git archive --format=tar.gz --prefix="ferrune-${VERSION}/" HEAD \
             > "srcdest/ferrune-${VERSION}.tar.gz"
           cp packaging/arch/PKGBUILD arch-build/PKGBUILD
-          sed -i "s/^pkgver=.*/pkgver=${VERSION}/" arch-build/PKGBUILD
+          cp packaging/arch-bin/PKGBUILD dist/PKGBUILD
+          sed -i "s/^pkgver=.*/pkgver=${VERSION}/" arch-build/PKGBUILD dist/PKGBUILD
           docker run --rm \
             -v "$PWD:/work" \
             -w /work \
@@ -415,13 +416,19 @@ jobs:
               chown -R builder:builder /work/arch-build /work/srcdest /work/dist
               su builder -c "cd /work/arch-build && SRCDEST=/work/srcdest makepkg --noconfirm --cleanbuild --nodeps"
               cp /work/arch-build/ferrune-*.pkg.tar.zst /work/dist/
+              # Point ferrune-bin at this package, then build it from that same file.
+              sum="$(sha256sum /work/dist/ferrune-[0-9]*.pkg.tar.zst | cut -d" " -f1)"
+              sed -i "s/^sha256sums=.*/sha256sums=($sum)/" /work/dist/PKGBUILD
+              su builder -c "cd /work/dist && SRCDEST=/work/dist BUILDDIR=/tmp/ferrune-bin makepkg --nodeps --noarchive"
             '
 
       - name: Upload Arch package
         uses: actions/upload-artifact@v7
         with:
           name: installers-arch
-          path: dist/*.pkg.tar.zst
+          path: |
+            dist/*.pkg.tar.zst
+            dist/PKGBUILD
           if-no-files-found: error
 
   release:
