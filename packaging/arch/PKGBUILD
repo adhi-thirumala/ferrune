@@ -1,5 +1,6 @@
-# Maintainer: Ferrune contributors
-# pkgver is kept in sync with [workspace.package] version by the release workflow.
+# Maintainer: Adhitya Thirumala <me at adhithirumala dot com>
+# The release workflow fills in pkgver and the source archive's hash.
+# Dependencies and build steps match ../arch-git/PKGBUILD: change them together.
 
 pkgname=ferrune
 pkgver=0.1.0

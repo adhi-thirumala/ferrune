@@ -581,3 +581,11 @@ jobs:
             fi
             gh release create "$TAG" dist/* "${args[@]}"
           fi
+
+  aur:
+    name: AUR
+    needs: [version, release]
+    if: needs.version.outputs.prerelease != 'true'
+    uses: ./.github/workflows/aur.yml
+    secrets:
+      AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}

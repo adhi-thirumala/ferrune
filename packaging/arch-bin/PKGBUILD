@@ -1,4 +1,4 @@
-# Maintainer: Ferrune contributors
+# Maintainer: Adhitya Thirumala <me at adhithirumala dot com>
 # Repackages the Arch package from the GitHub release. The release workflow fills in pkgver and
 # sha256sums, and attaches the result to each release.
 

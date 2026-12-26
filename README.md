@@ -301,6 +301,12 @@ curl -LO https://github.com/adhi-thirumala/ferrune/releases/latest/download/PKGB
 makepkg -si
 ```
 
+`.github/workflows/aur.yml` publishes three packages to the [AUR](https://aur.archlinux.org) once the
+`AUR_SSH_KEY` secret is set: `ferrune-bin` (the prebuilt package), `ferrune` (the release, built from
+source) and `ferrune-git` (the latest commit on `main`, built from source). Every release updates
+them, except pre-releases. The secret is an SSH private key without a passphrase, whose public half
+is in the AUR account's profile.
+
 Signing is optional and off by default. Add repository secrets to sign releases:
 
 - macOS: `APPLE_CERT_P12_BASE64` (base64 Developer ID Application `.p12`),
