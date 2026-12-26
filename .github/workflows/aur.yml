@@ -80,9 +80,9 @@ jobs:
                 ;;
             esac
           done
-          # makepkg refuses to run as root.
+          # makepkg refuses to run as root, and wants to own the directory it runs in.
           docker run --rm -v "$PWD/aur:/aur" archlinux:latest bash -euo pipefail -c '
-            useradd -m builder
+            useradd -m -u "$(stat -c %u /aur)" builder
             for dir in /aur/*/; do
               su builder -c "cd $dir && makepkg --printsrcinfo" > "$dir/.SRCINFO"
             done
