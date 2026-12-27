@@ -19,7 +19,7 @@ use matrix_sdk::ruma::{
     serde::Raw,
 };
 use serde_json::json;
-use support::{Device, User};
+use support::{Device, User, join, navigate};
 
 fn new_room(name: &str, encrypted: bool, space: bool, parent: Option<Arc<str>>, invite: &[&User]) -> NewRoom {
     NewRoom {
@@ -31,18 +31,6 @@ fn new_room(name: &str, encrypted: bool, space: bool, parent: Option<Arc<str>>, 
         parent,
         invite: invite.iter().map(|user| Arc::from(user.id.as_str())).collect(),
     }
-}
-
-fn navigate(device: &mut Device, command: Command) -> Arc<str> {
-    let seen = device.model.navigations.len();
-    device.send(command);
-    device.wait("navigation", |m| m.navigations.get(seen).cloned())
-}
-
-fn join(device: &mut Device, room: &Arc<str>) {
-    device.wait("invite", |m| m.summary(room).filter(|summary| summary.is_invite).map(drop));
-    device.send(Command::JoinRoom(room.clone()));
-    device.wait("joined", |m| m.summary(room).filter(|summary| !summary.is_invite).map(drop));
 }
 
 async fn send_room_pack(client: &matrix_sdk::Client, room: &RoomId, state_key: &str, content: serde_json::Value) {

@@ -86,9 +86,7 @@ async fn reset(ctx: &Ctx, client: &Client, mut answers: mpsc::UnboundedReceiver<
             // Without a password (single sign-on accounts), the server's own page for the stage
             // authenticates the session, and any request naming the session then passes.
             Some(stage) => {
-                let mut url = client.homeserver();
-                url.set_path(&format!("_matrix/client/v3/auth/{stage}/fallback/web"));
-                url.query_pairs_mut().append_pair("session", uiaa.session());
+                let url = fallback_url(client.homeserver(), stage.as_str(), uiaa.session());
                 let auth = AuthData::fallback_acknowledgement(uiaa.session().to_owned());
                 approve(ctx, &handle, url.as_str(), auth, &mut answers).await?;
             }
@@ -179,4 +177,19 @@ async fn submit(
 async fn master_key(client: &Client) -> Option<String> {
     let identity = client.encryption().get_user_identity(client.user_id()?).await.ok()??;
     identity.master_key().get_first_key().map(|key| key.to_base64())
+}
+
+fn fallback_url(mut url: url::Url, stage: &str, session: &str) -> url::Url {
+    url.path_segments_mut().expect("a homeserver URL has a host").pop_if_empty()
+        .extend(["_matrix", "client", "v3", "auth", stage, "fallback", "web"]);
+    url.query_pairs_mut().append_pair("session", session);
+    url
+}
+
+#[test]
+fn fallback_keeps_the_homeserver_base_path() {
+    for base in ["https://example.org/hs", "https://example.org/hs/"] {
+        let url = fallback_url(base.parse().unwrap(), "m.login.sso", "a+b");
+        assert_eq!(url.as_str(), "https://example.org/hs/_matrix/client/v3/auth/m.login.sso/fallback/web?session=a%2Bb");
+    }
 }

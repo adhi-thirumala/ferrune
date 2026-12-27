@@ -63,7 +63,6 @@ impl Calls {
         self.waker = Some(waker);
     }
 
-    /// The surface showing `feed`.
     pub fn surface(&self, feed: &VideoFeed) -> Option<&NativeSurface> {
         self.surfaces.get(&feed.id()).map(|(_, surface)| surface)
     }
@@ -397,7 +396,6 @@ fn controls(t: &Theme, call: &CallState) -> El {
         .child(hang_up(t, "call-hangup", 56.0))
 }
 
-/// The red "Leave call" button.
 fn hang_up(t: &Theme, key: &str, size: f32) -> El {
     el().key(key)
         .role("button")

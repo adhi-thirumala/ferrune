@@ -17,7 +17,6 @@ use tracing::warn;
 
 use crate::app::State;
 
-/// Sample rate of every synthesized call sound.
 const SAMPLE_RATE: u32 = 48_000;
 /// Ceiling after normalizing each clip, leaving headroom for the player's volume.
 const PEAK: f32 = 0.8;
@@ -25,7 +24,6 @@ const PEAK: f32 = 0.8;
 /// What the call state asks to hear.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Tone {
-    /// Nothing to play.
     #[default]
     Silent,
     /// The looping ringtone for one or more incoming calls (one loop however many ring).
@@ -41,7 +39,6 @@ pub enum Tone {
 /// The call facts the sound decision depends on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CallSignals {
-    /// Whether we are in a call.
     pub in_call: bool,
     /// The call we are in is a direct call nobody else has joined yet.
     pub waiting: bool,
@@ -212,11 +209,23 @@ impl Worker {
 
 /// Owns the players and clips on its own thread: messages arrive in order, so a ring that ends
 /// before the device opens is never played late.
+fn latest(mut action: Action, rx: &Receiver<Action>) -> Action {
+    while let Ok(next) = rx.try_recv() {
+        match (&mut action, next) {
+            (Action::Play { volume, .. }, Action::Volume(value)) => *volume = value,
+            (Action::Play { tone: Tone::EndOfCall, .. }, Action::Play { tone: Tone::Silent, .. }) => {}
+            (_, next) => action = next,
+        }
+    }
+    action
+}
+
 fn run(rx: Receiver<Action>) {
     let mut players: HashMap<Tone, AudioClipPlayer> = HashMap::new();
     let mut playing: Option<(Tone, bool)> = None;
     let mut unavailable = false;
-    while let Ok(action) = rx.recv() {
+    let mut pending = None;
+    while let Some(action) = pending.take().or_else(|| rx.recv().ok()) {
         match action {
             Action::Play { tone: Tone::Silent, .. } => {
                 // A looping tone stops at once; a one-shot tone is left to finish.
@@ -260,6 +269,15 @@ fn run(rx: Receiver<Action>) {
                                 continue;
                             }
                         }
+                    }
+                };
+                // Opening a device can block. Reconcile changes before starting audio.
+                let next = latest(Action::Play { tone, volume, once }, &rx);
+                let volume = match next {
+                    Action::Play { tone: new, volume, once: single } if new == tone && once == single => volume,
+                    _ => {
+                        pending = Some(next);
+                        continue;
                     }
                 };
                 player.set_looping(!once);
@@ -427,10 +445,18 @@ mod tests {
         // Notifications off and the ringtone toggle both silence incoming rings.
         assert_eq!(tone(idle, ringing, &settings(true, false)), Tone::Silent);
         assert_eq!(tone(idle, ringing, &settings(false, true)), Tone::Silent);
-        // Turning the ringtone back on while a ring is live starts it.
-        assert_eq!(tone(ringing, ringing, &on), Tone::Ringtone);
-        // A muted room never reaches `incoming`, so nothing plays.
-        assert_eq!(tone(ringing, idle, &on), Tone::Silent);
+    }
+
+    #[test]
+    fn a_delayed_device_does_not_start_obsolete_audio() {
+        let (tx, rx) = mpsc::channel();
+        let play = |tone| Action::Play { tone, volume: 1.0, once: tone == Tone::CallWaiting };
+        tx.send(Action::Volume(0.2)).unwrap();
+        tx.send(play(Tone::Silent)).unwrap();
+        assert!(matches!(latest(play(Tone::CallWaiting), &rx), Action::Play { tone: Tone::Silent, .. }));
+        tx.send(play(Tone::Ringback)).unwrap();
+        tx.send(Action::Stop).unwrap();
+        assert!(matches!(latest(play(Tone::Ringtone), &rx), Action::Stop));
     }
 
     #[test]

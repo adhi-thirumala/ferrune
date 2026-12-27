@@ -25,7 +25,7 @@ type Key = (Arc<str>, MediaSize);
 enum Slot {
     Pending,
     Ready { image: Image, used: Cell<u64> },
-    Failed,
+    Failed(u64),
 }
 
 #[derive(Default)]
@@ -60,7 +60,7 @@ impl Images {
                 used.set(self.frame.get());
                 Some(image.pixels().clone())
             }
-            Some(Slot::Pending | Slot::Failed) => None,
+            Some(Slot::Pending | Slot::Failed(_)) => None,
             None => {
                 if let Some(engine) = engine {
                     slots.insert(key, Slot::Pending);
@@ -73,23 +73,22 @@ impl Images {
 
     /// Whether a load finished without an image (unsupported or failed download).
     pub fn failed(&self, media: &MediaRef, size: MediaSize) -> bool {
-        matches!(self.slots.borrow().get(&(media.key().clone(), size)), Some(Slot::Failed))
+        matches!(self.slots.borrow().get(&(media.key().clone(), size)), Some(Slot::Failed(_)))
     }
 
     pub fn loaded(&mut self, key: Arc<str>, size: MediaSize, bytes: Result<Arc<[u8]>, String>) {
-        if self.cache.is_none() {
+        let Some(cache) = &self.cache else {
             if let Ok(bytes) = bytes {
                 self.staged.get_mut().insert((key, size), bytes);
             }
             return;
-        }
-        let slot = match (&self.cache, bytes) {
-            (Some(cache), Ok(bytes)) => Slot::Ready { image: cache.load(bytes), used: Cell::new(self.frame.get()) },
-            (_, Err(err)) => {
+        };
+        let slot = match bytes {
+            Ok(bytes) => Slot::Ready { image: cache.load(bytes), used: Cell::new(self.frame.get()) },
+            Err(err) => {
                 tracing::debug!("media {key} failed: {err}");
-                Slot::Failed
+                Slot::Failed(self.frame.get())
             }
-            (None, Ok(_)) => Slot::Failed,
         };
         self.slots.get_mut().insert((key, size), slot);
         self.frame.set(self.frame.get() + 1);
@@ -98,29 +97,65 @@ impl Images {
 
     fn evict(&mut self) {
         let slots = self.slots.get_mut();
-        let mut ready: Vec<(u64, usize, Key)> = slots
-            .iter()
-            .filter_map(|(key, slot)| match slot {
-                Slot::Ready { image, used } => Some((used.get(), image.decoded_bytes(), key.clone())),
+        let (mut count, mut decoded, mut failed) = (0, 0, 0);
+        for slot in slots.values() {
+            match slot {
+                Slot::Ready { image, .. } => {
+                    count += 1;
+                    decoded += image.decoded_bytes();
+                }
+                Slot::Failed(_) => failed += 1,
+                Slot::Pending => {}
+            }
+        }
+        // Pending downloads must stay deduplicated. Negative results get a separate
+        // budget so a burst of misses cannot evict the visible images.
+        if failed > MAX_ENTRIES {
+            let mut failures: Vec<_> = slots.values().filter_map(|slot| match slot {
+                Slot::Failed(frame) => Some(*frame),
                 _ => None,
-            })
-            .collect();
-        let mut decoded: usize = ready.iter().map(|(_, bytes, _)| bytes).sum();
-        if slots.len() <= MAX_ENTRIES && decoded <= MAX_DECODED_BYTES {
+            }).collect();
+            let oldest = *failures.select_nth_unstable(failed - MAX_ENTRIES * 3 / 4).1;
+            slots.retain(|_, slot| !matches!(slot, Slot::Failed(frame) if *frame < oldest));
+        }
+        if count <= MAX_ENTRIES && decoded <= MAX_DECODED_BYTES {
             return;
         }
+        let mut ready: Vec<_> = slots.iter().filter_map(|(key, slot)| match slot {
+            Slot::Ready { image, used } => Some((used.get(), image.decoded_bytes(), key.clone())),
+            _ => None,
+        }).collect();
         ready.sort_unstable_by_key(|(used, ..)| *used);
         for (_, bytes, key) in ready {
-            if slots.len() <= MAX_ENTRIES * 3 / 4 && decoded <= MAX_DECODED_BYTES * 3 / 4 {
+            if count <= MAX_ENTRIES * 3 / 4 && decoded <= MAX_DECODED_BYTES * 3 / 4 {
                 break;
             }
             slots.remove(&key);
             decoded -= bytes;
+            count -= 1;
         }
     }
 
     /// Forgets everything, e.g. on logout.
     pub fn clear(&mut self) {
         self.slots.get_mut().clear();
+        self.staged.get_mut().clear();
     }
+}
+
+#[test]
+fn misses_do_not_evict_newly_loaded_images() {
+    let mut images = Images::default();
+    images.setup(Arc::new(|| {}));
+    let slots = images.slots.get_mut();
+    for i in 0..=MAX_ENTRIES {
+        slots.insert((format!("failed{i}").into(), MediaSize::Original), Slot::Failed(i as u64));
+        slots.insert((format!("pending{i}").into(), MediaSize::Original), Slot::Pending);
+    }
+    let key: Key = (Arc::from("visible"), MediaSize::Original);
+    images.loaded(key.0.clone(), key.1, Ok(Arc::from([])));
+    let slots = images.slots.get_mut();
+    assert!(matches!(slots.get(&key), Some(Slot::Ready { .. })));
+    assert!(slots.values().filter(|s| matches!(s, Slot::Failed(_))).count() <= MAX_ENTRIES);
+    assert_eq!(slots.values().filter(|s| matches!(s, Slot::Pending)).count(), MAX_ENTRIES + 1);
 }

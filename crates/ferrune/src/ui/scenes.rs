@@ -304,16 +304,12 @@ pub const SCENES: &[Scene] = &[
     ("settings-notifications", |s| settings(s, Tab::Notifications)),
     ("settings-appearance", |s| settings(s, Tab::Appearance)),
     ("settings-appearance-fonts", |s| {
-        settings(s, Tab::Appearance);
         let family = rune::text::installed_families().first().map(|f| f.name().to_owned()).unwrap_or_default();
         s.desktop.prefs.use_system_font = true;
-        s.desktop.prefs.system_font = family.clone();
+        s.desktop.prefs.system_font = family;
         s.desktop.prefs.custom_monospace = true;
         s.desktop.prefs.monospace_font = "DejaVu Sans Mono".into();
-        if let Some(view) = session(s).settings.as_mut() {
-            view.sans_font = TextEdit::new(family.as_str());
-            view.mono_font = TextEdit::new("DejaVu Sans Mono");
-        }
+        settings(s, Tab::Appearance);
     }),
     ("settings-preferences", |s| settings(s, Tab::Preferences)),
     ("settings-language", |s| {
@@ -378,11 +374,7 @@ pub const SCENES: &[Scene] = &[
         home(s);
         composer::open_dialog(s, ComposerDialog::UnknownCommand { view: "!design:example.org".into(), name: "dance".into() });
     }),
-    ("command-upgrade", |s| {
-        home(s);
-        room_settings(s, room_settings::Tab::Advanced);
-        settings_view(s).upgrade = Some(room_settings::UpgradeForm { version: "99".into(), invite: true, access: None, step: None });
-    }),
+    ("command-upgrade", |s| upgrade(s, "99", None)),
     ("composer-link", |s| {
         home(s);
         let target = crate::ui::format::LinkTarget { range: 0..0, text: "the notes".into(), url: Some("https://example.org".into()) };
@@ -569,15 +561,8 @@ pub const SCENES: &[Scene] = &[
         room_settings(s, room_settings::Tab::Security);
         settings_view(s).spaces = Some(vec!["!ferrune:example.org".into()]);
     }),
-    ("room-settings-upgrade", |s| {
-        room_settings(s, room_settings::Tab::Advanced);
-        settings_view(s).upgrade = Some(room_settings::UpgradeForm { version: "12".into(), invite: true, access: None, step: None });
-    }),
-    ("room-settings-upgrading", |s| {
-        room_settings(s, room_settings::Tab::Advanced);
-        let step = Some(UpgradeStep::Inviting { done: 2, total: 5 });
-        settings_view(s).upgrade = Some(room_settings::UpgradeForm { version: "12".into(), invite: true, access: None, step });
-    }),
+    ("room-settings-upgrade", |s| upgrade(s, "12", None)),
+    ("room-settings-upgrading", |s| upgrade(s, "12", Some(UpgradeStep::Inviting { done: 2, total: 5 }))),
     ("room-settings-demote", |s| {
         room_settings(s, room_settings::Tab::Roles);
         session(s).features.room_settings.confirm = Some(room_settings::Confirm {
@@ -771,19 +756,8 @@ pub const SCENES: &[Scene] = &[
             details.knocked = true;
         }
     }),
-    ("knocks-banner", |s| {
-        home(s);
-        let state = &mut session(s).features.knocks;
-        state.room = Some("!design:example.org".into());
-        state.requests = requests();
-    }),
-    ("knocks-requests", |s| {
-        home(s);
-        let state = &mut session(s).features.knocks;
-        state.room = Some("!design:example.org".into());
-        state.requests = requests();
-        state.list_open = true;
-    }),
+    ("knocks-banner", |s| knock_requests(s, false)),
+    ("knocks-requests", |s| knock_requests(s, true)),
     ("moderate", |s| {
         right(s, Panel::Members);
         let room = session(s).room.as_mut().expect("home opens a room");
@@ -1181,6 +1155,11 @@ fn call(s: &mut State, presenting: bool) {
 }
 
 /// The settings of the Design room on `tab`, for its admin.
+fn upgrade(s: &mut State, version: &str, step: Option<UpgradeStep>) {
+    room_settings(s, room_settings::Tab::Advanced);
+    settings_view(s).upgrade = Some(room_settings::UpgradeForm { version: version.into(), invite: true, access: None, step });
+}
+
 fn room_settings(s: &mut State, tab: room_settings::Tab) {
     home(s);
     let user = |id: &str, name: &str, level, is_self| RoomUser {
@@ -1305,7 +1284,6 @@ fn waveform() -> Arc<[f32]> {
     (0..100).map(|i| i as f32).map(|i| (0.55 + 0.45 * (i * 0.21).sin()) * (0.6 + 0.4 * (i * 1.3).cos()).abs()).collect()
 }
 
-/// Adds `messages` to the open room.
 fn say(s: &mut State, messages: impl IntoIterator<Item = EventRow>) {
     let room = session(s).room.as_mut().expect("home opens a room");
     room.items.extend(messages.into_iter().map(|message| Arc::new(TimelineRow::Event(Box::new(message)))));
@@ -1528,7 +1506,6 @@ fn files(s: &mut State, tab: ferrune_core::FileTab, state: ferrune_core::FilesSt
     crate::ui::history::preview(session(s), found, tab);
 }
 
-/// The export dialog in `state`.
 fn export(s: &mut State, state: ferrune_core::ExportState) {
     home(s);
     crate::ui::history::open_export(s);
@@ -1790,7 +1767,6 @@ fn space_leave(s: &mut State) {
         choice: LeaveChoice::All,
         selected: HashSet::new(),
         loading: false,
-        busy: false,
     });
 }
 
@@ -1895,6 +1871,14 @@ fn explore(open: bool) -> Explore {
         loading: false,
         busy: false,
     }
+}
+
+fn knock_requests(s: &mut State, list_open: bool) {
+    home(s);
+    let state = &mut session(s).features.knocks;
+    state.room = Some("!design:example.org".into());
+    state.requests = requests();
+    state.list_open = list_open;
 }
 
 fn requests() -> Box<[JoinRequest]> {

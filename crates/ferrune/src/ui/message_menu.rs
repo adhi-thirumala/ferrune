@@ -23,17 +23,12 @@ use crate::{
 
 #[derive(Default)]
 pub struct MenuState {
-    /// The message menu currently open.
     menu: Option<MenuOpen>,
-    /// The forward dialog.
     pub(crate) forward: Option<Forward>,
-    /// The view source dialog.
     pub(crate) source: Option<SourceView>,
-    /// The report content dialog.
     pub(crate) report: Option<Report>,
     /// The report room dialog, opened from the room info panel.
     pub(crate) report_room: Option<RoomReport>,
-    /// The remove-with-reason dialog.
     pub(crate) remove: Option<Remove>,
 }
 
@@ -265,7 +260,6 @@ pub fn context(s: &mut State, view_id: &str, row_id: &str, press: PointerPress) 
     }
 }
 
-/// Opens the menu for the message `row_id` in the view `view_id`.
 pub fn open_menu(s: &mut State, view_id: &str, row_id: &str, at: Option<PointerPress>) {
     let Some(session) = s.session_mut() else { return };
     session.features.message_menu.menu =
@@ -295,7 +289,6 @@ pub fn close_menu(s: &mut State) {
     }
 }
 
-/// Opens the forward dialog for a message.
 pub fn open_forward(s: &mut State, view_id: &str, row_id: &str) {
     let Some(event) = find_event(s, view_id, row_id) else { return };
     let Some(event_id) = event.event_id.clone() else { return };
@@ -315,7 +308,6 @@ pub fn open_forward(s: &mut State, view_id: &str, row_id: &str) {
     s.send_in(view_id, Command::MessageAction(ActionRequest::SearchRooms(String::new())));
 }
 
-/// Opens the view source dialog for a message.
 pub fn open_source(s: &mut State, view_id: &str, row_id: &str) {
     let Some(event) = find_event(s, view_id, row_id) else { return };
     let Some(event_id) = event.event_id.clone() else { return };
@@ -334,7 +326,6 @@ pub fn open_source(s: &mut State, view_id: &str, row_id: &str) {
     s.send_in(view_id, Command::MessageAction(ActionRequest::Source { event_id }));
 }
 
-/// Opens the report content dialog for a message.
 pub fn open_report(s: &mut State, view_id: &str, row_id: &str) {
     let Some(event) = find_event(s, view_id, row_id) else { return };
     let Some(event_id) = event.event_id.clone() else { return };
@@ -361,7 +352,6 @@ pub fn open_remove(s: &mut State, view_id: &str, row_id: &str) {
     }
 }
 
-/// Opens the report room dialog for the open room.
 pub fn open_report_room(s: &mut State) {
     let Some(room) = s.session().and_then(|session| session.room.as_ref()).map(|room| room.id.clone()) else {
         return;
@@ -376,15 +366,10 @@ pub fn open_report_room(s: &mut State) {
 pub fn layer(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) {
     let state = &session.features.message_menu;
     if let Some(open) = &state.menu
-        && let Some(room) = &session.room
+        && let Some(view) = view(s, &open.view)
+        && let Some((item, row)) = view.items.iter().find_map(|item| Some((item, event(item).filter(|event| event.id == open.row)?)))
     {
-        let view =
-            if room.id == open.view { Some(room) } else { room.right.thread.as_deref().filter(|view| view.id == open.view) };
-        if let Some(view) = view
-            && let Some((item, row)) = view.items.iter().find_map(|item| Some((item, event(item).filter(|event| event.id == open.row)?)))
-        {
-            menu(s, t, view, item, row, open, layer);
-        }
+        menu(s, t, view, item, row, open, layer);
     }
     if let Some(forward) = &state.forward {
         forward_dialog(s, t, forward, layer);
@@ -452,7 +437,7 @@ fn menu(s: &State, t: &Theme, view: &RoomView, timeline_row: &Arc<TimelineRow>, 
         }));
     }
     let failed = matches!(event.send, SendState::Failed { .. });
-    let sending = matches!(event.send, SendState::Sending);
+    let sending = matches!(event.send, SendState::Sending | SendState::Uploading { .. });
     if failed || sending {
         menu = menu.separator();
         if failed {
@@ -483,6 +468,21 @@ fn menu(s: &State, t: &Theme, view: &RoomView, timeline_row: &Arc<TimelineRow>, 
         }
     }
     menu.build_overlay(&t.kit(), layer);
+}
+
+fn dialog(t: &Theme, layer: &mut Vec<El>, key: &str, title: &str, width: f32, body: El, close: fn(&mut MenuState)) {
+    Dialog::new(key, title)
+        .open(true)
+        .body_padded(true)
+        .width(width)
+        .fit()
+        .on_close(move |s: &mut State| {
+            if let Some(session) = s.session_mut() {
+                close(&mut session.features.message_menu);
+            }
+        })
+        .child(body)
+        .build(&t.kit(), layer);
 }
 
 fn forward_dialog(s: &State, t: &Theme, forward: &Forward, layer: &mut Vec<El>) {
@@ -522,18 +522,7 @@ fn forward_dialog(s: &State, t: &Theme, forward: &Forward, layer: &mut Vec<El>) 
         .child(preview)
         .child(search)
         .child(list);
-    Dialog::new("forward", tr!("Forward message"))
-        .open(true)
-        .body_padded(true)
-        .width(520.0)
-        .fit()
-        .on_close(|s: &mut State| {
-            if let Some(session) = s.session_mut() {
-                session.features.message_menu.forward = None;
-            }
-        })
-        .child(body)
-        .build(&t.kit(), layer);
+    dialog(t, layer, "forward", tr!("Forward message"), 520.0, body, |menu| menu.forward = None);
 }
 
 fn forward_room(s: &State, t: &Theme, forward: &Forward, room: &RoomSummary) -> El {
@@ -586,36 +575,14 @@ fn source_dialog(t: &Theme, source: &SourceView, layer: &mut Vec<El>) {
         SourceTab::Original => source.original.as_deref(),
         SourceTab::Decrypted => source.decrypted.as_deref(),
     };
-    let mut body = col().gap(12.0).w(680.0).child(
-        row()
-            .gap(8.0)
-            .child(text(tr!("Event ID")).font(font::BODY_SM_MEDIUM).color(t.text_secondary).min_w(72.0))
-            .child(
-                text(source.event_id.as_ref())
-                    .font(font::CODE)
-                    .color(t.text_primary)
-                    .selectable(true)
-                    .wrap()
-                    .grow(1.0)
-                    .shrink(),
-            ),
-    );
-    if let Some(room_id) = &source.room_id {
-        body = body.child(
-            row()
-                .gap(8.0)
-                .child(text(tr!("Room ID")).font(font::BODY_SM_MEDIUM).color(t.text_secondary).min_w(72.0))
-                .child(
-                    text(room_id.as_ref())
-                        .font(font::CODE)
-                        .color(t.text_primary)
-                        .selectable(true)
-                        .wrap()
-                        .grow(1.0)
-                        .shrink(),
-                ),
-        );
-    }
+    let id_row = |label: &str, id: &str| {
+        row().gap(8.0)
+            .child(text(label).font(font::BODY_SM_MEDIUM).color(t.text_secondary).min_w(72.0))
+            .child(text(id).font(font::CODE).color(t.text_primary).selectable(true).wrap().grow(1.0).shrink())
+    };
+    let mut body = col().gap(12.0).w(680.0)
+        .child(id_row(tr!("Event ID"), &source.event_id))
+        .children(source.room_id.as_deref().map(|room| id_row(tr!("Room ID"), room)));
     if source.decrypted.is_some() {
         let tabs = row()
             .key("source-tabs")
@@ -679,18 +646,7 @@ fn source_dialog(t: &Theme, source: &SourceView, layer: &mut Vec<El>) {
         },
     );
     body = body.child(content).child(actions);
-    Dialog::new("source", tr!("View source"))
-        .open(true)
-        .body_padded(true)
-        .width(760.0)
-        .fit()
-        .on_close(|s: &mut State| {
-            if let Some(session) = s.session_mut() {
-                session.features.message_menu.source = None;
-            }
-        })
-        .child(body)
-        .build(&t.kit(), layer);
+    dialog(t, layer, "source", tr!("View source"), 760.0, body, |menu| menu.source = None);
 }
 
 fn report_dialog(t: &Theme, report: &Report, layer: &mut Vec<El>) {
@@ -749,18 +705,7 @@ fn report_dialog(t: &Theme, report: &Report, layer: &mut Vec<El>) {
             }))
             .child(submit),
     );
-    Dialog::new("report", tr!("Report content"))
-        .open(true)
-        .body_padded(true)
-        .width(480.0)
-        .fit()
-        .on_close(|s: &mut State| {
-            if let Some(session) = s.session_mut() {
-                session.features.message_menu.report = None;
-            }
-        })
-        .child(body)
-        .build(&t.kit(), layer);
+    dialog(t, layer, "report", tr!("Report content"), 480.0, body, |menu| menu.report = None);
 }
 
 fn report_room_dialog(t: &Theme, report: &RoomReport, layer: &mut Vec<El>) {
@@ -806,18 +751,7 @@ fn report_room_dialog(t: &Theme, report: &RoomReport, layer: &mut Vec<El>) {
             }))
             .child(submit),
     );
-    Dialog::new("report-room", tr!("Report room"))
-        .open(true)
-        .body_padded(true)
-        .width(480.0)
-        .fit()
-        .on_close(|s: &mut State| {
-            if let Some(session) = s.session_mut() {
-                session.features.message_menu.report_room = None;
-            }
-        })
-        .child(body)
-        .build(&t.kit(), layer);
+    dialog(t, layer, "report-room", tr!("Report room"), 480.0, body, |menu| menu.report_room = None);
 }
 
 fn remove_dialog(t: &Theme, remove: &Remove, layer: &mut Vec<El>) {
@@ -857,16 +791,5 @@ fn remove_dialog(t: &Theme, remove: &Remove, layer: &mut Vec<El>) {
                     s.send_in(&view, Command::Redact { item, reason });
                 })),
         );
-    Dialog::new("remove-message", tr!("Remove message"))
-        .open(true)
-        .body_padded(true)
-        .width(480.0)
-        .fit()
-        .on_close(|s: &mut State| {
-            if let Some(session) = s.session_mut() {
-                session.features.message_menu.remove = None;
-            }
-        })
-        .child(body)
-        .build(&t.kit(), layer);
+    dialog(t, layer, "remove-message", tr!("Remove message"), 480.0, body, |menu| menu.remove = None);
 }

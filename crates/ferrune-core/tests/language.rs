@@ -8,9 +8,9 @@
 #[allow(dead_code, reason = "shared with the other live test binaries")]
 mod support;
 
-use ferrune_core::{Command, JoinRule, NewRoom, vm::Content};
+use ferrune_core::{Command, NewRoom, vm::Content};
 use ferrune_l10n::{Language, set_language};
-use support::{Device, Model, User};
+use support::{Device, Model, User, join, navigate, new_room};
 
 /// Both the open room `id` and its row in the room list have a line that ends in `text`.
 fn reads(m: &Model, id: &str, text: &str) -> Option<()> {
@@ -24,16 +24,15 @@ fn reads(m: &Model, id: &str, text: &str) -> Option<()> {
 fn a_new_language_reaches_the_rows_the_ui_already_has() {
     let alice = User::register("alice");
     let mut a = Device::login("alice", &alice);
-    a.send(Command::CreateRoom(NewRoom {
-        name: "Languages".into(),
-        topic: String::new(),
-        join_rule: JoinRule::Invite,
+    // Make Alice's join a live event. The creator's initial membership can
+    // arrive as state only, leaving the room list without a latest event.
+    let mut host = Device::login("host", &User::register("host"));
+    let room = navigate(&mut host, Command::CreateRoom(NewRoom {
         encrypted: false,
-        space: false,
-        parent: None,
-        invite: Box::new([]),
+        invite: Box::new([alice.id.as_str().into()]),
+        ..new_room("Languages")
     }));
-    let room = a.wait("new room", |m| m.navigations.first().cloned());
+    join(&mut a, &room);
     a.send(Command::OpenRoom(room.clone()));
     a.wait("English", |m| reads(m, &room, " joined the room"));
 

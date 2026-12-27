@@ -64,11 +64,6 @@ impl Blocks {
         };
         match element {
             MatrixElement::MatrixReply => {}
-            MatrixElement::P | MatrixElement::Div(_) | MatrixElement::Details | MatrixElement::Summary => {
-                self.flush();
-                self.children(node);
-                self.flush();
-            }
             MatrixElement::H(heading) => {
                 self.flush();
                 let mut line = Line::default();
@@ -115,7 +110,8 @@ impl Blocks {
                 self.flush();
                 self.out.push(Block::Rule);
             }
-            MatrixElement::Table
+            MatrixElement::P | MatrixElement::Div(_) | MatrixElement::Details | MatrixElement::Summary
+            | MatrixElement::Table
             | MatrixElement::Thead
             | MatrixElement::Tbody
             | MatrixElement::Caption
@@ -186,6 +182,11 @@ impl Line {
 
     fn element(&mut self, node: &NodeRef, element: MatrixElement) {
         let style = match element {
+            MatrixElement::Td | MatrixElement::Th => {
+                self.children(node);
+                self.pending_space = true;
+                return;
+            }
             MatrixElement::Br => {
                 self.text.push('\n');
                 self.pending_space = false;
@@ -251,6 +252,12 @@ mod tests {
             Block::Paragraph(inline) => inline,
             other => panic!("expected a paragraph, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn adjacent_table_cells_stay_separate() {
+        let rich = to_rich("<table><tr><td>a</td><td><b>b</b></td></tr></table>");
+        assert_eq!(&*first_inline(&rich).text, "a b");
     }
 
     #[test]

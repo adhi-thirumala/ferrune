@@ -158,7 +158,6 @@ pub(crate) fn index_store(store: &Path, passphrase: &str) -> SearchIndexStoreKin
 #[derive(Default)]
 struct Shown {
     text: Arc<str>,
-    /// Who sent each result.
     senders: HashMap<OwnedEventId, OwnedUserId>,
 }
 

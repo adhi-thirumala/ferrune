@@ -81,7 +81,6 @@ pub fn apply(s: &mut State, update: AuthUpdate, tx: &mut Tx) {
     }
 }
 
-/// The engine looked up the server.
 pub fn server_found(s: &mut State, result: Result<ServerInfo, String>, tx: &mut Tx) {
     let Some(login) = listening(s) else { return };
     login.busy = false;

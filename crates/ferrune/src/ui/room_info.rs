@@ -40,7 +40,6 @@ pub enum Panel {
     Search,
 }
 
-/// The right panel's state for the open room.
 #[derive(Default)]
 pub struct RightPanel {
     pub open: Panel,
@@ -51,7 +50,6 @@ pub struct RightPanel {
     pub threads_pagination: Pagination,
     pub threads_requested: bool,
     pub pinned: Vector<Arc<TimelineRow>>,
-    pub pinned_version: u64,
     pinned_requested: bool,
     /// The pin the banner shows, counted from the newest.
     pub banner_pin: usize,
@@ -69,7 +67,6 @@ pub fn apply(s: &mut State, event: Event) {
     match event {
         Event::PinnedTimeline { room: id, diffs } if id == room.id => {
             diffs.into_iter().for_each(|diff| diff.apply(&mut right.pinned));
-            right.pinned_version += 1;
         }
         Event::RoomMembers { room: id, members } if id == room.id => {
             right.members = Some(members);
@@ -134,7 +131,6 @@ pub fn panel_header(t: &Theme, title: &str, back: Option<Panel>) -> El {
         .child(icon_button(t, "right-panel-close", &icons::CLOSE, tr!("Close"), 32.0).on_press(|s: &mut State| show(s, Panel::Closed)))
 }
 
-/// The panel beside the open room, if one is open.
 pub fn panel(s: &State, session: &Session, t: &Theme) -> Option<El> {
     let room = session.room.as_ref()?;
     let details = room.details.as_ref()?;
@@ -165,7 +161,6 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> Option<El> {
     )
 }
 
-/// The room header's "Room info" button.
 pub fn header_button(t: &Theme, room: &RoomView) -> El {
     let open = !matches!(room.right.open, Panel::Closed | Panel::Threads | Panel::Thread | Panel::Search);
     let mut b = icon_button(t, "room-info", &icons::INFO, tr!("Room info"), 32.0).a11y_selected(open).on_press(move |s: &mut State| {

@@ -96,10 +96,11 @@ fn privacy_switches_keep_receipts_and_typing_private() {
         user: alice.id.clone(),
         password: Zeroizing::new(alice.password.clone()),
     });
-    a.wait("logged in again", |m| m.account.clone());
+    a.logged_in();
     a.wait("sync running again", |m| (m.sync == Some(ferrune_core::SyncStatus::Running)).then_some(()));
+    a.wait("room synced again", |m| m.summary(room_ref).filter(|r| !r.is_invite).map(drop));
     a.send(Command::OpenRoom(Arc::from(room_ref)));
-    a.wait("room reopened", |m| m.room.as_ref().filter(|d| d.joined_members == 2).map(drop));
+    a.wait("room reopened", |m| m.room.as_ref().filter(|d| &*d.id == room_ref && d.joined_members == 2).map(drop));
     a.send(Command::Typing(true));
     b.settle(Duration::from_secs(2));
     assert!(

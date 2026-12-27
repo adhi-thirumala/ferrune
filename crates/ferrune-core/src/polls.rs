@@ -115,12 +115,7 @@ pub(crate) fn handle(ctx: Arc<Ctx>, timeline: Arc<Timeline>, request: PollReques
                     return;
                 }
                 let room = timeline.room();
-                let moderator = room
-                    .power_levels()
-                    .await
-                    .ok()
-                    .is_some_and(|power| power.user_can_redact_event_of_other(room.own_user_id()));
-                if !item.is_own() && !moderator {
+                if !item.is_own() && !crate::timeline::can_redact_others(room, &room.own_user_id().to_owned()).await {
                     return ctx.error(msg!("Couldn't end the poll"), problem!(tr!("only the poll's creator can end it")));
                 }
                 let content = UnstablePollEndEventContent::new("The poll has closed.", event_id);

@@ -12,7 +12,7 @@ use crate::{
     ui::widgets::{field, icon_button},
 };
 
-pub(super) fn view(s: &State, t: &Theme) -> El {
+pub(super) fn view(s: &State, settings: &super::SettingsView, t: &Theme) -> El {
     let prefs = &s.desktop.prefs;
     let themes = row().gap(12.0).flex_wrap().children(ThemeChoice::ALL.into_iter().map(|(choice, key, label)| {
         let selected = prefs.theme == choice;
@@ -217,7 +217,7 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
     }));
     let time_section = section(t, tr!("Time format")).child(description(t, tr!("How times appear in the room list and timeline."))).child(time);
 
-    let fonts = fonts_section(s, t);
+    let fonts = fonts_section(s, settings, t);
 
     col()
         .child(section(t, tr!("Theme")).child(themes))
@@ -230,7 +230,7 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
 
 /// The fonts section: a system interface font and a custom monospace font, each with a
 /// name field and the families Rune finds installed on this computer.
-fn fonts_section(s: &State, t: &Theme) -> El {
+fn fonts_section(s: &State, view: &super::SettingsView, t: &Theme) -> El {
     let prefs = &s.desktop.prefs;
     let mut section_el = section(t, tr!("Fonts"))
         .child(description(t, tr!("Fonts apply right away. Emoji keep their own colour font.")))
@@ -243,20 +243,8 @@ fn fonts_section(s: &State, t: &Theme) -> El {
             true,
             |s, on, tx| s.desktop.update(|p| p.use_system_font = on, tx),
         ));
-    let settings = s.session().and_then(|s| s.settings.as_deref());
     if prefs.use_system_font {
-        if let Some(view) = settings {
-            section_el = section_el.child(
-                field(t, "settings-sans-font", &view.sans_font, tr!("Font name"), font::BODY_MD)
-                    .on_edit_opt(|s: &mut State| view_mut(s).map(|v| &mut v.sans_font))
-                    .on_submit(commit_fonts)
-                    .on_focus_change(|s, focused, tx| {
-                        if !focused {
-                            commit_fonts(s, tx);
-                        }
-                    }),
-            );
-        }
+        section_el = section_el.child(font_input(t, "settings-sans-font", &view.sans_font, |v| &mut v.sans_font));
         section_el = section_el
             .child(font_list(s, t, "settings-sans-font-list", false, &prefs.system_font, choose_sans))
             .child(description(t, tr!("Pick a family below or type its name. A name that isn't installed falls back to Inter.")));
@@ -271,23 +259,23 @@ fn fonts_section(s: &State, t: &Theme) -> El {
         |s, on, tx| s.desktop.update(|p| p.custom_monospace = on, tx),
     ));
     if prefs.custom_monospace {
-        if let Some(view) = settings {
-            section_el = section_el.child(
-                field(t, "settings-mono-font", &view.mono_font, tr!("Font name"), font::BODY_MD)
-                    .on_edit_opt(|s: &mut State| view_mut(s).map(|v| &mut v.mono_font))
-                    .on_submit(commit_fonts)
-                    .on_focus_change(|s, focused, tx| {
-                        if !focused {
-                            commit_fonts(s, tx);
-                        }
-                    }),
-            );
-        }
+        section_el = section_el.child(font_input(t, "settings-mono-font", &view.mono_font, |v| &mut v.mono_font));
         section_el = section_el
             .child(font_list(s, t, "settings-mono-font-list", true, &prefs.monospace_font, choose_mono))
             .child(description(t, tr!("Pick a monospace family below or type its name. A name that isn't installed falls back to the default monospace font.")));
     }
     section_el
+}
+
+fn font_input(t: &Theme, key: &str, edit: &TextEdit, bind: fn(&mut super::SettingsView) -> &mut TextEdit) -> El {
+    field(t, key, edit, tr!("Font name"), font::BODY_MD)
+        .on_edit_opt(move |s: &mut State| view_mut(s).map(bind))
+        .on_submit(commit_fonts)
+        .on_focus_change(|s, focused, tx| {
+            if !focused {
+                commit_fonts(s, tx);
+            }
+        })
 }
 
 /// Applies the names typed into the font fields, which Rune falls back from when unknown.

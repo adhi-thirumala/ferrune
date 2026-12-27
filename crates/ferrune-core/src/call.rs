@@ -57,7 +57,7 @@ use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use tokio::{
-    sync::mpsc,
+    sync::{mpsc, oneshot},
     time::{Instant, MissedTickBehavior},
 };
 use tracing::{debug, info, warn};
@@ -175,6 +175,7 @@ pub(crate) struct Calls {
     ctx: Arc<Ctx>,
     client: Client,
     active: Option<mpsc::UnboundedSender<Control>>,
+    leaving: Option<oneshot::Receiver<()>>,
     _rings: EventHandlerDropGuard,
 }
 
@@ -186,7 +187,7 @@ impl Calls {
             move |event: Raw<AnySyncMessageLikeEvent>, room: Room| ring(ctx.clone(), room, event)
         });
         let rings = client.event_handler_drop_guard(handler);
-        Self { ctx, client, active: None, _rings: rings }
+        Self { ctx, client, active: None, leaving: None, _rings: rings }
     }
 
     pub fn handle(&mut self, command: Command) {
@@ -196,16 +197,27 @@ impl Calls {
                     self.ctx.error(msg!("Couldn't join the call"), problem!(tr!("unknown room")));
                     return;
                 };
-                // Leaving the previous call runs on in its own task. A call always runs to its
-                // hang-up, which ending the session waits for.
-                self.active.take().map(|old| old.send(Control::Leave));
+                // The state key belongs to this device, not this call instance. Never let
+                // an old leave (or its UI event) overtake a new join, even on A -> B -> A.
+                self.active.take();
                 let (control, inbox) = mpsc::unbounded_channel();
-                self.ctx.tasks().spawn_to_end(run(self.ctx.clone(), self.client.clone(), room, camera, inbox));
+                let (done, wait) = oneshot::channel();
+                let previous = self.leaving.replace(wait);
+                let (ctx, client) = (self.ctx.clone(), self.client.clone());
+                self.ctx.tasks().spawn_to_end(async move {
+                    let _done = done;
+                    if let Some(previous) = previous {
+                        _ = previous.await;
+                    }
+                    if !inbox.is_closed() {
+                        run(ctx, client, room, camera, inbox).await;
+                    }
+                });
                 self.active = Some(control);
                 return;
             }
             Command::LeaveCall => {
-                self.active.take().map(|call| call.send(Control::Leave));
+                self.active.take();
                 return;
             }
             Command::DeclineCall { room, notification } => {
@@ -315,7 +327,6 @@ enum Control {
     Screen(Option<ScreenSource>),
     Devices,
     Select(DeviceKind, String),
-    Leave,
 }
 
 /// Another device in the call, from its membership event.
@@ -498,15 +509,27 @@ struct MediaKey {
     index: u8,
     key: Zeroizing<[u8; 16]>,
     created: Instant,
+    /// Membership and delivery differ when a device has not received its key yet.
+    members: HashSet<Recipient>,
     /// Who has it.
     shared: HashSet<Recipient>,
 }
 
 impl MediaKey {
+    fn recipients(&mut self, members: HashSet<Recipient>) -> Vec<Recipient> {
+        let left = !self.shared.is_subset(&members);
+        let joined = !members.is_subset(&self.members);
+        if left || (joined && self.created.elapsed() >= KEY_GRACE) {
+            *self = Self::new(self.index.wrapping_add(1));
+        }
+        self.members = members;
+        self.members.difference(&self.shared).cloned().collect()
+    }
+
     fn new(index: u8) -> Self {
         let mut key = Zeroizing::new([0; 16]);
         getrandom::fill(&mut *key).expect("system randomness");
-        Self { index, key, created: Instant::now(), shared: HashSet::new() }
+        Self { index, key, created: Instant::now(), members: HashSet::new(), shared: HashSet::new() }
     }
 }
 
@@ -616,7 +639,7 @@ async fn run(ctx: Arc<Ctx>, client: Client, room: Room, camera: bool, mut contro
         participants: Vec::new(),
     }))));
     // Listen for keys before anyone learns we are here.
-    let keys: Keys = Box::pin(client.subscribe_to_custom_to_device_messages(vec![
+    let mut keys: Keys = Box::pin(client.subscribe_to_custom_to_device_messages(vec![
         ToDeviceEventType::from(KEYS_TYPE),
         ToDeviceEventType::from(STABLE_KEYS_TYPE),
     ]));
@@ -630,7 +653,6 @@ async fn run(ctx: Arc<Ctx>, client: Client, room: Room, camera: bool, mut contro
                 return;
             }
         };
-    let mut keys = keys;
     let mut info = call.room.subscribe_info();
     let mut keepalive = tokio::time::interval_at(Instant::now() + KEEPALIVE, KEEPALIVE);
     keepalive.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -639,7 +661,7 @@ async fn run(ctx: Arc<Ctx>, client: Client, room: Room, camera: bool, mut contro
         let use_key_at = call.use_key_at;
         tokio::select! {
             command = control.recv() => match command {
-                Some(Control::Leave) | None => break,
+                None => break,
                 Some(command) => call.control(command).await,
             },
             event = media_events.recv() => match event {
@@ -841,15 +863,11 @@ impl Call {
     async fn share_key(&mut self) {
         let targets: HashSet<Recipient> =
             self.members.iter().map(|m| (m.user.clone(), m.device.clone(), m.created)).collect();
-        let left = self.key.shared.iter().any(|recipient| !targets.contains(recipient));
-        let joined: Vec<Recipient> = targets.iter().filter(|r| !self.key.shared.contains(*r)).cloned().collect();
-        let recipients = if left || (!joined.is_empty() && self.key.created.elapsed() >= KEY_GRACE) {
-            self.key = MediaKey::new(self.key.index.wrapping_add(1));
+        let old = self.key.index;
+        let recipients = self.key.recipients(targets);
+        if self.key.index != old {
             self.use_key_at = Some(Instant::now() + KEY_DELAY);
-            targets.into_iter().collect()
-        } else {
-            joined
-        };
+        }
         if recipients.is_empty() {
             return;
         }
@@ -953,13 +971,7 @@ impl Call {
             MediaEvent::Encryption { identity, ok } => self.tracks.entry(identity).or_default().undecryptable = !ok,
             MediaEvent::Reconnecting => self.phase = CallPhase::Reconnecting,
             MediaEvent::Reconnected => self.phase = CallPhase::Connected,
-            MediaEvent::CaptureEnded(kind) => {
-                self.media.unpublish(kind).await;
-                match kind {
-                    TrackKind::Screen => self.screen = None,
-                    _ => self.camera = None,
-                }
-            }
+            MediaEvent::CaptureEnded(kind) => self.stop_video(kind).await,
             MediaEvent::Disconnected(_) => {}
         }
         self.publish();
@@ -1003,7 +1015,6 @@ impl Call {
                     }
                 }
             },
-            Control::Leave => {}
         }
         self.publish();
     }
@@ -1128,5 +1139,25 @@ impl Call {
             warn!("couldn't announce leaving the call: {err}");
         }
         ctx.emit(Event::Call(None));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_key_is_retried_without_rotating_again() {
+        let mut key = MediaKey::new(0);
+        let device = (ruma::user_id!("@alice:x").to_owned(), OwnedDeviceId::from("A"), MilliSecondsSinceUnixEpoch::now());
+        for _ in 0..3 {
+            key.created = Instant::now() - KEY_GRACE;
+            assert_eq!(key.recipients(HashSet::from([device.clone()])), [device.clone()]);
+            assert_eq!(key.index, 1);
+        }
+        key.shared.insert(device.clone());
+        assert!(key.recipients(HashSet::from([device])).is_empty());
+        assert!(key.recipients(HashSet::new()).is_empty());
+        assert_eq!(key.index, 2);
     }
 }

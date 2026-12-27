@@ -213,18 +213,9 @@ mod tests {
     use rune::{Env, Key, KeyEvent, Mods, Runtime, a11y::Action, prefs::Prefs};
 
     use super::*;
-    use crate::{desktop::Desktop, ui};
+    use crate::{desktop::Desktop, ui::{self, settle}};
 
     const DAY: i64 = 86_400_000;
-
-    fn settle(rt: &mut Runtime<State>) {
-        for _ in 0..600 {
-            if !rt.frame(1.0 / 60.0) {
-                return;
-            }
-        }
-        panic!("the view never came to rest");
-    }
 
     fn press(rt: &mut Runtime<State>, key: &str) {
         assert!(rt.accessibility_action(key, Action::Click, None), "{key} can be pressed");

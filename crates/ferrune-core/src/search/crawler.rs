@@ -26,7 +26,7 @@ use matrix_sdk::{
     sync::{JoinedRoomUpdate, RoomUpdates},
 };
 use matrix_sdk_base::{
-    cross_process_lock::MappedCrossProcessLockState,
+    apply_redaction, cross_process_lock::MappedCrossProcessLockState, serde_helpers::extract_redaction_target,
     event_cache::store::extract_event_relation,
 };
 use serde::{Deserialize, Serialize};
@@ -382,6 +382,18 @@ async fn index(client: &Client, room: &Room, events: Vec<TimelineEvent>) -> Resu
         }
         store(client).await?.save_event(room.room_id(), event.clone()).await?;
     }
+    // Gap pages bypass the SDK's sync redaction handling. Replace the stored target
+    // before advancing the cursor, or the next in-memory index will resurrect it.
+    let rules = room.clone_info().room_version_rules_or_default().redaction;
+    for event in &events {
+        let Some(id) = extract_redaction_target(event.raw(), &rules) else { continue };
+        let store = store(client).await?;
+        if let Some(target) = store.find_event(room.room_id(), &id).await? {
+            let redacted = apply_redaction(target.raw(), event.raw().cast_ref_unchecked(), &rules)
+                .ok_or("couldn't redact a stored search event")?;
+            store.save_event(room.room_id(), TimelineEvent::from_plaintext(redacted)).await?;
+        }
+    }
     index_events(client, room, &cache, events).await
 }
 
@@ -391,6 +403,68 @@ async fn index_events(client: &Client, room: &Room, cache: &RoomEventCache, mut 
         return Ok(false);
     }
     let rules = room.clone_info().room_version_rules_or_default().redaction;
+    // A page can contain the old copy after the redaction. Apply removals last.
+    events.sort_by_key(|event| event.kind.event_type().as_deref() == Some("m.room.redaction"));
     client.search_index().lock().await.bulk_handle_timeline_event(events.into_iter(), cache, room.room_id(), &rules).await?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use matrix_sdk::{config::SyncSettings, ruma::{room_id, serde::Raw}, search_index::SearchIndexStoreKind};
+    use serde_json::json;
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
+
+    #[tokio::test]
+    async fn a_gap_redaction_survives_rebuilding_the_in_memory_index() {
+        let server = MockServer::start().await;
+        let user = "@ann:x";
+        let id = room_id!("!room:x");
+        let room = json!({"state":{"events":[
+            {"event_id":"$c","type":"m.room.create","state_key":"","sender":user,"origin_server_ts":1,
+             "content":{"creator":user,"room_version":"10"}},
+            {"event_id":"$m","type":"m.room.member","state_key":user,"sender":user,"origin_server_ts":2,
+             "content":{"membership":"join"}}
+        ]},"timeline":{"limited":false,"events":[]}});
+        for (at, answer) in [
+            ("versions", json!({"versions":["v1.11"]})),
+            ("v3/login", json!({"user_id":user,"access_token":"token","device_id":"DEVICE"})),
+            ("v3/sync", json!({"next_batch":"s","rooms":{"join":{(id.as_str()):room}}})),
+        ] {
+            Mock::given(path(format!("/_matrix/client/{at}"))).respond_with(ResponseTemplate::new(200).set_body_json(answer)).mount(&server).await;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let open = async || {
+            let client = Client::builder().homeserver_url(server.uri()).sqlite_store(dir.path(), Some("test"))
+                .search_index_store(SearchIndexStoreKind::InMemory).build().await.unwrap();
+            client.matrix_auth().login_username("ann", "password").await.unwrap();
+            client.sync_once(SyncSettings::default()).await.unwrap();
+            let room = client.get_room(id).unwrap();
+            (client, room)
+        };
+        let event = |value| TimelineEvent::from_plaintext(Raw::from_json(serde_json::value::to_raw_value(&value).unwrap()));
+        let message = |id: &str, body: &str| event(json!({"type":"m.room.message","event_id":id,"sender":user,
+            "origin_server_ts":3,"content":{"msgtype":"m.text","body":body}}));
+        {
+            let (client, room) = open().await;
+            index(&client, &room, vec![message("$old", "vanished"), message("$kept", "surviving")]).await.unwrap();
+        }
+        {
+            let (client, room) = open().await;
+            let redaction = event(json!({"type":"m.room.redaction","event_id":"$r","sender":user,
+                "origin_server_ts":4,"redacts":"$old","content":{}}));
+            index(&client, &room, vec![redaction]).await.unwrap();
+        }
+        let (client, room) = open().await;
+        let crawler = Crawler::new(crate::engine::test_ctx(Arc::new(|_| {})), client, watch::channel(None).1, watch::channel(0).0);
+        assert!(crawler.rebuild(&room).await.unwrap());
+        for (word, count) in [("vanished", 0), ("surviving", 1)] {
+            let pages = room.search_messages(word.to_owned());
+            tokio::pin!(pages);
+            let mut hits = 0;
+            while let Some(page) = pages.next().await { hits += page.unwrap().events.len(); }
+            assert_eq!(hits, count, "{word}");
+        }
+    }
 }

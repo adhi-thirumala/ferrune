@@ -655,7 +655,7 @@ mod tests {
         scenes::{ROOM, opened, rows},
         *,
     };
-    use crate::{desktop::Desktop, ui};
+    use crate::{desktop::Desktop, ui::{self, settle}};
 
     /// The Design room as `setup` leaves it, laid out.
     fn room(setup: impl FnOnce(&mut State)) -> Runtime<State> {
@@ -665,15 +665,6 @@ mod tests {
         let mut rt = Runtime::new(state, ui::view, (1280.0, 820.0), Env { system_dark: false, scale: 1.0 });
         settle(&mut rt);
         rt
-    }
-
-    fn settle(rt: &mut Runtime<State>) {
-        for _ in 0..600 {
-            if !rt.frame(1.0 / 60.0) {
-                return;
-            }
-        }
-        panic!("the view never came to rest");
     }
 
     /// The app, keys included, on `scene` with a long conversation in its room.

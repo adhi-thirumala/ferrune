@@ -21,7 +21,6 @@ use crate::{
 
 const MEMBER_ROW_H: f32 = 56.0;
 
-/// Recomputes which members match the search field.
 pub fn refilter(right: &mut RightPanel) {
     let needle = right.member_search.text.trim().to_lowercase();
     right.matches = right.members.as_deref().map_or_else(Vec::new, |members| {

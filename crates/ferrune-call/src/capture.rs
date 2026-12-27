@@ -25,7 +25,6 @@ pub(crate) trait Capture: Send + 'static {
     fn run(self: Box<Self>, out: FrameOut, stop: &AtomicBool) -> Result<(), CallError>;
 }
 
-/// One captured picture.
 pub(crate) type Picture = VideoFrame<I420Buffer>;
 
 /// Takes each picture, on the capture thread.
@@ -83,7 +82,7 @@ impl Capturing {
     ) -> Result<(Self, T), CallError> {
         let error = |message: String| if screencast { CallError::Screen(message) } else { CallError::Camera(message) };
         let (ready, first) = oneshot::channel();
-        let (failed, failure) = oneshot::channel();
+        let (failed, mut failure) = oneshot::channel();
         let (exiting, exited) = oneshot::channel::<()>();
         let stop = Arc::new(AtomicBool::new(false));
         let mut opening = Some((open, ready));
@@ -120,7 +119,7 @@ impl Capturing {
                     if let Err(err) = capture.run(out, &stop) {
                         // Before the first picture the starter reports the error; after it, the
                         // starter is gone and the session hears of it.
-                        if let Err(err) = failed.send(err) {
+                        if let Err(err) = failed.send(err) && !stop.load(Ordering::Relaxed) {
                             warn!("capture stopped: {err}");
                             ended(err);
                         }
@@ -130,8 +129,16 @@ impl Capturing {
             .map_err(|err| error(err.to_string()))?;
         let capturing = Self { stop, exited };
         tokio::select! {
-            Ok(opened) = first => Ok((capturing, opened)),
-            Ok(err) = failure => Err(err),
+            Ok(opened) = first => {
+                // A device can disappear between sending the first picture and this
+                // task waking. Claim an already queued error; later ones go to ended.
+                failure.close();
+                match failure.try_recv() {
+                    Ok(err) => Err(err),
+                    Err(_) => Ok((capturing, opened)),
+                }
+            }
+            Ok(err) = &mut failure => Err(err),
             else => Err(if screencast { CallError::ScreenEnded } else { CallError::CameraEnded }),
         }
     }
@@ -146,5 +153,32 @@ impl Capturing {
 impl Drop for Capturing {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct OneFrame;
+
+    impl Capture for OneFrame {
+        fn run(self: Box<Self>, mut out: FrameOut, _: &AtomicBool) -> Result<(), CallError> {
+            out.push();
+            Err(CallError::CameraStopped)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_device_lost_at_startup_reports_the_failure() {
+        let (ended, event) = oneshot::channel();
+        let start = Capturing::start(Box::new(OneFrame), false, |_| ((), Box::new(|_| {})), move |err| {
+            let _ = ended.send(err);
+        });
+        match start.await {
+            Err(CallError::CameraStopped) => {}
+            Err(err) => panic!("unexpected startup error: {err}"),
+            Ok((_capture, ())) => assert!(matches!(event.await, Ok(CallError::CameraStopped))),
+        }
     }
 }

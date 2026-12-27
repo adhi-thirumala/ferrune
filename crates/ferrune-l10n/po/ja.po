@@ -9,9 +9,11 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 
 #: crates/ferrune/src/app.rs
+#: crates/ferrune/src/ui/login.rs
+#: crates/ferrune/src/ui/security.rs
 #: crates/ferrune/src/ui/update.rs
-msgid "Couldn't open your browser ({err}). Open this link: {url}"
-msgstr "ブラウザーを開けませんでした（{err}）。次のリンクを開いてください：{url}"
+msgid "Couldn't open your browser ({error}). Open this link: {url}"
+msgstr "ブラウザーを開けませんでした（{error}）。次のリンクを開いてください：{url}"
 
 #: crates/ferrune/src/desktop.rs
 msgid "Match system"
@@ -744,9 +746,15 @@ msgstr "画像"
 
 #: crates/ferrune/src/ui/commands.rs
 #: crates/ferrune/src/ui/composer.rs
+#: crates/ferrune/src/ui/downloads.rs
+#: crates/ferrune/src/ui/history.rs
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/settings/account.rs
+#: crates/ferrune/src/ui/settings/security.rs
 #: crates/ferrune/src/ui/stickers.rs
-msgid "Couldn't open the file chooser: {err}"
-msgstr "ファイル選択画面を開けませんでした：{err}"
+msgid "Couldn't open the file chooser: {error}"
+msgstr "ファイル選択画面を開けませんでした：{error}"
 
 #: crates/ferrune/src/ui/composer.rs
 msgid "Edit caption"
@@ -1188,15 +1196,6 @@ msgid "Reason (optional)"
 msgstr "理由（任意）"
 
 #: crates/ferrune/src/ui/downloads.rs
-#: crates/ferrune/src/ui/history.rs
-#: crates/ferrune/src/ui/room_settings/general.rs
-#: crates/ferrune/src/ui/security.rs
-#: crates/ferrune/src/ui/settings/account.rs
-#: crates/ferrune/src/ui/settings/security.rs
-msgid "Couldn't open the file chooser: {error}"
-msgstr "ファイル選択画面を開けませんでした：{error}"
-
-#: crates/ferrune/src/ui/downloads.rs
 msgid "Downloads"
 msgstr "ダウンロード"
 
@@ -1550,8 +1549,8 @@ msgid "Web page"
 msgstr "Webページ"
 
 #: crates/ferrune/src/ui/history.rs
-msgid "Saved {done} of {total} events."
-msgstr "{total}件中{done}件のイベントを保存しました。"
+msgid "Events saved: {done} of {total}."
+msgstr "保存したイベント：{total} 件中 {done} 件。"
 
 #: crates/ferrune/src/ui/history.rs
 msgid "Messages fetched so far: {messages}."
@@ -2213,11 +2212,6 @@ msgid "Reset your password on the page that just opened in your browser, then si
 msgstr "ブラウザーで開いたページでパスワードをリセットしてから、ここでサインインしてください。"
 
 #: crates/ferrune/src/ui/login.rs
-#: crates/ferrune/src/ui/security.rs
-msgid "Couldn't open your browser ({error}). Open this link: {url}"
-msgstr "ブラウザーを開けませんでした（{error}）。次のリンクを開いてください：{url}"
-
-#: crates/ferrune/src/ui/login.rs
 msgid "Couldn't open your session"
 msgstr "セッションを開けませんでした"
 
@@ -2435,10 +2429,6 @@ msgid "Reacted with {emoji} by {senders}"
 msgstr "{senders}による{emoji}のリアクション"
 
 #: crates/ferrune/src/ui/message.rs
-msgid "React with {emoji}"
-msgstr "{emoji}でリアクション"
-
-#: crates/ferrune/src/ui/message.rs
 msgid "React"
 msgstr "リアクション"
 
@@ -2483,6 +2473,10 @@ msgid "Copy text"
 msgstr "テキストをコピー"
 
 #: crates/ferrune/src/ui/message.rs
+msgid "React with {emoji}"
+msgstr "{emoji}でリアクション"
+
+#: crates/ferrune/src/ui/message.rs
 #: crates/ferrune-core/src/history/html_page.rs
 #: crates/ferrune-core/src/vm.rs
 msgid "Message deleted"
@@ -2492,6 +2486,11 @@ msgstr "メッセージは削除されました"
 msgctxt "image"
 msgid "View"
 msgstr "表示"
+
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "More actions"
+msgstr "その他の操作"
 
 #: crates/ferrune/src/ui/message_menu.rs
 #: crates/ferrune/src/ui/room_info.rs
@@ -2509,10 +2508,6 @@ msgstr "メッセージを報告しました"
 #: crates/ferrune/src/ui/message_menu.rs
 msgid "Room reported"
 msgstr "ルームを報告しました"
-
-#: crates/ferrune/src/ui/message_menu.rs
-msgid "More actions"
-msgstr "その他の操作"
 
 #: crates/ferrune/src/ui/message_menu.rs
 msgid "Message actions"
@@ -3553,7 +3548,6 @@ msgid "You're the only administrator of this room. If you leave, nobody else wil
 msgstr "このルームの管理者はあなただけです。退出すると、ほかに設定を変更したり重要な操作を行ったりできる人はいなくなります。"
 
 #: crates/ferrune/src/ui/room_settings/leave.rs
-#: crates/ferrune/src/ui/spaces.rs
 msgid "Leaving…"
 msgstr "退出中…"
 
@@ -3854,11 +3848,6 @@ msgstr "モデレーター"
 
 #: crates/ferrune/src/ui/room_settings/roles.rs
 msgctxt "role"
-msgid "Default"
-msgstr "既定"
-
-#: crates/ferrune/src/ui/room_settings/roles.rs
-msgctxt "role"
 msgid "Custom ({level})"
 msgstr "カスタム（{level}）"
 
@@ -3873,6 +3862,11 @@ msgstr "モデレーターと管理者のみが変更できます。"
 #: crates/ferrune/src/ui/room_settings/roles.rs
 msgid "You need a power level of {level} to change this."
 msgstr "これを変更するには権限レベル{level}が必要です。"
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgctxt "role"
+msgid "Default"
+msgstr "既定"
 
 #: crates/ferrune/src/ui/room_settings/roles.rs
 msgctxt "role"
@@ -4237,9 +4231,8 @@ msgid "Still indexing this room's older messages. More results may appear."
 msgstr "このルームの以前のメッセージをまだインデックス作成中です。結果が増える場合があります。"
 
 #: crates/ferrune/src/ui/search.rs
-msgid "Still indexing older messages: {done} of {n} encrypted rooms done. More results may appear."
-msgid_plural "Still indexing older messages: {done} of {n} encrypted rooms done. More results may appear."
-msgstr[0] "以前のメッセージをまだインデックス作成中です：暗号化された{n}個のルームのうち{done}個が完了しました。結果が増える場合があります。"
+msgid "Still indexing older messages. Encrypted rooms indexed: {done} of {total}. More results may appear."
+msgstr "古いメッセージのインデックスを作成中です。インデックスを作成した暗号化ルーム：{total} 件中 {done} 件。さらに結果が表示される場合があります。"
 
 #: crates/ferrune/src/ui/search.rs
 msgid "Couldn't search messages: {error}"
@@ -4850,10 +4843,6 @@ msgid "Write the interface in a font installed on this computer instead of the b
 msgstr "同梱のInterではなく、このコンピューターにインストールされたフォントで画面を表示します。"
 
 #: crates/ferrune/src/ui/settings/appearance.rs
-msgid "Font name"
-msgstr "フォント名"
-
-#: crates/ferrune/src/ui/settings/appearance.rs
 msgid "Pick a family below or type its name. A name that isn't installed falls back to Inter."
 msgstr "下からフォントを選ぶか名前を入力してください。インストールされていない場合はInterが使われます。"
 
@@ -4868,6 +4857,10 @@ msgstr "コードブロックと等幅テキストに別のフォントを使い
 #: crates/ferrune/src/ui/settings/appearance.rs
 msgid "Pick a monospace family below or type its name. A name that isn't installed falls back to the default monospace font."
 msgstr "下から等幅フォントを選ぶか名前を入力してください。インストールされていない場合は既定の等幅フォントが使われます。"
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Font name"
+msgstr "フォント名"
 
 #: crates/ferrune/src/ui/settings/appearance.rs
 msgid "Use {name}"
@@ -7157,7 +7150,6 @@ msgid "Couldn't create the room"
 msgstr "ルームを作成できませんでした"
 
 #: crates/ferrune-core/src/directory.rs
-#: crates/ferrune-core/src/knocks.rs
 #: crates/ferrune-core/src/room_admin.rs
 msgid "{user} isn't a user ID: {reason}"
 msgstr "{user}はユーザーIDではありません：{reason}"
@@ -7211,7 +7203,6 @@ msgid "Couldn't start syncing: {reason}"
 msgstr "同期を開始できませんでした：{reason}"
 
 #: crates/ferrune-core/src/engine.rs
-#: crates/ferrune-core/src/knocks.rs
 #: crates/ferrune-core/src/room_admin.rs
 #: crates/ferrune-core/src/room_settings.rs
 #: crates/ferrune-core/src/spaces.rs
@@ -7446,12 +7437,6 @@ msgstr "参加できませんでした"
 msgid "Couldn't join {room}: {reason}"
 msgstr "{room}に参加できませんでした：{reason}"
 
-#: crates/ferrune-core/src/knocks.rs
-#: crates/ferrune-core/src/room_admin.rs
-#: crates/ferrune-core/src/spaces.rs
-msgid "you aren't in this room"
-msgstr "このルームに参加していません"
-
 #: crates/ferrune-core/src/live_location.rs
 msgid "Couldn't stop sharing your live location"
 msgstr "ライブ位置情報の共有を停止できませんでした"
@@ -7512,6 +7497,10 @@ msgstr "そのルームに参加していません"
 #: crates/ferrune-core/src/message_actions.rs
 msgid "Couldn't load the event"
 msgstr "イベントを読み込めませんでした"
+
+#: crates/ferrune-core/src/message_actions.rs
+msgid "This device couldn't decrypt the message."
+msgstr "この端末ではメッセージを復号できませんでした。"
 
 #: crates/ferrune-core/src/message_actions.rs
 msgid "This message can't be forwarded"
@@ -7737,6 +7726,11 @@ msgid "Couldn't unignore the user"
 msgstr "ユーザーの無視を解除できませんでした"
 
 #: crates/ferrune-core/src/room_admin.rs
+#: crates/ferrune-core/src/spaces.rs
+msgid "you aren't in this room"
+msgstr "このルームに参加していません"
+
+#: crates/ferrune-core/src/room_admin.rs
 msgid "Couldn't load the members"
 msgstr "メンバーを読み込めませんでした"
 
@@ -7842,9 +7836,8 @@ msgid "an address can't be empty or contain spaces"
 msgstr "アドレスは空にできません。空白文字も使えません"
 
 #: crates/ferrune-core/src/room_settings/leave.rs
-msgid "{n} of {total} people couldn't be removed ({reason})"
-msgid_plural "{n} of {total} people couldn't be removed ({reason})"
-msgstr[0] "{total}人中{n}人を追放できませんでした（{reason}）"
+msgid "People not removed: {failures} of {total} ({reason})"
+msgstr "退出させられなかった人数：{total} 人中 {failures} 人（{reason}）"
 
 #: crates/ferrune-core/src/room_settings/leave.rs
 msgid "the server couldn't erase the room"
@@ -7867,9 +7860,8 @@ msgid "Couldn't change who can join: {reason}"
 msgstr "参加できる人を変更できませんでした：{reason}"
 
 #: crates/ferrune-core/src/room_settings/upgrade.rs
-msgid "{n} of {total} people couldn't be invited to the new room"
-msgid_plural "{n} of {total} people couldn't be invited to the new room"
-msgstr[0] "{total}人中{n}人を新しいルームに招待できませんでした"
+msgid "People not invited to the new room: {failed} of {total}"
+msgstr "新しいルームに招待できなかった人数：{total} 人中 {failed} 人"
 
 #: crates/ferrune-core/src/room_settings/upgrade.rs
 msgid "Couldn't replace the room in {space}: {reason}"
@@ -7941,9 +7933,8 @@ msgid "Room keys exported to {path}"
 msgstr "ルームキーを{path}にエクスポートしました"
 
 #: crates/ferrune-core/src/settings.rs
-msgid "Imported {n} of {total} room keys"
-msgid_plural "Imported {n} of {total} room keys"
-msgstr[0] "{total}件中{n}件のルームキーをインポートしました"
+msgid "Room keys imported: {done} of {total}"
+msgstr "インポートしたルーム鍵：{total} 件中 {done} 件"
 
 #: crates/ferrune-core/src/settings.rs
 msgid "Couldn't open your account page"
@@ -8050,12 +8041,20 @@ msgid "Room stickers"
 msgstr "ルームのステッカー"
 
 #: crates/ferrune-core/src/stickers.rs
+msgid "the sticker pack is malformed"
+msgstr "ステッカーパックの形式が正しくありません"
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "the shortcode {shortcode} is already in use"
+msgstr "ショートコード{shortcode}はすでに使われています"
+
+#: crates/ferrune-core/src/stickers.rs
 msgid "a sticker needs a shortcode"
 msgstr "ステッカーにはショートコードが必要です"
 
 #: crates/ferrune-core/src/stickers.rs
-msgid "shortcodes can't contain spaces or colons, or be longer than 64 characters"
-msgstr "ショートコードには空白文字やコロンを使えず、64文字を超えることもできません"
+msgid "shortcodes can use up to 100 ASCII letters, digits, hyphens or underscores"
+msgstr "ショートコードには半角英数字、ハイフン、アンダースコアを 100 文字まで使用できます"
 
 #: crates/ferrune-core/src/stickers.rs
 msgid "that file isn't an image"
@@ -8064,10 +8063,6 @@ msgstr "そのファイルは画像ではありません"
 #: crates/ferrune-core/src/stickers.rs
 msgid "that image format isn't supported"
 msgstr "その画像形式には対応していません"
-
-#: crates/ferrune-core/src/stickers.rs
-msgid "the shortcode {shortcode} is already in use"
-msgstr "ショートコード{shortcode}はすでに使われています"
 
 #: crates/ferrune-core/src/stickers.rs
 msgid "that sticker is no longer in your pack"

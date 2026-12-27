@@ -666,12 +666,11 @@ fn look(s: &mut State, change: impl FnOnce(&mut Camera)) {
 /// Zooms the open dialog's map. A map that follows a place or carries a pin keeps its middle;
 /// otherwise what is `x`, `y` points from the middle stays under the pointer.
 fn zoom(s: &mut State, levels: f64, x: f32, y: f32) {
+    let sharing = share_mut(s).is_some();
     let Some((map, followed)) = dialog_map(s) else { return };
     if map.follow {
         map.camera = map.view(followed);
     }
-    let sharing = share_mut(s).is_some();
-    let Some((map, _)) = dialog_map(s) else { return };
     let (x, y) = if map.follow || sharing { (0.0, 0.0) } else { (x, y) };
     map.camera.zoom_about(levels, x.into(), y.into());
 }

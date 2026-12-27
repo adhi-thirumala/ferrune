@@ -450,8 +450,11 @@ fn nothing_is_looked_up_when_automatic_checks_are_off() {
     let fixture = Fixture::new();
     fixture.publish("1.3.0");
     let mut app = fixture.start();
-    // The updater has started once it says so; a check would begin right then.
-    app.until(|status| *status == Status::Idle);
+    // Rune wakes once for Started and once for the zero-delay first tick. A single
+    // poll can consume both messages, so wait for both wakes before draining them.
+    for _ in 0..2 {
+        app.woken.recv_timeout(Duration::from_secs(10)).expect("updater startup and first tick");
+    }
     app.rt.update(ui::update::poll);
     assert_eq!(app.status(), Status::Idle);
     assert_eq!(fixture.server.asked_for("/latest.json"), 0);
@@ -537,4 +540,30 @@ fn damaged_keys_are_not_trusted() {
     let encoded = STANDARD.encode(key);
     let file = format!("# comment\n\n {encoded} \n{}\nnot a key\n", &encoded[..20]);
     assert_eq!(trusted_keys(&file), [key]);
+}
+
+#[test]
+fn a_refresh_that_withdraws_an_offer_also_withdraws_consent() {
+    struct Refresh(Arc<Mutex<Offer>>, Mutex<Option<Target>>);
+    impl Platform for Refresh {
+        fn version(&self) -> &str { INSTALLED }
+        fn check(&self) -> Result<Option<Target>, String> {
+            // Click after the check has started but before its result is known.
+            let mut offer = lock(&self.0);
+            if let Some(Target::Restart(version)) = &offer.found {
+                offer.chosen = Some(version.clone());
+            }
+            Ok(lock(&self.1).take())
+        }
+        fn stage(&self, _: Report<'_>) -> Result<(), String> { unreachable!() }
+        fn install(&self) -> Result<(), String> { unreachable!() }
+    }
+    for replacement in [None, Some(Target::External { url: release_url("1.3.0"), version: "1.3.0".into() })] {
+        let offer = Arc::new(Mutex::new(Offer { found: Some(Target::Restart("1.3.0".into())), ..Offer::default() }));
+        let inner = Arc::new(Refresh(offer.clone(), Mutex::new(replacement)));
+        let consent = Consent { inner: inner.clone(), offer };
+        assert!(!matches!(consent.check(), Ok(Some(Target::Restart(_)))));
+        *lock(&inner.1) = Some(Target::Restart("1.3.0".into()));
+        assert!(matches!(consent.check(), Ok(Some(Target::External { .. }))));
+    }
 }

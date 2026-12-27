@@ -60,10 +60,10 @@ pub(super) fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme)
 
     let mut recovery = section(t, tr!("Recovery"));
     let (status, ok) = match security.recovery {
-        Recovery::Enabled => (tr!("Recovery is set up. Your recovery key restores your encrypted messages and identity on a new device."), true),
-        Recovery::Incomplete => (tr!("This device is missing some of your encryption secrets. Enter your recovery key to fetch them."), false),
-        Recovery::Disabled => (tr!("Recovery isn't set up. Without it, you lose your encrypted messages if you sign out of every device."), false),
-        Recovery::Unknown => (tr!("Checking recovery…"), true),
+        Recovery::Enabled => (tr!("Recovery is set up. Your recovery key restores your encrypted messages and identity on a new device."), Some(true)),
+        Recovery::Incomplete => (tr!("This device is missing some of your encryption secrets. Enter your recovery key to fetch them."), Some(false)),
+        Recovery::Disabled => (tr!("Recovery isn't set up. Without it, you lose your encrypted messages if you sign out of every device."), Some(false)),
+        Recovery::Unknown => (tr!("Checking recovery…"), None),
     };
     recovery = recovery.child(status_line(t, status, ok));
     let mut actions = row().gap(8.0).flex_wrap();
@@ -91,9 +91,9 @@ pub(super) fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme)
 
     let mut identity = section(t, tr!("Cryptographic identity"));
     let (trust, trusted) = match security.trust {
-        DeviceTrust::Verified => (tr!("This session is verified."), true),
-        DeviceTrust::Unverified => (tr!("This session isn't verified yet. Verify it to read encrypted history and be trusted by others."), false),
-        DeviceTrust::Unknown => (tr!("Checking this session…"), true),
+        DeviceTrust::Verified => (tr!("This session is verified."), Some(true)),
+        DeviceTrust::Unverified => (tr!("This session isn't verified yet. Verify it to read encrypted history and be trusted by others."), Some(false)),
+        DeviceTrust::Unknown => (tr!("Checking this session…"), None),
     };
     identity = identity.child(status_line(t, trust, trusted));
     if let Some(info) = &session.settings_data.account {
@@ -107,7 +107,7 @@ pub(super) fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme)
             } else {
                 tr!("Cross-signing isn't set up for your account.")
             },
-            cross.complete(),
+            Some(cross.complete()),
         ));
     }
     if security.trust == DeviceTrust::Unverified {
@@ -161,11 +161,13 @@ pub(super) fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme)
     col().child(privacy).child(recovery).child(identity).child(keys).child(ignored_section)
 }
 
-fn status_line(t: &Theme, body: &str, ok: bool) -> El {
-    row()
-        .gap(8.0)
-        .child(icon(if ok { &icons::CHECK_CIRCLE_SOLID } else { &icons::WARNING }, 20.0).color(if ok { t.icon_success } else { t.icon_critical }))
-        .child(text(body).font(font::BODY_MD).color(t.text_primary).wrap().grow(1.0).shrink())
+fn status_line(t: &Theme, body: &str, ok: Option<bool>) -> El {
+    let mut line = row().gap(8.0);
+    if let Some(ok) = ok {
+        let (glyph, color) = if ok { (&icons::CHECK_CIRCLE_SOLID, t.icon_success) } else { (&icons::WARNING, t.icon_critical) };
+        line = line.child(icon(glyph, 20.0).color(color));
+    }
+    line.child(text(body).font(font::BODY_MD).color(t.text_primary).wrap().grow(1.0).shrink())
 }
 
 pub(super) fn disable_recovery_form(t: &Theme, busy: bool) -> El {

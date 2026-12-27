@@ -273,6 +273,8 @@ enum Gate {
 /// The homeserver behind a proxy that replaces its password prompt for new cross-signing keys by
 /// a browser one: Tuwunel has no such accounts. Returns the proxy's address.
 fn gateway(user: &User, gate: Arc<Mutex<Gate>>) -> String {
+    let upstream: url::Url = support::HOMESERVER.parse().expect("test homeserver URL");
+    assert_eq!(upstream.scheme(), "http", "the local test proxy needs an HTTP homeserver");
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind the proxy");
     let address = format!("http://localhost:{}", listener.local_addr().expect("proxy address").port());
     let password = json!({
@@ -283,20 +285,26 @@ fn gateway(user: &User, gate: Arc<Mutex<Gate>>) -> String {
     std::thread::spawn(move || {
         for client in listener.incoming().flatten() {
             let (gate, password) = (gate.clone(), password.clone());
-            std::thread::spawn(move || proxy(client, &gate, password));
+            let upstream = upstream.clone();
+            std::thread::spawn(move || proxy(client, &gate, password, &upstream));
         }
     });
     address
 }
 
-fn proxy(client: TcpStream, gate: &Mutex<Gate>, mut password: Value) -> Option<()> {
+fn proxy(client: TcpStream, gate: &Mutex<Gate>, mut password: Value, upstream: &url::Url) -> Option<()> {
     let mut reader = BufReader::new(client);
     let (mut head, mut length) = (String::new(), 0);
     loop {
         let mut line = String::new();
         reader.read_line(&mut line).ok().filter(|read| *read > 0)?;
         let lower = line.to_lowercase();
-        if let Some(value) = lower.strip_prefix("content-length:") {
+        if head.is_empty() {
+            let (method, target) = line.split_once(' ')?;
+            head = format!("{method} {}{target}", upstream.path().trim_end_matches('/'));
+        } else if lower.starts_with("host:") {
+            head.push_str(&format!("Host: {}\r\n", upstream.authority()));
+        } else if let Some(value) = lower.strip_prefix("content-length:") {
             length = value.trim().parse().ok()?;
         } else if line == "\r\n" {
             break;
@@ -309,7 +317,7 @@ fn proxy(client: TcpStream, gate: &Mutex<Gate>, mut password: Value) -> Option<(
     let mut client = reader.into_inner();
     // One request per connection, so that the end of the stream ends each response.
     let forward = |body: &[u8]| {
-        let mut server = TcpStream::connect("localhost:6167").ok()?;
+        let mut server = TcpStream::connect(upstream.socket_addrs(|| None).ok()?.as_slice()).ok()?;
         write!(server, "{head}Connection: close\r\nContent-Length: {}\r\n\r\n", body.len()).ok()?;
         server.write_all(body).ok()?;
         Some(server)

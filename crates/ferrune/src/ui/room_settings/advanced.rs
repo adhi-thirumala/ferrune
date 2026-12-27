@@ -21,7 +21,6 @@ use crate::{
 
 const VERSION: &str = "room-upgrade-version";
 
-/// The upgrade dialog.
 pub struct UpgradeForm {
     pub version: Arc<str>,
     pub invite: bool,

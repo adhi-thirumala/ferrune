@@ -14,7 +14,7 @@ use matrix_sdk::{
     media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
     notification_settings::{IsEncrypted, IsOneToOne, NotificationSettings, RoomNotificationMode},
     ruma::{
-        MilliSecondsSinceUnixEpoch, MxcUri, UInt,
+        MxcUri, UInt,
         events::{
             AnyStrippedStateEvent, AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
             room::{MediaSource, member::MembershipState, message::MessageType},
@@ -159,16 +159,19 @@ pub(crate) fn watch_badge(ctx: Arc<Ctx>, client: Client) -> Task {
 }
 
 /// Emits [`Event::Notify`] for every event the push rules say should notify, from now on.
-/// Events older than the session's start (the catch-up of the first sync) stay quiet.
-pub(crate) async fn register_handler(ctx: &Arc<Ctx>, client: &Client) {
-    let since = MilliSecondsSinceUnixEpoch::now();
+/// The room-list service advances past Init only after it has handled the initial
+/// room response, unlike the encryption sync, which can finish independently.
+pub(crate) async fn register_handler(ctx: &Arc<Ctx>, client: &Client, rooms: eyeball::Subscriber<matrix_sdk_ui::room_list_service::State>) {
+    let since = std::time::Instant::now();
     let ctx = Arc::downgrade(ctx);
     client
         .register_notification_handler(move |notification: Notification, room: Room, client: Client| {
             let ctx = ctx.clone();
+            let initial = matches!(rooms.get(), matrix_sdk_ui::room_list_service::State::Init);
+            let elapsed = since.elapsed();
             async move {
                 let Some(ctx) = ctx.upgrade() else { return };
-                if let Some(notify) = describe(notification, &room, &client, since).await {
+                if let Some(notify) = describe(notification, &room, &client, elapsed, initial).await {
                     ctx.emit(Event::Notify(notify));
                 }
             }
@@ -176,12 +179,16 @@ pub(crate) async fn register_handler(ctx: &Arc<Ctx>, client: &Client) {
         .await;
 }
 
-async fn describe(notification: Notification, room: &Room, client: &Client, since: MilliSecondsSinceUnixEpoch) -> Option<Notify> {
+async fn describe(notification: Notification, room: &Room, client: &Client, elapsed: Duration, initial: bool) -> Option<Notify> {
     let own = client.user_id()?;
     let (sender, event_id, body) = match notification.event {
         RawAnySyncOrStrippedTimelineEvent::Sync(raw) => {
             let event = raw.deserialize().ok()?;
-            if event.sender() == own || event.origin_server_ts() < since {
+            // Age is relative to the server's clock. The local wall clock need not agree.
+            #[derive(serde::Deserialize)]
+            struct Unsigned { age: Option<u64> }
+            let age = raw.get_field::<Unsigned>("unsigned").ok().flatten().and_then(|u| u.age);
+            if event.sender() == own || age.map_or(initial, |ms| Duration::from_millis(ms) > elapsed) {
                 return None;
             }
             let body = message_body(&event)?;
@@ -254,5 +261,26 @@ async fn avatar(client: &Client, uri: &MxcUri) -> Option<Arc<[u8]>> {
             None
         }
         Err(_) => None,
+    }
+}
+
+#[tokio::test]
+async fn notification_freshness_uses_server_age_not_local_wall_time() {
+    use serde_json::json;
+
+    let (_server, room) = crate::engine::test_room(Vec::new()).await;
+    let elapsed = Duration::from_secs(10);
+    for (timestamp, age, initial, show) in [
+        (1_u64, Some(50), true, true),
+        (4_000_000_000_000, Some(60_000), false, false),
+        (1, None, true, false),
+        (1, None, false, true),
+    ] {
+        let event = serde_json::from_value(json!({
+            "type": "m.room.message", "sender": "@bob:x", "event_id": "$msg", "origin_server_ts": timestamp,
+            "unsigned": {"age": age}, "content": {"msgtype": "m.text", "body": "Hello"}
+        })).unwrap();
+        let message = Notification { event: RawAnySyncOrStrippedTimelineEvent::Sync(event), actions: vec![] };
+        assert_eq!(describe(message, &room, &room.client(), elapsed, initial).await.is_some(), show);
     }
 }

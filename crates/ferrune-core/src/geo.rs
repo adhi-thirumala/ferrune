@@ -158,8 +158,8 @@ fn from_link(url: &Url) -> Option<Place> {
                 .find_map(|name| pair(query(name)?.trim_start_matches("loc:")))
         })
         .or_else(|| path.split('/').find_map(|part| viewport(part.strip_prefix('@')?)))
-        .or_else(|| path.split('/').find_map(pair))
         .or_else(|| short_link(url))
+        .or_else(|| path.split('/').find_map(pair))
         .or_else(|| both("lat", "lon"))
         .or_else(|| {
             let map = url.fragment()?.split('&').find_map(|part| part.strip_prefix("map="))?;
@@ -426,6 +426,7 @@ mod tests {
         ] {
             assert_eq!(Place::parse(link), Some(paris), "{link}");
         }
+        assert_eq!(Place::parse("https://osm.org/go/0N0W"), Some(at(55.810546875, 14.150390625)));
         // What openstreetmap.org itself redirects this short link to.
         let short = Place::parse("https://osm.org/go/0EEQjE--").expect("an OpenStreetMap short link");
         assert!(near(short, at(51.510_772_705_078, 0.054_931_640_625)));

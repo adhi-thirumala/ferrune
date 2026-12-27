@@ -22,9 +22,7 @@ use crate::{
 
 #[derive(Default)]
 pub struct PollState {
-    /// The create or edit poll dialog.
     pub dialog: Option<PollDialog>,
-    /// The poll whose end is being confirmed.
     pub confirm_end: Option<EndConfirm>,
 }
 
@@ -41,7 +39,6 @@ pub struct PollDialog {
     pub error: Option<Msg>,
 }
 
-/// One option row of the poll dialog.
 pub struct AnswerField {
     /// The answer's existing ID when editing; `None` for a new one.
     pub id: Option<Arc<str>>,
@@ -210,7 +207,7 @@ pub fn content(_s: &State, t: &Theme, view: &RoomView, event: &EventRow, poll: &
         if answer.winner {
             line = line.child(icon(&icons::CHECK_CIRCLE_SOLID, 18.0).color(t.icon_accent).a11y_hidden());
         }
-        if !disabled && (multi || !answer.mine) {
+        if !poll.ended && (multi || !answer.mine) && let Some(event_id) = event_id.clone() {
             let next: Box<[Arc<str>]> = if multi {
                 poll.answers
                     .iter()
@@ -220,12 +217,10 @@ pub fn content(_s: &State, t: &Theme, view: &RoomView, event: &EventRow, poll: &
             } else {
                 Box::new([answer.id.clone()])
             };
-            if let Some(event_id) = event_id.clone() {
-                let view_id = view_id.clone();
-                line = line.on_press(move |s: &mut State| {
-                    s.send_in(&view_id, Command::Poll(PollRequest::Vote { event: event_id.clone(), answers: next.clone() }));
-                });
-            }
+            let view_id = view_id.clone();
+            line = line.on_press(move |s: &mut State| {
+                s.send_in(&view_id, Command::Poll(PollRequest::Vote { event: event_id.clone(), answers: next.clone() }));
+            });
         }
         card = card.child(line);
     }

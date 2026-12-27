@@ -136,7 +136,6 @@ impl Updates {
         self.ask(None, UpdaterService::check);
     }
 
-    /// Downloads the version on offer.
     pub fn download(&mut self) {
         let mut offer = lock(&self.offer);
         let Some(Target::Restart(version)) = offer.found.clone() else { return };
@@ -258,7 +257,6 @@ pub struct Polled {
     pub error: Option<String>,
 }
 
-/// The page with a release's notes and installers.
 pub fn release_url(version: &str) -> String {
     format!("https://github.com/{OWNER}/{REPO}/releases/tag/v{version}")
 }
@@ -298,7 +296,12 @@ impl Platform for Consent {
         let found = self.inner.check();
         let mut offer = lock(&self.offer);
         match found {
-            Ok(found) => offer.found = found,
+            Ok(found) => {
+                if !matches!(&found, Some(Target::Restart(version)) if offer.chosen.as_ref() == Some(version)) {
+                    offer.chosen = None;
+                }
+                offer.found = found;
+            }
             Err(err) => {
                 warn!("couldn't check for updates: {err}");
                 // The person may have chosen the earlier find while this was waiting.
@@ -309,7 +312,6 @@ impl Platform for Consent {
         }
         Ok(match offer.found.clone() {
             Some(Target::Restart(version)) if offer.chosen.as_ref() != Some(&version) => {
-                offer.chosen = None;
                 Some(Target::External { url: release_url(&version), version })
             }
             found => found,

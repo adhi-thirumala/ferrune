@@ -85,7 +85,6 @@ pub struct SettingsView {
     pub sans_font: TextEdit,
     /// The custom monospace font's name, edited in Appearance.
     pub mono_font: TextEdit,
-    /// The language picker in Preferences is open.
     pub language_open: bool,
     pub form: Option<Form>,
     /// The request waiting for the engine's answer.
@@ -223,22 +222,7 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
         .child(text(tr!("Settings")).font(font::HEADING_SM).color(t.text_primary).px(12.0).py(12.0))
         .children(Tab::ALL.into_iter().map(|tab| {
             let selected = tab == view.tab;
-            row()
-                .key(format!("settings-tab-{tab:?}"))
-                .role("tab")
-                .checked(selected)
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .min_h(40.0)
-                .px(12.0)
-                .py(8.0)
-                .gap(12.0)
-                .center_y()
-                .radius(8.0)
-                .fill(if selected { t.bg_tertiary_selected } else { Color::TRANSPARENT })
-                .hover_fill(if selected { t.bg_tertiary_selected } else { t.bg_tertiary_hovered })
-                .child(icon(tab.icon(), 20.0).color(if selected { t.icon_primary } else { t.icon_secondary }))
-                .child(text(tab.title().tr()).font(if selected { font::BODY_MD_SEMI } else { font::BODY_MD_MEDIUM }).color(t.text_primary).shrink().wrap())
+            nav_tab(t, format!("settings-tab-{tab:?}"), tab.title().tr(), tab.icon(), selected)
                 .on_press(move |s: &mut State| {
                     if let Some(view) = view_mut(s) {
                         view.tab = tab;
@@ -255,7 +239,7 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
         Tab::Account => account::view(s, session, view, t),
         Tab::Sessions => sessions::view(session, view, t),
         Tab::Notifications => notifications::view(s, data, view, t),
-        Tab::Appearance => appearance::view(s, t),
+        Tab::Appearance => appearance::view(s, view, t),
         Tab::Preferences => preferences::view(s, view, t, &mut pickers),
         Tab::Security => security::view(s, session, view, t),
         Tab::Help => help::view(session, t),
@@ -280,18 +264,40 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
                 .child(text(view.tab.title().tr()).font(font::HEADING_MD).color(t.text_primary))
                 .child(icon_button(t, "settings-close", &icons::CLOSE, tr!("Close settings"), 36.0).on_press(close)),
         )
-        .child(
-            col()
-                .key(format!("settings-body-{:?}", view.tab))
-                .grow(1.0)
-                .min_h(0.0)
-                .px(32.0)
-                .pb(32.0)
-                .scroll(ScrollSpec::default())
-                .child(body.w_full().max_w(640.0)),
-        );
-    let kit = t.kit();
-    rune_kit::Dialog::new("settings", tr!("Settings"))
+        .child(scroll_body(format!("settings-body-{:?}", view.tab), body));
+    frame(t, "settings", tr!("Settings"), nav, content, close, layer);
+    layer.append(&mut pickers);
+    if let Some(form) = &view.form {
+        form_dialog(t, view, form).build(&t.kit(), layer);
+    }
+}
+
+pub(super) fn nav_tab(t: &Theme, key: String, label: &str, glyph: &'static Icon, selected: bool) -> El {
+    row()
+        .key(key)
+        .role("tab")
+        .checked(selected)
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .min_h(40.0)
+        .px(12.0)
+        .py(8.0)
+        .gap(12.0)
+        .center_y()
+        .radius(8.0)
+        .fill(if selected { t.bg_tertiary_selected } else { Color::TRANSPARENT })
+        .hover_fill(if selected { t.bg_tertiary_selected } else { t.bg_tertiary_hovered })
+        .child(icon(glyph, 20.0).color(if selected { t.icon_primary } else { t.icon_secondary }))
+        .child(text(label).font(if selected { font::BODY_MD_SEMI } else { font::BODY_MD_MEDIUM }).color(t.text_primary).shrink().wrap())
+}
+
+pub(super) fn scroll_body(key: String, body: El) -> El {
+    col().key(key).grow(1.0).min_h(0.0).px(32.0).pb(32.0)
+        .scroll(ScrollSpec::default()).child(body.w_full().max_w(640.0))
+}
+
+pub(super) fn frame(t: &Theme, key: &str, title: &str, nav: El, content: El, close: fn(&mut State), layer: &mut Vec<El>) {
+    rune_kit::Dialog::new(key, title)
         .open(true)
         .header(false)
         .body_padded(false)
@@ -300,11 +306,7 @@ pub fn view(s: &State, session: &Session, view: &SettingsView, t: &Theme, layer:
         .layer_margin(24.0)
         .on_close(close)
         .child(row().w_full().h_full().fill(t.bg_canvas).child(nav).child(content))
-        .build(&kit, layer);
-    layer.append(&mut pickers);
-    if let Some(form) = &view.form {
-        form_dialog(t, view, form).build(&kit, layer);
-    }
+        .build(&t.kit(), layer);
 }
 
 fn close(s: &mut State) {

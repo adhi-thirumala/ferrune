@@ -162,7 +162,8 @@ impl Source {
 
     /// This source's part of the cache: another server's tiles never stand in for its own.
     fn folder(&self) -> String {
-        hex::encode(&Sha256::digest(&self.template)[..8])
+        let digest = Sha256::new().chain_update([u8::from(self.south_up)]).chain_update(&self.template).finalize();
+        hex::encode(&digest[..8])
     }
 }
 
@@ -419,6 +420,14 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn flipping_the_same_tile_template_uses_a_different_cache() {
+        let mut source = Source::openstreetmap();
+        let xyz = source.folder();
+        source.south_up = true;
+        assert_ne!(source.folder(), xyz);
+    }
 
     /// A tile server on this machine: answers from `routes`, 404 for the rest, and remembers
     /// every request's path and User-Agent.

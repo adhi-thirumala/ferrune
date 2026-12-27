@@ -125,7 +125,6 @@ pub(crate) struct OpenRoom {
     jump: Option<Pending>,
     ctx: Arc<Ctx>,
     typing: bool,
-    /// The thread in the thread panel.
     thread: Option<OpenThread>,
     /// The thread list, once the UI has asked for it.
     threads: Option<ThreadList>,
@@ -628,7 +627,7 @@ async fn edit(timeline: &Timeline, id: &TimelineEventItemId, body: MessageBody, 
 
 /// Whether this user may act on other people's events in `room`, as a moderator can.
 pub(crate) async fn can_redact_others(room: &Room, own: &OwnedUserId) -> bool {
-    room.power_levels().await.ok().is_some_and(|power| power.user_can_redact_event_of_other(own))
+    room_admin::power_levels(room).await.is_some_and(|power| power.user_can_redact_event_of_other(own))
 }
 
 /// Reports `timeline`'s items as view-model diffs, named `id`, through `event`.

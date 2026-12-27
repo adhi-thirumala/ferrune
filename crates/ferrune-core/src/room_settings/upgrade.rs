@@ -3,7 +3,7 @@
 
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
-use ferrune_l10n::{tr, trn};
+use ferrune_l10n::tr;
 use matrix_sdk::{
     Client, Room, RoomMemberships,
     ruma::{
@@ -93,12 +93,7 @@ pub(super) async fn upgrade(ctx: &Ctx, room: &Room, version: &str, invite: bool,
             }
         }
         if failed > 0 {
-            problems.push(trn!(
-                "{n} of {total} people couldn't be invited to the new room",
-                "{n} of {total} people couldn't be invited to the new room",
-                failed,
-                total,
-            ));
+            problems.push(tr!("People not invited to the new room: {failed} of {total}", failed, total));
         }
     }
 
@@ -125,10 +120,8 @@ async fn parents(client: &Client, room: &Room) -> Vec<(Room, Child)> {
     let mut parents = Vec::new();
     for space in client.joined_space_rooms() {
         let Some(child) = child_of(room, &space).await else { continue };
-        let allowed = space
-            .power_levels()
-            .await
-            .is_ok_and(|power| power.user_can_send_state(space.own_user_id(), StateEventType::SpaceChild));
+        let allowed = crate::room_admin::power_levels(&space).await
+            .is_some_and(|power| power.user_can_send_state(space.own_user_id(), StateEventType::SpaceChild));
         if allowed {
             parents.push((space, child));
         }

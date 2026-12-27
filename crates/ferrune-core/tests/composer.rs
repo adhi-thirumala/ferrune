@@ -14,25 +14,15 @@ mod support;
 use std::{sync::Arc, time::Duration};
 
 use ferrune_core::{
-    AttachmentRequest, BodyText, Command, Draft, DraftMode, DraftRequest, MessageBody, JoinRule, NewRoom, RestoredMode, Role, RoomAction, RoomEdit, RoomSettingsRequest,
+    AttachmentRequest, BodyText, Command, Draft, DraftMode, DraftRequest, MessageBody, RestoredMode, Role, RoomAction, RoomEdit, RoomSettingsRequest,
     Upload, UploadSource,
     vm::{Content, EventRow, SendState, TextKind, TimelineRow},
 };
-use support::{Device, User, text_of};
+use support::{Device, User, navigate, new_room, text_of};
 
 /// Creates an encrypted room, opens it and waits until its composer may be used.
 fn open_new_room(device: &mut Device, name: &str) -> Arc<str> {
-    let seen = device.model.navigations.len();
-    device.send(Command::CreateRoom(NewRoom {
-        name: name.into(),
-        topic: String::new(),
-        join_rule: JoinRule::Invite,
-        encrypted: true,
-        space: false,
-        parent: None,
-        invite: Box::new([]),
-    }));
-    let room = device.wait("new room", |m| m.navigations.get(seen).cloned());
+    let room = navigate(device, Command::CreateRoom(new_room(name)));
     open(device, &room);
     room
 }
@@ -156,9 +146,7 @@ fn slash_commands_take_effect() {
 
     // /invite with a reason, /topic
     a.send(Command::RoomAction(RoomAction::Invite { user: bob_id.clone(), reason: "come along".into() }));
-    b.wait("invite", |m| m.summary(&room).filter(|r| r.is_invite).map(drop));
-    b.send(Command::JoinRoom(room.clone()));
-    b.wait("joined", |m| m.summary(&room).filter(|r| !r.is_invite).map(drop));
+    support::join(&mut b, &room);
     open(&mut b, &room);
     a.wait("Bob in the room", |m| m.room.as_ref().filter(|d| d.joined_members == 2).map(drop));
     let edit = |edit| Command::RoomSettings(RoomSettingsRequest::Edit { room: room.clone(), edit });
@@ -238,9 +226,13 @@ fn uploads_carry_captions_report_progress_and_can_be_cancelled() {
     let source = UploadSource::File(path);
 
     // Staging tells the size and the server's limit; what can't be read is left out.
-    let missing = UploadSource::Data { bytes: Arc::from(*b"not an image"), name: "broken.png".into() };
-    a.send(Command::Attachment(AttachmentRequest::Stage { view: room.clone(), files: vec![source.clone(), missing] }));
+    let missing = UploadSource::File(a.dir.path().join("absent.bin"));
+    let pasted = UploadSource::Data { bytes: Arc::from(*b"not an image"), name: "broken.png".into() };
+    a.model.expected_error = Some("absent.bin");
+    a.send(Command::Attachment(AttachmentRequest::Stage { view: room.clone(), files: vec![source.clone(), missing, pasted] }));
     let (files, limit) = a.wait("staged files", |m| m.staged.clone());
+    assert!(a.model.expected_error.is_none(), "the unreadable file was reported");
+    assert_eq!(files.iter().map(|file| file.name.as_ref()).collect::<Vec<_>>(), ["report.bin", "broken.png"]);
     assert_eq!((&*files[0].name, files[0].size, files[0].image.is_some()), ("report.bin", 3 * 1024 * 1024, false));
     assert_eq!((&*files[1].mime, files[1].image.is_some()), ("image/png", true));
     assert!(limit.is_some_and(|limit| limit > 3 * 1024 * 1024), "{limit:?}");

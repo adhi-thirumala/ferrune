@@ -591,7 +591,7 @@ async fn space_perms(client: &Client, space: &RoomId) -> SpacePerms {
     let (Some(room), Some(user)) = (client.get_room(space), client.user_id()) else {
         return SpacePerms::default();
     };
-    let Ok(levels) = room.power_levels().await else { return SpacePerms::default() };
+    let Some(levels) = crate::room_admin::power_levels(&room).await else { return SpacePerms::default() };
     SpacePerms {
         add_children: levels.user_can_send_state(user, StateEventType::SpaceChild),
         invite: levels.user_can_invite(user),

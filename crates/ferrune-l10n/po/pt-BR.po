@@ -9,9 +9,11 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
 #: crates/ferrune/src/app.rs
+#: crates/ferrune/src/ui/login.rs
+#: crates/ferrune/src/ui/security.rs
 #: crates/ferrune/src/ui/update.rs
-msgid "Couldn't open your browser ({err}). Open this link: {url}"
-msgstr "Não foi possível abrir o navegador ({err}). Abra este link: {url}"
+msgid "Couldn't open your browser ({error}). Open this link: {url}"
+msgstr "Não foi possível abrir o navegador ({error}). Abra este link: {url}"
 
 #: crates/ferrune/src/desktop.rs
 msgid "Match system"
@@ -746,9 +748,15 @@ msgstr "Imagens"
 
 #: crates/ferrune/src/ui/commands.rs
 #: crates/ferrune/src/ui/composer.rs
+#: crates/ferrune/src/ui/downloads.rs
+#: crates/ferrune/src/ui/history.rs
+#: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/security.rs
+#: crates/ferrune/src/ui/settings/account.rs
+#: crates/ferrune/src/ui/settings/security.rs
 #: crates/ferrune/src/ui/stickers.rs
-msgid "Couldn't open the file chooser: {err}"
-msgstr "Não foi possível abrir o seletor de arquivos: {err}"
+msgid "Couldn't open the file chooser: {error}"
+msgstr "Não foi possível abrir o seletor de arquivos: {error}"
 
 #: crates/ferrune/src/ui/composer.rs
 msgid "Edit caption"
@@ -1192,15 +1200,6 @@ msgid "Reason (optional)"
 msgstr "Motivo (opcional)"
 
 #: crates/ferrune/src/ui/downloads.rs
-#: crates/ferrune/src/ui/history.rs
-#: crates/ferrune/src/ui/room_settings/general.rs
-#: crates/ferrune/src/ui/security.rs
-#: crates/ferrune/src/ui/settings/account.rs
-#: crates/ferrune/src/ui/settings/security.rs
-msgid "Couldn't open the file chooser: {error}"
-msgstr "Não foi possível abrir o seletor de arquivos: {error}"
-
-#: crates/ferrune/src/ui/downloads.rs
 msgid "Downloads"
 msgstr "Downloads"
 
@@ -1555,8 +1554,8 @@ msgid "Web page"
 msgstr "Página da web"
 
 #: crates/ferrune/src/ui/history.rs
-msgid "Saved {done} of {total} events."
-msgstr "Salvos {done} de {total} eventos."
+msgid "Events saved: {done} of {total}."
+msgstr "Eventos salvos: {done} de {total}."
 
 #: crates/ferrune/src/ui/history.rs
 msgid "Messages fetched so far: {messages}."
@@ -2220,11 +2219,6 @@ msgid "Reset your password on the page that just opened in your browser, then si
 msgstr "Redefina sua senha na página que acabou de abrir no navegador e depois entre aqui."
 
 #: crates/ferrune/src/ui/login.rs
-#: crates/ferrune/src/ui/security.rs
-msgid "Couldn't open your browser ({error}). Open this link: {url}"
-msgstr "Não foi possível abrir o navegador ({error}). Abra este link: {url}"
-
-#: crates/ferrune/src/ui/login.rs
 msgid "Couldn't open your session"
 msgstr "Não foi possível abrir sua sessão"
 
@@ -2447,10 +2441,6 @@ msgid "Reacted with {emoji} by {senders}"
 msgstr "Reação com {emoji} de {senders}"
 
 #: crates/ferrune/src/ui/message.rs
-msgid "React with {emoji}"
-msgstr "Reagir com {emoji}"
-
-#: crates/ferrune/src/ui/message.rs
 msgid "React"
 msgstr "Reagir"
 
@@ -2495,6 +2485,10 @@ msgid "Copy text"
 msgstr "Copiar texto"
 
 #: crates/ferrune/src/ui/message.rs
+msgid "React with {emoji}"
+msgstr "Reagir com {emoji}"
+
+#: crates/ferrune/src/ui/message.rs
 #: crates/ferrune-core/src/history/html_page.rs
 #: crates/ferrune-core/src/vm.rs
 msgid "Message deleted"
@@ -2504,6 +2498,11 @@ msgstr "Mensagem excluída"
 msgctxt "image"
 msgid "View"
 msgstr "Ver"
+
+#: crates/ferrune/src/ui/message.rs
+#: crates/ferrune/src/ui/message_menu.rs
+msgid "More actions"
+msgstr "Mais ações"
 
 #: crates/ferrune/src/ui/message_menu.rs
 #: crates/ferrune/src/ui/room_info.rs
@@ -2521,10 +2520,6 @@ msgstr "Mensagem denunciada"
 #: crates/ferrune/src/ui/message_menu.rs
 msgid "Room reported"
 msgstr "Sala denunciada"
-
-#: crates/ferrune/src/ui/message_menu.rs
-msgid "More actions"
-msgstr "Mais ações"
 
 #: crates/ferrune/src/ui/message_menu.rs
 msgid "Message actions"
@@ -3575,7 +3570,6 @@ msgid "You're the only administrator of this room. If you leave, nobody else wil
 msgstr "Você é o único administrador desta sala. Se sair, ninguém mais poderá alterar as configurações dela nem tomar outras ações importantes."
 
 #: crates/ferrune/src/ui/room_settings/leave.rs
-#: crates/ferrune/src/ui/spaces.rs
 msgid "Leaving…"
 msgstr "Saindo…"
 
@@ -3879,11 +3873,6 @@ msgstr "Moderador"
 
 #: crates/ferrune/src/ui/room_settings/roles.rs
 msgctxt "role"
-msgid "Default"
-msgstr "Padrão"
-
-#: crates/ferrune/src/ui/room_settings/roles.rs
-msgctxt "role"
 msgid "Custom ({level})"
 msgstr "Personalizado ({level})"
 
@@ -3898,6 +3887,11 @@ msgstr "Só moderadores e administradores podem alterar isso."
 #: crates/ferrune/src/ui/room_settings/roles.rs
 msgid "You need a power level of {level} to change this."
 msgstr "Você precisa de um nível de permissão de {level} para alterar isso."
+
+#: crates/ferrune/src/ui/room_settings/roles.rs
+msgctxt "role"
+msgid "Default"
+msgstr "Padrão"
 
 #: crates/ferrune/src/ui/room_settings/roles.rs
 msgctxt "role"
@@ -4262,10 +4256,8 @@ msgid "Still indexing this room's older messages. More results may appear."
 msgstr "Ainda indexando as mensagens mais antigas desta sala. Mais resultados podem aparecer."
 
 #: crates/ferrune/src/ui/search.rs
-msgid "Still indexing older messages: {done} of {n} encrypted rooms done. More results may appear."
-msgid_plural "Still indexing older messages: {done} of {n} encrypted rooms done. More results may appear."
-msgstr[0] "Ainda indexando mensagens mais antigas: {done} de {n} sala criptografada concluída. Mais resultados podem aparecer."
-msgstr[1] "Ainda indexando mensagens mais antigas: {done} de {n} salas criptografadas concluídas. Mais resultados podem aparecer."
+msgid "Still indexing older messages. Encrypted rooms indexed: {done} of {total}. More results may appear."
+msgstr "As mensagens antigas ainda estão sendo indexadas. Salas criptografadas indexadas: {done} de {total}. Mais resultados podem aparecer."
 
 #: crates/ferrune/src/ui/search.rs
 msgid "Couldn't search messages: {error}"
@@ -4876,10 +4868,6 @@ msgid "Write the interface in a font installed on this computer instead of the b
 msgstr "Escreve a interface com uma fonte instalada neste computador em vez da Inter incluída."
 
 #: crates/ferrune/src/ui/settings/appearance.rs
-msgid "Font name"
-msgstr "Nome da fonte"
-
-#: crates/ferrune/src/ui/settings/appearance.rs
 msgid "Pick a family below or type its name. A name that isn't installed falls back to Inter."
 msgstr "Escolha uma família abaixo ou digite o nome. Um nome não instalado volta para a Inter."
 
@@ -4894,6 +4882,10 @@ msgstr "Use uma fonte diferente para blocos de código e texto monoespaçado."
 #: crates/ferrune/src/ui/settings/appearance.rs
 msgid "Pick a monospace family below or type its name. A name that isn't installed falls back to the default monospace font."
 msgstr "Escolha uma família monoespaçada abaixo ou digite o nome. Um nome não instalado volta para a fonte monoespaçada padrão."
+
+#: crates/ferrune/src/ui/settings/appearance.rs
+msgid "Font name"
+msgstr "Nome da fonte"
 
 #: crates/ferrune/src/ui/settings/appearance.rs
 msgid "Use {name}"
@@ -7193,7 +7185,6 @@ msgid "Couldn't create the room"
 msgstr "Não foi possível criar a sala"
 
 #: crates/ferrune-core/src/directory.rs
-#: crates/ferrune-core/src/knocks.rs
 #: crates/ferrune-core/src/room_admin.rs
 msgid "{user} isn't a user ID: {reason}"
 msgstr "{user} não é um ID de usuário: {reason}"
@@ -7247,7 +7238,6 @@ msgid "Couldn't start syncing: {reason}"
 msgstr "Não foi possível iniciar a sincronização: {reason}"
 
 #: crates/ferrune-core/src/engine.rs
-#: crates/ferrune-core/src/knocks.rs
 #: crates/ferrune-core/src/room_admin.rs
 #: crates/ferrune-core/src/room_settings.rs
 #: crates/ferrune-core/src/spaces.rs
@@ -7487,12 +7477,6 @@ msgstr "Não foi possível entrar"
 msgid "Couldn't join {room}: {reason}"
 msgstr "Não foi possível entrar em {room}: {reason}"
 
-#: crates/ferrune-core/src/knocks.rs
-#: crates/ferrune-core/src/room_admin.rs
-#: crates/ferrune-core/src/spaces.rs
-msgid "you aren't in this room"
-msgstr "você não está nesta sala"
-
 #: crates/ferrune-core/src/live_location.rs
 msgid "Couldn't stop sharing your live location"
 msgstr "Não foi possível parar de compartilhar sua localização em tempo real"
@@ -7553,6 +7537,10 @@ msgstr "Você não está nessa sala"
 #: crates/ferrune-core/src/message_actions.rs
 msgid "Couldn't load the event"
 msgstr "Não foi possível carregar o evento"
+
+#: crates/ferrune-core/src/message_actions.rs
+msgid "This device couldn't decrypt the message."
+msgstr "Este dispositivo não conseguiu descriptografar a mensagem."
 
 #: crates/ferrune-core/src/message_actions.rs
 msgid "This message can't be forwarded"
@@ -7778,6 +7766,11 @@ msgid "Couldn't unignore the user"
 msgstr "Não foi possível deixar de ignorar o usuário"
 
 #: crates/ferrune-core/src/room_admin.rs
+#: crates/ferrune-core/src/spaces.rs
+msgid "you aren't in this room"
+msgstr "você não está nesta sala"
+
+#: crates/ferrune-core/src/room_admin.rs
 msgid "Couldn't load the members"
 msgstr "Não foi possível carregar os membros"
 
@@ -7883,10 +7876,8 @@ msgid "an address can't be empty or contain spaces"
 msgstr "um endereço não pode ficar vazio nem conter espaços"
 
 #: crates/ferrune-core/src/room_settings/leave.rs
-msgid "{n} of {total} people couldn't be removed ({reason})"
-msgid_plural "{n} of {total} people couldn't be removed ({reason})"
-msgstr[0] "Não foi possível remover {n} de {total} pessoas ({reason})"
-msgstr[1] "Não foi possível remover {n} de {total} pessoas ({reason})"
+msgid "People not removed: {failures} of {total} ({reason})"
+msgstr "Pessoas não removidas: {failures} de {total} ({reason})"
 
 #: crates/ferrune-core/src/room_settings/leave.rs
 msgid "the server couldn't erase the room"
@@ -7909,10 +7900,8 @@ msgid "Couldn't change who can join: {reason}"
 msgstr "Não foi possível alterar quem pode entrar: {reason}"
 
 #: crates/ferrune-core/src/room_settings/upgrade.rs
-msgid "{n} of {total} people couldn't be invited to the new room"
-msgid_plural "{n} of {total} people couldn't be invited to the new room"
-msgstr[0] "Não foi possível convidar {n} de {total} pessoas para a nova sala"
-msgstr[1] "Não foi possível convidar {n} de {total} pessoas para a nova sala"
+msgid "People not invited to the new room: {failed} of {total}"
+msgstr "Pessoas não convidadas para a nova sala: {failed} de {total}"
 
 #: crates/ferrune-core/src/room_settings/upgrade.rs
 msgid "Couldn't replace the room in {space}: {reason}"
@@ -7985,10 +7974,8 @@ msgid "Room keys exported to {path}"
 msgstr "Chaves das salas exportadas para {path}"
 
 #: crates/ferrune-core/src/settings.rs
-msgid "Imported {n} of {total} room keys"
-msgid_plural "Imported {n} of {total} room keys"
-msgstr[0] "Importada {n} de {total} chaves de salas"
-msgstr[1] "Importadas {n} de {total} chaves de salas"
+msgid "Room keys imported: {done} of {total}"
+msgstr "Chaves de sala importadas: {done} de {total}"
 
 #: crates/ferrune-core/src/settings.rs
 msgid "Couldn't open your account page"
@@ -8095,12 +8082,20 @@ msgid "Room stickers"
 msgstr "Figurinhas da sala"
 
 #: crates/ferrune-core/src/stickers.rs
+msgid "the sticker pack is malformed"
+msgstr "o pacote de figurinhas está malformado"
+
+#: crates/ferrune-core/src/stickers.rs
+msgid "the shortcode {shortcode} is already in use"
+msgstr "o código curto {shortcode} já está em uso"
+
+#: crates/ferrune-core/src/stickers.rs
 msgid "a sticker needs a shortcode"
 msgstr "uma figurinha precisa de um código curto"
 
 #: crates/ferrune-core/src/stickers.rs
-msgid "shortcodes can't contain spaces or colons, or be longer than 64 characters"
-msgstr "códigos curtos não podem conter espaços nem dois-pontos, nem ter mais de 64 caracteres"
+msgid "shortcodes can use up to 100 ASCII letters, digits, hyphens or underscores"
+msgstr "os códigos curtos podem usar até 100 letras ASCII, dígitos, hifens ou sublinhados"
 
 #: crates/ferrune-core/src/stickers.rs
 msgid "that file isn't an image"
@@ -8109,10 +8104,6 @@ msgstr "esse arquivo não é uma imagem"
 #: crates/ferrune-core/src/stickers.rs
 msgid "that image format isn't supported"
 msgstr "esse formato de imagem não é suportado"
-
-#: crates/ferrune-core/src/stickers.rs
-msgid "the shortcode {shortcode} is already in use"
-msgstr "o código curto {shortcode} já está em uso"
 
 #: crates/ferrune-core/src/stickers.rs
 msgid "that sticker is no longer in your pack"

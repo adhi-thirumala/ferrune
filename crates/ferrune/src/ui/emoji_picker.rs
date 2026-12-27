@@ -36,7 +36,6 @@ const GROUPS: [(Group, &str, Msg); 9] = [
 pub enum Target {
     /// Into the composer of this room, or of this thread.
     Composer { view: Arc<str>, thread: bool },
-    /// React to the message in timeline row `row`.
     React { item: ItemKey, row: Arc<str> },
 }
 

@@ -73,7 +73,6 @@ pub(crate) fn display_name(name: &RoomDisplayName) -> Arc<str> {
     }
 }
 
-/// The name of a room listed in a space.
 pub(crate) fn space_room_name(room: &SpaceRoom) -> Arc<str> {
     let name = room.display_name.as_str();
     if room.name.as_ref().is_some_and(|name| !name.is_empty()) || room.canonical_alias.is_some() {
@@ -314,8 +313,8 @@ fn convert_content_with(
                     thumbnail: None,
                     mime: sticker.info.mimetype.as_deref().map(Arc::from),
                     size: sticker.info.size.map(u64::from),
-                    width: sticker.info.width.map(|w| u64::from(w) as u32),
-                    height: sticker.info.height.map(|h| u64::from(h) as u32),
+                    width: px(sticker.info.width),
+                    height: px(sticker.info.height),
                     duration_ms: None,
                     voice: None,
                     caption: None,
@@ -473,9 +472,12 @@ fn caption(caption: Option<&str>, formatted: Option<&FormattedBody>) -> Option<R
     caption.map(|c| rich(c, formatted))
 }
 
+fn px(size: Option<UInt>) -> Option<u32> {
+    size.map(|v| u32::try_from(u64::from(v)).unwrap_or(u32::MAX))
+}
+
 pub(crate) fn message_content(msgtype: &MessageType) -> Content {
     let size = |s: Option<UInt>| s.map(u64::from);
-    let px = |s: Option<UInt>| s.map(|v| u64::from(v).min(u64::from(u32::MAX)) as u32);
     match msgtype {
         MessageType::Text(text) => {
             let body = rich(&text.body, text.formatted.as_ref());
@@ -569,7 +571,6 @@ fn only_emoji(body: &str) -> bool {
             c.is_whitespace()
                 || matches!(c as u32,
                     0x200D | 0xFE0F | 0x20E3 | 0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x1F000..=0x1FAFF | 0xE0020..=0xE007F)
-                || (c as u32 >= 0x1F1E6 && c as u32 <= 0x1F1FF)
         })
 }
 
@@ -579,7 +580,7 @@ impl vm::RoomDetails {
         // Read once: a sync between two readings could make the flags below contradict each other.
         let state = room.state();
         let left = matches!(state, RoomState::Left | RoomState::Banned);
-        let power = room.power_levels().await.ok();
+        let power = crate::room_admin::power_levels(room).await;
         let inviter = match state {
             RoomState::Invited => room.invite_details().await.ok().map(|invite| match invite.inviter {
                 Some(member) => Arc::from(member.name()),
@@ -636,6 +637,11 @@ mod tests {
     use matrix_sdk::RoomDisplayName;
 
     use super::{display_name, one_line, only_emoji, PREVIEW_CHARS};
+
+    #[test]
+    fn media_dimensions_do_not_wrap() {
+        assert_eq!(super::px(super::UInt::new(4_294_967_296)), Some(u32::MAX));
+    }
 
     #[test]
     fn names_made_of_members_read_as_the_sdk_writes_them() {

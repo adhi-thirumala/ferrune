@@ -20,7 +20,7 @@ use ferrune_core::{
     Command, JoinRule, NewRoom, SearchHit, SearchQuery, SearchRequest, SyncStatus, Zeroizing,
     vm::{DeviceTrust, Recovery},
 };
-use support::{Device, SearchResults, User};
+use support::{Device, SearchResults, User, join};
 
 fn create_room(device: &mut Device, name: &str, encrypted: bool, invite: &[&User]) -> Arc<str> {
     let seen = device.model.navigations.len();
@@ -41,12 +41,6 @@ fn create_room(device: &mut Device, name: &str, encrypted: bool, invite: &[&User
 fn open(device: &mut Device, room: &Arc<str>) {
     device.send(Command::OpenRoom(room.clone()));
     device.wait("open room", |m| m.timelines.get(room).map(drop));
-}
-
-fn join(device: &mut Device, room: &Arc<str>) {
-    device.wait("invite", |m| m.summary(room).filter(|r| r.is_invite).map(drop));
-    device.send(Command::JoinRoom(room.clone()));
-    device.wait("joined", |m| m.summary(room).filter(|r| !r.is_invite).map(drop));
 }
 
 /// Sends `body` to the open room and returns its event ID.

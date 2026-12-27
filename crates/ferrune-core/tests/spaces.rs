@@ -13,26 +13,7 @@ use std::sync::Arc;
 
 use ferrune_core::{Command, Moderation, NewRoom, SpaceAddState, SpaceRequest, SpaceUpdate};
 use matrix_sdk::{Client, config::SyncSettings, ruma::{RoomId, events::space::parent::SpaceParentEventContent}};
-use support::{Device, User};
-
-fn new_room(name: &str) -> NewRoom {
-    NewRoom {
-        name: name.into(),
-        topic: String::new(),
-        join_rule: ferrune_core::JoinRule::Invite,
-        encrypted: true,
-        space: false,
-        parent: None,
-        invite: Box::new([]),
-    }
-}
-
-/// Sends `command` and waits for the room it navigates to.
-fn navigate(device: &mut Device, command: Command) -> Arc<str> {
-    let seen = device.model.navigations.len();
-    device.send(command);
-    device.wait("navigation", |m| m.navigations.get(seen).cloned())
-}
+use support::{Device, User, navigate, new_room};
 
 #[test]
 #[ignore = "needs local homeserver"]

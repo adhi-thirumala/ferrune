@@ -140,31 +140,24 @@ async fn source(room: &Room, timeline: &Timeline, id: &EventId) -> Result<EventS
     let request = get_room_event::v3::Request::new(room.room_id().to_owned(), id.to_owned());
     let fetched = room.client().send(request).await.ok().map(|response| response.event);
     let item = timeline.item_by_event_id(id).await;
-    let original = match fetched {
-        Some(raw) => pretty(raw.json().get()),
-        None => match item.as_ref().and_then(|item| item.original_json()) {
-            Some(raw) => pretty(raw.json().get()),
-            None => return Err(tr!("Couldn't load the event").to_owned()),
-        },
-    };
+    let raw = fetched.as_ref().map(|event| event.cast_ref())
+        .or_else(|| item.as_ref().and_then(|item| item.original_json()))
+        .ok_or_else(|| tr!("Couldn't load the event").to_owned())?;
     let encrypted = item.as_ref().is_some_and(|item| item.encryption_info().is_some())
-        || original.contains("\"type\": \"m.room.encrypted\"");
+        || raw.get_field::<&str>("type").ok().flatten() == Some("m.room.encrypted");
+    let original = pretty(raw.json().get());
     let (decrypted, error) = if encrypted {
         match room.event(id, None).await {
-            Ok(event) => (decrypted_json(&event.kind), None),
+            Ok(event) => match event.kind {
+                TimelineEventKind::Decrypted(decrypted) => (Some(pretty(decrypted.event.json().get())), None),
+                _ => (None, Some(tr!("This device couldn't decrypt the message.").to_owned())),
+            },
             Err(err) => (None, Some(err.to_string())),
         }
     } else {
         (None, None)
     };
     Ok(EventSource { original, decrypted, error })
-}
-
-fn decrypted_json(kind: &TimelineEventKind) -> Option<Arc<str>> {
-    match kind {
-        TimelineEventKind::Decrypted(decrypted) => Some(pretty(decrypted.event.json().get())),
-        _ => None,
-    }
 }
 
 /// Pretty-prints JSON, keeping the text as-is if it doesn't parse.
@@ -252,4 +245,26 @@ async fn send_forward(room: &Room, content: AnyMessageLikeEventContent) -> Resul
         }
     };
     tokio::time::timeout(FORWARD_TIMEOUT, wait).await.map_err(|_| tr!("Sending timed out").to_owned())?
+}
+
+#[tokio::test]
+async fn view_source_keeps_ciphertext_and_explains_missing_keys() {
+    use matrix_sdk_ui::timeline::RoomExt;
+    use ruma::event_id;
+    use serde_json::json;
+    use wiremock::{Mock, ResponseTemplate, matchers::path_regex};
+
+    let (server, room) = crate::engine::test_room(Vec::new()).await;
+    let timeline = room.timeline().await.unwrap();
+    let id = event_id!("$secret");
+    let encrypted = json!({
+        "type": "m.room.encrypted", "sender": "@bob:x", "event_id": id, "room_id": room.room_id(), "origin_server_ts": 1,
+        "content": {"algorithm": "m.megolm.v1.aes-sha2", "ciphertext": "ciphertext", "session_id": "missing",
+                    "sender_key": "unknown", "device_id": "OTHER"}
+    });
+    Mock::given(path_regex(".*/event/.*")).respond_with(ResponseTemplate::new(200).set_body_json(&encrypted)).mount(&server).await;
+    let source = source(&room, &timeline, id).await.unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&source.original).unwrap(), encrypted);
+    assert!(source.decrypted.is_none());
+    assert_eq!(source.error.as_deref(), Some("This device couldn't decrypt the message."));
 }

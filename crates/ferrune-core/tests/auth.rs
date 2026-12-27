@@ -71,13 +71,6 @@ impl Device {
         self.model.opened.remove(0).parse().expect("a URL")
     }
 
-    fn logged_in(&mut self) {
-        self.wait("login", |m| {
-            assert_eq!(m.login_failed, None);
-            m.account.as_ref().map(drop)
-        });
-    }
-
     /// The store folders of this device's accounts.
     fn stores(&self) -> usize {
         std::fs::read_dir(self.data_dir().join("stores")).map_or(0, Iterator::count)
@@ -229,7 +222,7 @@ impl Homeserver {
     /// The bodies of the requests to sign sessions out.
     fn deleted_devices(&self) -> Vec<Value> {
         let requests = RUNTIME.block_on(self.0.received_requests()).expect("recorded requests");
-        requests.iter().filter(|r| r.url.path().ends_with("/delete_devices")).map(|r| r.body_json().expect("a JSON body")).collect()
+        requests.iter().filter(|r| r.method == "POST" && r.url.path().ends_with("/delete_devices")).map(|r| r.body_json().expect("a JSON body")).collect()
     }
 
     fn url(&self) -> String {
@@ -400,9 +393,6 @@ fn registers_through_every_kind_of_stage() {
     server.on_post("/_matrix/client/v3/register", move |body| state.lock().unwrap().register(&body));
     let state = sign_up.clone();
     server.on_post("/_matrix/client/v3/register/email/requestToken", move |body| {
-        if body["email"] == "used@example.org" {
-            return (400, json!({ "errcode": "M_THREEPID_IN_USE", "error": "Email is already in use" }));
-        }
         let mut state = state.lock().unwrap();
         state.emails += 1;
         assert_eq!(body["send_attempt"], state.emails, "a new attempt sends the email again");
@@ -644,7 +634,9 @@ fn sessions_of_other_servers_are_signed_out_with_the_password() {
     }));
     let done = device.wait("signed out", |m| m.settings_done.first().cloned());
     assert_eq!(done, (SettingsOp::SignOut, Ok(())));
-    assert!(server.deleted_devices().iter().all(|body| body["devices"] == json!(["PHONE"])));
+    let requests = server.deleted_devices();
+    assert!(requests.iter().any(|body| body["auth"]["type"] == "m.login.password"), "expected an authenticated delete_devices POST");
+    assert!(requests.iter().all(|body| body["devices"] == json!(["PHONE"])));
     assert!(device.model.opened.is_empty(), "nothing needs the browser");
 }
 

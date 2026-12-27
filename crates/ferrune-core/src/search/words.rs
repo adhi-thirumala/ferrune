@@ -79,7 +79,6 @@ impl Words {
         self.words.is_empty()
     }
 
-    /// The search in the index's query language.
     pub fn index_query(&self) -> &str {
         &self.query
     }

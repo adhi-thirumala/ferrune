@@ -21,7 +21,6 @@ mod keyword {
     syn::custom_keyword!(ctx);
 }
 
-/// A call of one of the macros.
 struct Call {
     context: Option<LitStr>,
     text: LitStr,

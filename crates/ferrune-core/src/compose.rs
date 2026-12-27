@@ -385,10 +385,10 @@ fn escape_markdown(text: &str, range: std::ops::Range<usize>, out: &mut String) 
         let (before, after) = (&text[..at], &text[at + c.len_utf8()..]);
         let line_start = || before[before.rfind('\n').map_or(0, |nl| nl + 1)..].trim_start().is_empty();
         let escape = match c {
-            '\\' | '*' | '[' | ']' | '`' | '<' | '~' => true,
+            '\\' | '*' | '[' | ']' | '`' | '<' | '~' | '&' => true,
             // Within a word an underscore is just that.
             '_' => !(word(before.chars().next_back()) && word(after.chars().next())),
-            '>' | '#' => line_start(),
+            '>' | '#' | '=' => line_start(),
             '-' | '+' => after.starts_with([' ', '-']) && line_start(),
             '.' | ')' => {
                 let line = before[before.rfind('\n').map_or(0, |nl| nl + 1)..].trim_start();
@@ -572,6 +572,7 @@ mod tests {
 
     #[test]
     fn literal_markdown_characters_are_escaped() {
+        assert_eq!(round_trip("<strong>title</strong><br>===<br>&amp;lt;"), "**title**\n\\===\n\\&lt;");
         assert_eq!(round_trip("<strong>x</strong> 2 * 3 * 4 snake_case _y_"), "**x** 2 \\* 3 \\* 4 snake_case \\_y\\_");
         assert_eq!(round_trip("<p># not a heading</p><p>1. not a list</p><p>- nor this</p>"), "\\# not a heading\n\n1\\. not a list\n\n\\- nor this");
     }

@@ -35,7 +35,6 @@ pub struct SpacesState {
     pub selected: HashSet<Arc<str>>,
     /// The "Add existing rooms" dialog.
     pub add: Option<AddDialog>,
-    /// The leave space dialog.
     pub leave: Option<LeaveDialog>,
     /// The space bar context menu's space.
     pub menu: Option<Arc<str>>,
@@ -73,7 +72,6 @@ pub struct LeaveDialog {
     pub choice: LeaveChoice,
     pub selected: HashSet<Arc<str>>,
     pub loading: bool,
-    pub busy: bool,
 }
 
 /// Adds a room to any of the joined spaces.
@@ -90,7 +88,12 @@ pub struct RemoveFromSpaceDialog {
     /// `None` while the engine looks them up.
     pub spaces: Option<Box<[SpaceParent]>>,
     pub selected: HashSet<Arc<str>>,
-    pub busy: bool,
+}
+
+fn toggle(selected: &mut HashSet<Arc<str>>, id: &Arc<str>) {
+    if !selected.remove(id) {
+        selected.insert(id.clone());
+    }
 }
 
 pub fn apply(s: &mut State, event: Event) {
@@ -188,6 +191,11 @@ pub fn select(s: &mut State, space: Option<Arc<str>>) {
 }
 
 /// A space's square avatar, as Element draws them.
+fn room_picture(s: &State, t: &Theme, is_space: bool, id: &str, name: &str, media: Option<&MediaRef>, size: f32) -> El {
+    let draw = if is_space { space_avatar } else { avatar };
+    draw(s, t, id, name, media, size)
+}
+
 fn space_avatar(s: &State, t: &Theme, id: &str, name: &str, media: Option<&MediaRef>, size: f32) -> El {
     let radius = (size / 4.0).round();
     avatar(s, t, id, name, media, size).radius(radius).clip_rounded(radius)
@@ -288,13 +296,11 @@ pub fn open_leave(s: &mut State, space: Arc<str>, space_name: Arc<str>) {
             choice: LeaveChoice::All,
             selected: HashSet::new(),
             loading: true,
-            busy: false,
         });
     }
     s.send(Command::Space(SpaceRequest::PrepareLeave { space }));
 }
 
-/// Opens the "Add to space…" dialog for a room.
 pub fn open_add_to_space(s: &mut State, room: Arc<str>, room_name: Arc<str>) {
     if let Some(session) = s.session_mut() {
         session.features.spaces.add_to_space = Some(AddToSpaceDialog { room, room_name, selected: HashSet::new() });
@@ -309,7 +315,6 @@ pub fn open_remove_from_space(s: &mut State, room: Arc<str>, room_name: Arc<str>
             room_name,
             spaces: None,
             selected: HashSet::new(),
-            busy: false,
         });
     }
     s.send(Command::Space(SpaceRequest::Parents { room }));
@@ -497,11 +502,7 @@ fn child_row(s: &State, session: &Session, t: &Theme, home: &SpaceHome, index: u
     if child.suggested {
         name = name.child(text(tr!("Suggested")).font(font::BODY_XS).color(t.text_secondary).px(6.0).radius(4.0).fill(t.bg_subtle_secondary));
     }
-    let picture = if child.is_space {
-        space_avatar(s, t, &child.id, &child.name, child.avatar.as_ref(), 40.0)
-    } else {
-        avatar(s, t, &child.id, &child.name, child.avatar.as_ref(), 40.0)
-    };
+    let picture = room_picture(s, t, child.is_space, &child.id, &child.name, child.avatar.as_ref(), 40.0);
     let mut line = row()
         .key(format!("space-child-{}", child.id))
         .role("listitem")
@@ -521,11 +522,7 @@ fn child_row(s: &State, session: &Session, t: &Theme, home: &SpaceHome, index: u
             .hide_label()
             .on_toggle(move |s: &mut State| {
                 if let Some(state) = s.session_mut().map(|session| &mut session.features.spaces) {
-                    if state.selected.contains(&id) {
-                        state.selected.remove(&id);
-                    } else {
-                        state.selected.insert(id.clone());
-                    }
+                    toggle(&mut state.selected, &id);
                 }
             })
             .build(&t.kit());
@@ -736,19 +733,11 @@ fn add_dialog(s: &State, session: &Session, t: &Theme, add: &AddDialog, layer: &
             .disabled(add.busy || done)
             .on_toggle(move |s: &mut State| {
                 if let Some(add) = s.session_mut().and_then(|session| session.features.spaces.add.as_mut()) {
-                    if add.selected.contains(&id) {
-                        add.selected.remove(&id);
-                    } else {
-                        add.selected.insert(id.clone());
-                    }
+                    toggle(&mut add.selected, &id);
                 }
             })
             .build(&t.kit());
-        let picture = if candidate.is_space {
-            space_avatar(s, t, &candidate.id, &candidate.name, candidate.avatar.as_ref(), 40.0)
-        } else {
-            avatar(s, t, &candidate.id, &candidate.name, candidate.avatar.as_ref(), 40.0)
-        };
+        let picture = room_picture(s, t, candidate.is_space, &candidate.id, &candidate.name, candidate.avatar.as_ref(), 40.0);
         let detail = match candidate.topic.as_deref().and_then(|topic| topic.lines().next()) {
             Some(topic) => trn!("{n} member · {topic}", "{n} members · {topic}", candidate.members, topic),
             None => members(candidate.members),
@@ -909,22 +898,14 @@ fn leave_dialog(s: &State, t: &Theme, leave: &LeaveDialog, layer: &mut Vec<El>) 
                         let checkbox = Checkbox::new(checked)
                             .label(room.name.as_ref())
                             .hide_label()
-                            .disabled(leave.choice != LeaveChoice::Some || leave.busy)
+                            .disabled(leave.choice != LeaveChoice::Some)
                             .on_toggle(move |s: &mut State| {
                                 if let Some(dialog) = s.session_mut().and_then(|session| session.features.spaces.leave.as_mut()) {
-                                    if dialog.selected.contains(&id) {
-                                        dialog.selected.remove(&id);
-                                    } else {
-                                        dialog.selected.insert(id.clone());
-                                    }
+                                    toggle(&mut dialog.selected, &id);
                                 }
                             })
                             .build(&t.kit());
-                        let picture = if room.is_space {
-                            space_avatar(s, t, &room.id, &room.name, room.avatar.as_ref(), 32.0)
-                        } else {
-                            avatar(s, t, &room.id, &room.name, room.avatar.as_ref(), 32.0)
-                        };
+                        let picture = room_picture(s, t, room.is_space, &room.id, &room.name, room.avatar.as_ref(), 32.0);
                         let mut line = row()
                             .key(format!("space-leave-room-{}", room.id))
                             .role("listitem")
@@ -958,11 +939,10 @@ fn leave_dialog(s: &State, t: &Theme, leave: &LeaveDialog, layer: &mut Vec<El>) 
             );
         }
     }
-    let ready = !leave.loading && !leave.busy;
-    let submit = if ready {
+    let submit = if !leave.loading {
         button(t, "space-leave-submit", tr!("Leave space"), Kind::Destructive, true).on_press(submit_leave)
     } else {
-        button_disabled(t, "space-leave-submit", if leave.busy { tr!("Leaving…") } else { tr!("Leave space") }, true)
+        button_disabled(t, "space-leave-submit", tr!("Leave space"), true)
     };
     Dialog::new("space-leave", tr!("Leave {name}?", name = leave.space_name.as_ref()))
         .open(true)
@@ -986,7 +966,7 @@ fn leave_dialog(s: &State, t: &Theme, leave: &LeaveDialog, layer: &mut Vec<El>) 
 fn submit_leave(s: &mut State) {
     let Some(session) = s.session_mut() else { return };
     let Some(dialog) = session.features.spaces.leave.as_mut() else { return };
-    if dialog.loading || dialog.busy {
+    if dialog.loading {
         return;
     }
     let space = dialog.space.clone();
@@ -1004,7 +984,6 @@ fn submit_leave(s: &mut State) {
             ids.into()
         }
     };
-    dialog.busy = true;
     s.send(Command::Space(SpaceRequest::Leave { space, rooms }));
     if let Some(session) = s.session_mut() {
         session.features.spaces.leave = None;
@@ -1031,11 +1010,7 @@ fn add_to_space_dialog(s: &State, session: &Session, t: &Theme, dialog: &AddToSp
             .hide_label()
             .on_toggle(move |s: &mut State| {
                 if let Some(dialog) = s.session_mut().and_then(|session| session.features.spaces.add_to_space.as_mut()) {
-                    if dialog.selected.contains(&id) {
-                        dialog.selected.remove(&id);
-                    } else {
-                        dialog.selected.insert(id.clone());
-                    }
+                    toggle(&mut dialog.selected, &id);
                 }
             })
             .build(&t.kit());
@@ -1116,11 +1091,7 @@ fn remove_from_space_dialog(s: &State, t: &Theme, dialog: &RemoveFromSpaceDialog
                         if let Some(dialog) =
                             s.session_mut().and_then(|session| session.features.spaces.remove_from_space.as_mut())
                         {
-                            if dialog.selected.contains(&id) {
-                                dialog.selected.remove(&id);
-                            } else {
-                                dialog.selected.insert(id.clone());
-                            }
+                            toggle(&mut dialog.selected, &id);
                         }
                     })
                     .build(&t.kit());
@@ -1140,7 +1111,7 @@ fn remove_from_space_dialog(s: &State, t: &Theme, dialog: &RemoveFromSpaceDialog
             }));
         }
     }
-    let ready = dialog.spaces.is_some() && !dialog.selected.is_empty() && !dialog.busy;
+    let ready = dialog.spaces.is_some() && !dialog.selected.is_empty();
     let submit = if ready {
         button(t, "remove-from-space-submit", tr!("Remove"), Kind::Destructive, true).on_press(|s: &mut State| {
             let Some(dialog) = s.session_mut().and_then(|session| session.features.spaces.remove_from_space.take()) else {

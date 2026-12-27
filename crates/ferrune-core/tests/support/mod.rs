@@ -14,7 +14,7 @@ use std::{
 };
 
 use ferrune_core::{
-    Command, Config, Engine, Event, JoinRequest, KnockUpdate, MediaFacts, MediaProbe, Picture, PublicRoom, RoomMember, RoomNetworkChoice, RoomPreview,
+    Command, Config, Engine, Event, JoinRequest, KnockUpdate, MediaFacts, MediaProbe, NewRoom, Picture, PublicRoom, RoomMember, RoomPreview,
     RoomTypeFilterChoice, SecretStore, SpaceHome, SpaceSummary, SpaceUpdate, SyncStatus, ThreadSummary, UserInfo,
     Zeroizing,
     vm::{
@@ -216,6 +216,8 @@ pub struct Model {
     pub verification: Option<Verification>,
     pub recovery_keys: Vec<Zeroizing<String>>,
     pub notices: Vec<String>,
+    /// One expected failure, identified by text unique to the operation being tested.
+    pub expected_error: Option<&'static str>,
     // Threads, spaces and room management
     pub navigations: Vec<Arc<str>>,
     pub spaces: Arc<[SpaceSummary]>,
@@ -229,7 +231,6 @@ pub struct Model {
     pub user_directory: Option<(String, Box<[Member]>)>,
     pub public_rooms: Option<(String, Box<[PublicRoom]>)>,
     pub public_room_type: Option<RoomTypeFilterChoice>,
-    pub public_network: Option<RoomNetworkChoice>,
     pub directory_networks: Option<Box<[ferrune_core::DirectoryNetwork]>>,
     pub knock_previews: Vec<RoomPreview>,
     pub knock_requests: HashMap<Arc<str>, Box<[JoinRequest]>>,
@@ -265,7 +266,6 @@ pub struct Model {
     // Message actions
     pub message_actions: Vec<ferrune_core::ActionUpdate>,
     // Link previews
-    pub previews: HashMap<Arc<str>, Option<ferrune_core::LinkPreview>>,
     pub preview_rooms: HashMap<Arc<str>, Option<bool>>,
     // Room files and chat export
     pub files: Option<ferrune_core::RoomFiles>,
@@ -288,8 +288,7 @@ impl Model {
         match event {
             Event::Restoring => self.restoring = true,
             Event::LoggedOut { reason } => {
-                self.account = None;
-                self.logged_out = Some(reason);
+                *self = Self { logged_out: Some(reason), ..Self::default() };
             }
             Event::RestoreFailed(err) => self.restore_failed = Some(err),
             Event::Server(server) => self.server = Some(server),
@@ -345,7 +344,9 @@ impl Model {
             Event::Verification(verification) => self.verification = verification,
             Event::RecoveryKey(key) => self.recovery_keys.push(key),
             Event::Notice(notice) => self.notices.push(notice),
-            Event::Error(err) => panic!("engine reported an error: {err}"),
+            Event::Error(err) => {
+                assert!(self.expected_error.take().is_some_and(|expected| err.contains(expected)), "engine reported an error: {err}");
+            }
             Event::Navigate(room) => self.navigations.push(room),
             Event::Spaces(spaces) => self.spaces = spaces,
             Event::SpaceHome(home) => self.space_home = home,
@@ -367,10 +368,9 @@ impl Model {
             }
             Event::UserInfo(info) => self.user_info = Some(info),
             Event::UserDirectory { query, users } => self.user_directory = Some((query, users)),
-            Event::PublicRooms { query, rooms, room_type, network, .. } => {
+            Event::PublicRooms { query, rooms, room_type, .. } => {
                 self.public_rooms = Some((query, rooms));
                 self.public_room_type = Some(room_type);
-                self.public_network = Some(network);
             }
             Event::DirectoryNetworks { networks } => self.directory_networks = Some(networks),
             Event::Knock(update) => match update {
@@ -413,11 +413,7 @@ impl Model {
             Event::Attachment(ferrune_core::AttachmentUpdate::Staged { files, limit, .. }) => self.staged = Some((files, limit)),
             Event::MessageAction(update) => self.message_actions.push(update),
             Event::UrlPreview(update) => match update {
-                ferrune_core::PreviewUpdate::Previews(answers) => {
-                    for (link, preview) in answers.into_vec() {
-                        self.previews.insert(link, preview);
-                    }
-                }
+                ferrune_core::PreviewUpdate::Previews(_) => {}
                 ferrune_core::PreviewUpdate::Room { room, enabled } => {
                     self.preview_rooms.insert(room, enabled);
                 }
@@ -430,7 +426,6 @@ impl Model {
             Event::History(ferrune_core::HistoryUpdate::Export(state)) => self.exports.push(state),
             Event::Search(update) => self.apply_search(update),
             Event::Save { id, state } => drop(self.saves.insert(id, state)),
-            #[allow(unreachable_patterns)]
             _ => {}
         }
     }
@@ -523,14 +518,18 @@ impl Device {
             user: user.id.clone(),
             password: Zeroizing::new(user.password.clone()),
         });
-        device.wait("login", |m| {
+        device.logged_in();
+        device.wait("sync running", |m| (m.sync == Some(SyncStatus::Running)).then_some(()));
+        device
+    }
+
+    pub fn logged_in(&mut self) {
+        self.wait("login", |m| {
             if let Some(err) = &m.login_failed {
                 panic!("login failed: {err}");
             }
             m.account.as_ref().map(drop)
         });
-        device.wait("sync running", |m| (m.sync == Some(SyncStatus::Running)).then_some(()));
-        device
     }
 
     pub fn data_dir(&self) -> PathBuf {
@@ -604,4 +603,29 @@ fn spawn(dir: &Path, name: &str, secrets: Arc<MemorySecrets>) -> (Engine, Receiv
     };
     let engine = Engine::spawn(config, Arc::new(move |event| drop(tx.lock().unwrap().send(event)))).expect("engine");
     (engine, rx)
+}
+
+pub fn new_room(name: &str) -> NewRoom {
+    NewRoom {
+        name: name.into(),
+        topic: String::new(),
+        join_rule: ferrune_core::JoinRule::Invite,
+        encrypted: true,
+        space: false,
+        parent: None,
+        invite: Box::new([]),
+    }
+}
+
+/// Sends `command` and waits for the room it navigates to.
+pub fn navigate(device: &mut Device, command: Command) -> Arc<str> {
+    let seen = device.model.navigations.len();
+    device.send(command);
+    device.wait("navigation", |m| m.navigations.get(seen).cloned())
+}
+
+pub fn join(device: &mut Device, room: &Arc<str>) {
+    device.wait("invite", |m| m.summary(room).filter(|r| r.is_invite).map(drop));
+    device.send(Command::JoinRoom(room.clone()));
+    device.wait("joined", |m| m.summary(room).filter(|r| !r.is_invite).map(drop));
 }

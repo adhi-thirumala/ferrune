@@ -107,6 +107,14 @@ pub(super) fn open(s: &mut State, tx: &mut Tx) {
     tx.focus("register-username", false);
 }
 
+fn edited(field: RegisterField) -> impl Fn(&mut State, &mut Tx) {
+    move |s, _| {
+        if let Some(login) = login_mut(s) {
+            login.register.edited(field);
+        }
+    }
+}
+
 fn username_changed(s: &mut State, _: &mut Tx) {
     if let Some(login) = login_mut(s) {
         login.register.check = None;
@@ -255,11 +263,7 @@ pub(super) fn form(s: &State, login: &Login, t: &Theme) -> El {
         .child(label(t, tr!("Password")))
         .child(
             input(t, "register-password", &form.password, tr!("Password"), |login| &mut login.register.password)
-                .on_input_change(|s: &mut State, _: &mut Tx| {
-                    if let Some(login) = login_mut(s) {
-                        login.register.edited(RegisterField::Password);
-                    }
-                })
+                .on_input_change(edited(RegisterField::Password))
                 .on_submit(submit),
         )
         .child(
@@ -278,11 +282,7 @@ pub(super) fn form(s: &State, login: &Login, t: &Theme) -> El {
             .child(label(t, if need == EmailNeed::Required { tr!("Email address") } else { tr!("Email address (optional)") }))
             .child(
                 input(t, "register-email", &form.email, "you@example.org", |login| &mut login.register.email)
-                    .on_input_change(|s: &mut State, _: &mut Tx| {
-                        if let Some(login) = login_mut(s) {
-                            login.register.edited(RegisterField::Email);
-                        }
-                    })
+                    .on_input_change(edited(RegisterField::Email))
                     .on_submit(submit),
             )
             .child(match form.failed(RegisterField::Email) {

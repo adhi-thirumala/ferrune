@@ -9,6 +9,7 @@
 //!
 //! and add `RUST_LOG=ferrune_core=debug,matrix_sdk=info` to see engine logs (`--nocapture`).
 
+#[allow(dead_code, reason = "the harness is shared with the other live tests")]
 mod support;
 
 use std::{sync::Arc, time::Duration};

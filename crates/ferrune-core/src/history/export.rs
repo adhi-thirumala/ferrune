@@ -626,7 +626,6 @@ async fn download(client: &Client, media: &Media, limit: u64) -> Result<Option<V
 const AVATAR: u32 = 64;
 /// Bigger pictures would bloat the page.
 const AVATAR_BYTES: usize = 64 * 1024;
-/// The folder of an export its attachments are in.
 const ATTACHMENTS: &str = "attachments";
 
 /// A small picture as a `data:` URI, typed by its contents rather than by what its server says.

@@ -36,7 +36,7 @@ use matrix_sdk::{
         serde::Raw,
     },
 };
-use support::{Device, User};
+use support::{Device, User, join};
 
 fn new_room(name: &str) -> NewRoom {
     NewRoom {
@@ -62,12 +62,6 @@ fn create(device: &mut Device, room: NewRoom) -> Arc<str> {
     let seen = device.model.navigations.len();
     device.send(Command::CreateRoom(room));
     device.wait("created room", |m| m.navigations.get(seen).cloned())
-}
-
-fn join(device: &mut Device, room: &Arc<str>) {
-    device.wait("invite", |m| m.summary(room).filter(|r| r.is_invite).map(drop));
-    device.send(Command::JoinRoom(room.clone()));
-    device.wait("joined", |m| m.summary(room).filter(|r| !r.is_invite).map(drop));
 }
 
 /// Opens the settings of `room` and waits until everything in them is loaded.

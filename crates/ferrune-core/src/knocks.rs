@@ -11,11 +11,11 @@ use matrix_sdk::{
     Client, Room, RoomState,
     room::knock_requests::KnockRequest as SdkKnockRequest,
     ruma::{
-        OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, OwnedUserId, RoomId, RoomOrAliasId, ServerName, UserId,
+        OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, RoomId, RoomOrAliasId, ServerName,
         room::RoomType,
     },
 };
-use tokio::task::JoinHandle;
+use tokio_util::task::AbortOnDropHandle;
 use tracing::warn;
 
 use crate::{
@@ -23,7 +23,7 @@ use crate::{
     directory::{self, JoinRule},
     engine::{Ctx, Task},
     problem::{Problem, problem},
-    room_settings,
+    room_admin::{joined, parse_user}, room_settings,
     vm::MediaRef,
 };
 
@@ -150,7 +150,7 @@ impl Knocks {
             }
             KnockRequest::Approve { room, user } => {
                 ctx.tasks().spawn(async move {
-                    let Some(room) = get_room(&ctx, &client, &room) else { return };
+                    let Some(room) = joined(&ctx, &client, &room) else { return };
                     let Some(user) = parse_user(&ctx, &user) else { return };
                     if let Err(err) = room.invite_user_by_id(&user).await {
                         ctx.error(msg!("Couldn't approve the request"), err);
@@ -159,7 +159,7 @@ impl Knocks {
             }
             KnockRequest::Deny { room, user, ban } => {
                 ctx.tasks().spawn(async move {
-                    let Some(room) = get_room(&ctx, &client, &room) else { return };
+                    let Some(room) = joined(&ctx, &client, &room) else { return };
                     let Some(user) = parse_user(&ctx, &user) else { return };
                     let result = if ban { room.ban_user(&user, None).await } else { room.kick_user(&user, None).await };
                     if let Err(err) = result {
@@ -169,7 +169,7 @@ impl Knocks {
             }
             KnockRequest::MarkSeen { room, user } => {
                 ctx.tasks().spawn(async move {
-                    let Some(room) = get_room(&ctx, &client, &room) else { return };
+                    let Some(room) = joined(&ctx, &client, &room) else { return };
                     let Some(user) = parse_user(&ctx, &user) else { return };
                     if let Err(err) = room.mark_knock_requests_as_seen(&[user]).await {
                         ctx.error(msg!("Couldn't mark the request as seen"), err);
@@ -179,7 +179,7 @@ impl Knocks {
             KnockRequest::Cancel { room } => {
                 self.forget(&room);
                 ctx.tasks().spawn(async move {
-                    let Some(room) = get_room(&ctx, &client, &room) else { return };
+                    let Some(room) = joined(&ctx, &client, &room) else { return };
                     if let Err(err) = room_settings::leave(&room, None).await {
                         ctx.error(msg!("Couldn't cancel the request"), err);
                     }
@@ -195,11 +195,21 @@ impl Knocks {
         let id: Arc<str> = Arc::from(room.room_id().as_str());
         let watched = id.clone();
         let task = ctx.tasks().task(async move {
-            let own = room.own_user_id().to_owned();
-            let power = room.power_levels_or_default().await;
-            if !power.user_can_invite(&own) {
-                return;
+            // A freshly created room can open before sync supplies the create event.
+            // Subscribe first so the transition to readable permissions can't be missed.
+            let mut info = room.subscribe_info();
+            loop {
+                if let Some(power) = crate::room_admin::power_levels(&room).await {
+                    if !power.user_can_invite(room.own_user_id()) {
+                        return;
+                    }
+                    break;
+                }
+                if info.next().await.is_none() {
+                    return;
+                }
             }
+            drop(info);
             let (requests, handle) = match room.subscribe_to_knock_requests().await {
                 Ok(subscription) => subscription,
                 Err(err) => {
@@ -207,7 +217,7 @@ impl Knocks {
                     return;
                 }
             };
-            let _handle = AbortOnDrop(handle);
+            let _handle = AbortOnDropHandle::new(handle);
             let mut requests = std::pin::pin!(requests);
             while let Some(requests) = requests.next().await {
                 let views: Box<[JoinRequest]> = requests.iter().map(join_request).collect();
@@ -217,7 +227,6 @@ impl Knocks {
         self.watching = Some((id, task));
     }
 
-    /// Stops watching the open room for join requests.
     pub fn unwatch(&mut self) {
         self.watching = None;
     }
@@ -227,14 +236,6 @@ impl Knocks {
         if let Ok(id) = RoomId::parse(room) {
             self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
         }
-    }
-}
-
-struct AbortOnDrop(JoinHandle<()>);
-
-impl Drop for AbortOnDrop {
-    fn drop(&mut self) {
-        self.0.abort();
     }
 }
 
@@ -339,18 +340,6 @@ fn parse_via(via: &[Arc<str>]) -> Vec<OwnedServerName> {
     via.iter().filter_map(|server| ServerName::parse(&**server).ok()).collect()
 }
 
-fn get_room(ctx: &Ctx, client: &Client, room: &str) -> Option<Room> {
-    let room = RoomId::parse(room).ok().and_then(|id| client.get_room(&id));
-    if room.is_none() {
-        ctx.error(msg!("Unknown room"), problem!(tr!("you aren't in this room")));
-    }
-    room
-}
-
-fn parse_user(ctx: &Ctx, user: &str) -> Option<OwnedUserId> {
-    UserId::parse(user).inspect_err(|err| ctx.report(problem!(tr!("{user} isn't a user ID: {reason}", user, reason = err)))).ok()
-}
-
 /// Watches the rooms the user knocked on, reporting when the knock is accepted (an invite
 /// arrives) or denied (kicked or banned).
 fn watch_answers(ctx: Arc<Ctx>, client: Client, pending: Arc<Mutex<HashMap<OwnedRoomId, Arc<str>>>>) -> Task {
@@ -380,7 +369,7 @@ fn watch_answers(ctx: Arc<Ctx>, client: Client, pending: Arc<Mutex<HashMap<Owned
                     ctx.emit(Event::Knock(KnockUpdate::Answered { room: Arc::from(id.as_str()), name, accepted }));
                 }
             }
-            if updates.recv().await.is_err() {
+            if let Err(tokio::sync::broadcast::error::RecvError::Closed) = updates.recv().await {
                 break;
             }
         }

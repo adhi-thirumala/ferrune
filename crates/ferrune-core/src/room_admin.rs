@@ -13,7 +13,7 @@ use matrix_sdk::{
         EventId, OwnedUserId, RoomId, UserId,
         events::{
             AnySyncStateEvent,
-            room::{member::MembershipState, power_levels::UserPowerLevel},
+            room::{member::MembershipState, power_levels::{RoomPowerLevels, RoomPowerLevelsSource, UserPowerLevel}},
         },
         profile::{AvatarUrl, DisplayName},
     },
@@ -204,11 +204,11 @@ pub(crate) fn command(ctx: &Arc<Ctx>, client: &Client, command: Command) -> Opti
     None
 }
 
-fn parse_user(ctx: &Ctx, user: &str) -> Option<OwnedUserId> {
+pub(crate) fn parse_user(ctx: &Ctx, user: &str) -> Option<OwnedUserId> {
     UserId::parse(user).inspect_err(|err| ctx.report(problem!(tr!("{user} isn't a user ID: {reason}", user, reason = err)))).ok()
 }
 
-fn joined(ctx: &Ctx, client: &Client, room: &str) -> Option<Room> {
+pub(crate) fn joined(ctx: &Ctx, client: &Client, room: &str) -> Option<Room> {
     let room = RoomId::parse(room).ok().and_then(|id| client.get_room(&id));
     if room.is_none() {
         ctx.error(msg!("Unknown room"), problem!(tr!("you aren't in this room")));
@@ -261,13 +261,25 @@ async fn members(ctx: &Ctx, room: &Room) {
     ctx.emit(Event::RoomMembers { room: Arc::from(room.room_id().as_str()), members: members.into() });
 }
 
+/// The SDK reports InsufficientData for either missing creators or a missing
+/// power-level event. Only the latter has a defined authorization default.
+pub(crate) async fn power_levels(room: &Room) -> Option<RoomPowerLevels> {
+    match room.power_levels().await {
+        Ok(levels) => Some(levels),
+        Err(matrix_sdk_base::Error::InsufficientData) => Some(RoomPowerLevels::new(
+            RoomPowerLevelsSource::None, &room.clone_info().room_version_rules_or_default().authorization, room.creators()?,
+        )),
+        Err(_) => None,
+    }
+}
+
 pub(crate) async fn user_info(ctx: &Ctx, room: &Room, user: OwnedUserId) {
     let member: Option<SdkMember> = match room.get_member(&user).await {
         Ok(member) => member,
         Err(err) => return ctx.error(msg!("Couldn't load the user"), err),
     };
     let own = room.own_user_id();
-    let power = room.power_levels().await.ok();
+    let power = power_levels(room).await;
     let client = room.client();
     let verified = match client.encryption().get_user_identity(&user).await {
         Ok(Some(identity)) => Some(identity.is_verified()),
@@ -308,4 +320,18 @@ pub(crate) async fn user_info(ctx: &Ctx, room: &Room, user: OwnedUserId) {
         own_power: power_of(own),
         can_change_role: power.as_ref().is_some_and(|p| p.user_can_change_user_power_level(own, &user)),
     }));
+}
+
+#[tokio::test]
+async fn a_known_creator_has_moderation_power_without_a_power_levels_event() {
+    let (_server, room) = crate::engine::test_room(vec![serde_json::json!({
+        "type": "m.room.create", "sender": "@ann:x", "event_id": "$create", "state_key": "", "origin_server_ts": 1,
+        "content": {"creator": "@ann:x", "room_version": "10"}
+    })]).await;
+    let creator = room.own_user_id();
+    let levels = power_levels(&room).await.unwrap();
+    assert!(levels.user_can_redact_event_of_other(creator));
+    assert!(levels.user_can_send_state(creator, ruma::events::StateEventType::SpaceChild));
+    let (_server, unknown) = crate::engine::test_room(Vec::new()).await;
+    assert!(power_levels(&unknown).await.is_none());
 }

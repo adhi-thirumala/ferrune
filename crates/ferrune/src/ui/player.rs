@@ -328,6 +328,17 @@ fn start(s: &mut State, track: &Track, place: Place) {
     refresh(s);
 }
 
+/// Draft keys are scoped to a view; no position belongs to the next recording there.
+pub fn forget_draft(s: &mut State, view: &str) {
+    let Some(player) = state(s) else { return };
+    let key = format!("draft-{view}");
+    if player.current.as_ref().is_some_and(|current| *current.track.key == key) {
+        player.current = None;
+    }
+    player.positions.remove(key.as_str());
+    player.failed.remove(key.as_str());
+}
+
 /// Stops whatever plays; it continues from there when played again.
 pub fn stop(s: &mut State) {
     refresh(s);
@@ -508,11 +519,8 @@ fn refresh(s: &mut State) {
 
 /// Timeline rows are only rebuilt when their view's version changes.
 fn redraw_rows(s: &mut State) {
-    let Some(session) = s.session_mut() else { return };
-    let Some(room) = &mut session.room else { return };
-    room.version += 1;
-    if let Some(thread) = &mut room.right.thread {
-        thread.version += 1;
+    if let Some(session) = s.session_mut() {
+        session.redraw_rows();
     }
 }
 
@@ -609,7 +617,6 @@ fn audio_controls(state: &PlayerState, t: &Theme, id: &str, track: &Track, media
         .child(row().gap(12.0).center_y().child(seek_bar(&t.kit(), id, track, &status)).child(clock(t, &status, 76.0)))
 }
 
-/// A round play or pause button.
 fn play_button(t: &Theme, id: &str, track: &Track, status: &Status, place: Place) -> El {
     let (glyph, label) = if status.playing { (&icons::PAUSE_SOLID, tr!("Pause")) } else { (&icons::PLAY_SOLID, tr!("Play")) };
     let track = track.clone();

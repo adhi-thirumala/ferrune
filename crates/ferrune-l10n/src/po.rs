@@ -189,7 +189,6 @@ pub fn parse(source: &str) -> Result<Vec<Entry>, Invalid> {
     Ok(entries)
 }
 
-/// The text of a quoted string.
 fn unquote(quoted: &str) -> Result<String, String> {
     let inner = quoted.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')).ok_or("expected a quoted string")?;
     let mut out = String::with_capacity(inner.len());

@@ -118,3 +118,26 @@ fn encrypted_call_with_screen_share() {
     b.send(Command::LeaveCall);
     b.wait("Bob's call ended", |m| (m.calls_ended > 0 && m.call.is_none()).then_some(()));
 }
+
+#[test]
+#[ignore = "needs the call stack"]
+fn a_rapid_switch_back_does_not_lose_the_new_membership() {
+    let alice = User::register("alice");
+    let mut a = Device::login("alice", &alice);
+    let room = |a: &mut Device, name| support::navigate(a, Command::CreateRoom(support::new_room(name)));
+    let first = room(&mut a, "First");
+    let other = room(&mut a, "Other");
+    let join = |room| Command::JoinCall { room, camera: false };
+    a.send(join(first.clone()));
+    a.wait("first call", |m| m.call.as_ref().filter(|c| c.phase == CallPhase::Connected).map(drop));
+    a.send(join(other));
+    a.send(join(first.clone()));
+    a.wait("rejoined first call", |m| {
+        m.call.as_ref().filter(|c| m.calls_ended > 0 && c.room == first && c.phase == CallPhase::Connected).map(drop)
+    });
+    a.send(Command::ListScreenSources);
+    a.wait("the active call is responsive", |m| m.screen_sources.as_ref().map(drop));
+    assert!(a.model.call.as_ref().is_some_and(|c| c.room == first && c.participants.iter().any(|p| p.local)));
+    a.send(Command::LeaveCall);
+    a.wait("new call ended", |m| m.call.is_none().then_some(()));
+}

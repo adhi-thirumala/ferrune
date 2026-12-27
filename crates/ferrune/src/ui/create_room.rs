@@ -68,7 +68,6 @@ pub struct Explore {
     pub servers: Vec<String>,
     /// Third-party network instances the homeserver offers.
     pub networks: Box<[DirectoryNetwork]>,
-    /// Which dropdown is open.
     pub menu: Option<ExploreMenu>,
     /// The add-server input, when the user chose to add one.
     pub add_server: Option<TextEdit>,
@@ -210,7 +209,9 @@ pub fn open_invite_room(s: &mut State, room: Arc<str>) {
 }
 
 pub fn open_explore(s: &mut State) {
-    let servers = s.desktop.prefs.directory_servers.clone();
+    let own = s.session().and_then(|session| own_server(&session.account.user_id));
+    let servers = s.desktop.prefs.directory_servers.iter()
+        .filter(|server| !builtin_server(server, own.as_deref())).cloned().collect();
     set(
         s,
         Some(RoomDialog::Explore(Explore {
@@ -391,7 +392,6 @@ fn create(t: &Theme, form: &CreateForm) -> Dialog {
     Dialog::new("create-room", title).child(body.child(row().justify_end().pt(8.0).child(submit)))
 }
 
-/// One option of the create dialog's join rule radio group.
 fn join_rule_option(t: &Theme, key: &str, label: &str, help: Option<&str>, rule: JoinRule, current: JoinRule, busy: bool) -> El {
     let selected = current == rule;
     let ring = el()
@@ -554,24 +554,21 @@ fn add_server(s: &mut State, tx: &mut Tx) {
             return;
         };
         let name = server.to_string();
-        if !explore.servers.contains(&name) && !builtin_server(&name, own.as_deref()) {
+        let save = !builtin_server(&name, own.as_deref()) && !explore.servers.contains(&name);
+        if save {
             explore.servers.push(name.clone());
         }
-        explore.server = Some(name.clone());
+        explore.server = (own.as_deref() != Some(&name)).then(|| name.clone());
         explore.network = RoomNetworkChoice::Matrix;
         explore.menu = None;
         explore.add_server = None;
         explore.add_error = None;
-        Some(name)
+        save.then_some(name)
     };
     if let Some(name) = added {
-        s.desktop.update(|prefs| {
-            if !prefs.directory_servers.contains(&name) {
-                prefs.directory_servers.push(name);
-            }
-        }, tx);
-        explore_search(s, None);
+        s.desktop.update(|prefs| prefs.directory_servers.push(name), tx);
     }
+    explore_search(s, None);
 }
 
 fn remove_server(s: &mut State, tx: &mut Tx, server: &str) {
@@ -629,39 +626,26 @@ fn server_menu(t: &Theme, explore: &Explore, own: Option<&str>) -> El {
             &own_label(own),
             matrix && explore.server.is_none(),
             |s: &mut State, _: &mut Tx| select_server(s, None),
-        ))
-        .child(menu_row(
+        ));
+    if own != Some("matrix.org") {
+        panel = panel.child(menu_row(
             t,
             "explore-server-matrix-org".into(),
             "matrix.org",
             matrix && explore.server.as_deref() == Some("matrix.org"),
             |s: &mut State, _: &mut Tx| select_server(s, Some("matrix.org".into())),
         ));
+    }
     for server in &explore.servers {
         let selected = matrix && explore.server.as_deref() == Some(server.as_str());
         let name = server.clone();
         let select = server.clone();
         panel = panel.child(
-            row()
-                .key(format!("explore-server-{server}"))
-                .role("menuitemradio")
-                .label(server.as_str())
-                .checked(selected)
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .px(10.0)
-                .py(8.0)
-                .gap(8.0)
-                .center_y()
-                .radius(8.0)
-                .hover_fill(t.bg_tertiary_hovered)
-                .child(text(server.as_str()).font(font::BODY_MD).color(t.text_primary).grow(1.0).shrink().truncate())
-                .children(selected.then(|| icon(&icons::CHECK, 16.0).color(t.icon_accent)))
+            menu_row(t, format!("explore-server-{server}"), server, selected, move |s, _| select_server(s, Some(select.clone())))
                 .child(
                     icon_button(t, &format!("explore-remove-server-{server}"), &icons::CLOSE, tr!("Remove server"), 24.0)
                         .on_press(move |s: &mut State, tx: &mut Tx| remove_server(s, tx, &name)),
-                )
-                .on_press(move |s: &mut State| select_server(s, Some(select.clone()))),
+                ),
         );
     }
     panel = panel
@@ -942,4 +926,20 @@ fn moderate(t: &Theme, user: &Arc<str>, name: &str, action: Moderation, reason: 
                 .child(submit),
         );
     Dialog::new("moderate", title).child(content)
+}
+
+#[test]
+fn directory_builtins_are_selected_without_saving_duplicate_servers() {
+    let mut s = State::new(None, crate::desktop::Desktop::new(rune::prefs::Prefs::memory(), "logs".into()));
+    crate::ui::scenes::home(&mut s);
+    open_explore(&mut s);
+    for (name, expected) in [("matrix.org", Some("matrix.org")), ("example.org", None), ("other.org", Some("other.org"))] {
+        explore_mut(&mut s).unwrap().add_server = Some(TextEdit::new(name));
+        add_server(&mut s, &mut Tx::default());
+        assert_eq!(explore_mut(&mut s).unwrap().server.as_deref(), expected);
+    }
+    assert_eq!(s.desktop.prefs.directory_servers, ["other.org"]);
+    s.desktop.prefs.directory_servers.extend(["example.org".into(), "matrix.org".into()]);
+    open_explore(&mut s);
+    assert_eq!(explore_mut(&mut s).unwrap().servers, ["other.org"]);
 }

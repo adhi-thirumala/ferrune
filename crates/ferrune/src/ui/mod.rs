@@ -352,3 +352,13 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         _ => navigate::on_key(s, key, tx),
     }
 }
+
+#[cfg(test)]
+fn settle(rt: &mut rune::Runtime<State>) {
+    for _ in 0..600 {
+        if !rt.frame(1.0 / 60.0) {
+            return;
+        }
+    }
+    panic!("the view never came to rest");
+}

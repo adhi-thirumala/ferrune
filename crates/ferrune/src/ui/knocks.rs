@@ -132,7 +132,6 @@ pub fn ask(s: &mut State, address: Arc<str>, name: Arc<str>, via: Box<[Arc<str>]
     }
 }
 
-/// How a join rule is labelled in previews and directory results.
 pub fn join_rule_label(rule: JoinRule) -> Msg {
     match rule {
         JoinRule::Public => msg!("Public"),
@@ -180,53 +179,30 @@ pub fn preview(s: &State, session: &Session, t: &Theme) -> Option<El> {
         )
         .children(preview.alias.as_ref().map(|alias| text(alias.as_ref()).font(font::BODY_SM).color(t.text_secondary)))
         .child(text(details).font(font::BODY_SM).color(t.text_secondary));
+    let explanation = |message: &str| text(message).font(font::BODY_MD).color(t.text_secondary).wrap().align(rune::Align::Center);
     if let Some(topic) = &preview.topic {
         body = body.child(text(topic.as_ref()).font(font::BODY_MD).color(t.text_secondary).wrap().align(rune::Align::Center));
     }
     body = if preview.knocked {
         let id = preview.id.clone();
         body.child(text(tr!("Request to join sent")).font(font::HEADING_SM).color(t.text_primary))
-            .child(
-                text(tr!("An admin will need to approve your request before you can join."))
-                    .font(font::BODY_MD)
-                    .color(t.text_secondary)
-                    .wrap()
-                    .align(rune::Align::Center),
-            )
+            .child(explanation(tr!("An admin will need to approve your request before you can join.")))
             .child(button(t, "knocks-preview-cancel", tr!("Cancel request"), Kind::Secondary, true).on_press(move |s: &mut State| {
                 s.send(Command::Knock(KnockRequest::Cancel { room: id.clone() }));
                 dismiss_preview(s);
             }))
     } else if preview.invited {
         let id = preview.id.clone();
-        body.child(
-            text(tr!("You've been invited to this room."))
-                .font(font::BODY_MD)
-                .color(t.text_secondary)
-                .wrap()
-                .align(rune::Align::Center),
-        )
+        body.child(explanation(tr!("You've been invited to this room.")))
         .child(
             button(t, "knocks-preview-invite", tr!("View invitation"), Kind::Primary, true)
                 .on_press(move |s: &mut State, _: &mut Tx| open_room_now(s, id.clone())),
         )
     } else if preview.banned {
-        body.child(
-            text(tr!("You've been banned from this room."))
-                .font(font::BODY_MD)
-                .color(t.text_secondary)
-                .wrap()
-                .align(rune::Align::Center),
-        )
+        body.child(explanation(tr!("You've been banned from this room.")))
     } else if preview.can_knock {
         let (address, name, via) = (preview.address.clone(), preview.name.clone(), preview.via.clone());
-        body.child(
-            text(tr!("This room requires approval to join."))
-                .font(font::BODY_MD)
-                .color(t.text_secondary)
-                .wrap()
-                .align(rune::Align::Center),
-        )
+        body.child(explanation(tr!("This room requires approval to join.")))
         .child(
             button(t, "knocks-preview-ask", tr!("Ask to join"), Kind::Primary, true)
                 .on_press(move |s: &mut State| ask(s, address.clone(), name.clone(), via.clone())),
@@ -237,13 +213,7 @@ pub fn preview(s: &State, session: &Session, t: &Theme) -> Option<El> {
             s.send(Command::JoinByAddress { address: address.to_string(), via: via.clone() });
         }))
     } else {
-        body.child(
-            text(tr!("You can't join this room without an invite."))
-                .font(font::BODY_MD)
-                .color(t.text_secondary)
-                .wrap()
-                .align(rune::Align::Center),
-        )
+        body.child(explanation(tr!("You can't join this room without an invite.")))
     };
     Some(
         col()
@@ -271,7 +241,8 @@ pub fn banner(_s: &State, session: &Session, t: &Theme, view: &RoomView) -> Opti
     if state.room.as_deref() != Some(&*view.id) || state.requests.is_empty() {
         return None;
     }
-    if view.details.as_ref().is_some_and(|details| !details.perms.invite) {
+    let perms = view.details.as_ref()?.perms;
+    if !perms.invite {
         return None;
     }
     let requests = &state.requests;
@@ -281,7 +252,6 @@ pub fn banner(_s: &State, session: &Session, t: &Theme, view: &RoomView) -> Opti
     } else {
         trn!("{n} people want to join", "{n} people want to join", requests.len())
     };
-    let (room, approve_user, deny_user) = (view.id.clone(), first.user_id.clone(), first.user_id.clone());
     let mut content = col()
         .grow(1.0)
         .shrink()
@@ -290,17 +260,13 @@ pub fn banner(_s: &State, session: &Session, t: &Theme, view: &RoomView) -> Opti
     if let Some(reason) = &first.reason {
         content = content.child(text(format!("“{reason}”")).font(font::BODY_SM).color(t.text_secondary).truncate());
     }
-    let mut actions = row().gap(8.0).center_y().child(
-        button(t, "knocks-approve", tr!("Approve"), Kind::Primary, false).on_press(move |s: &mut State| {
-            s.send(Command::Knock(KnockRequest::Approve { room: room.clone(), user: approve_user.clone() }));
-        }),
-    );
-    let room = view.id.clone();
-    actions = actions.child(
-        button(t, "knocks-deny", tr!("Deny"), Kind::Secondary, false).on_press(move |s: &mut State| {
-            s.send(Command::Knock(KnockRequest::Deny { room: room.clone(), user: deny_user.clone(), ban: false }));
-        }),
-    );
+    let mut actions = row().gap(8.0).center_y()
+        .child(request_action(t, "knocks-approve", tr!("Approve"), Kind::Primary, view, first, |room, user| KnockRequest::Approve { room, user }));
+    if perms.kick {
+        actions = actions.child(request_action(t, "knocks-deny", tr!("Deny"), Kind::Secondary, view, first, |room, user| {
+            KnockRequest::Deny { room, user, ban: false }
+        }));
+    }
     actions = actions.child(
         button(t, "knocks-view-all", tr!("View all"), Kind::Tertiary, false).on_press(|s: &mut State| {
             if let Some(session) = s.session_mut() {
@@ -317,14 +283,10 @@ pub fn banner(_s: &State, session: &Session, t: &Theme, view: &RoomView) -> Opti
             .center_y()
             .fill(t.bg_canvas)
             .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
-            .child(el_icon(t))
+            .child(icon(&icons::ASK_TO_JOIN, 20.0).color(t.icon_secondary))
             .child(content)
             .child(actions),
     )
-}
-
-fn el_icon(t: &Theme) -> El {
-    icon(&icons::ASK_TO_JOIN, 20.0).color(t.icon_secondary)
 }
 
 /// The feature's dialogs and menus, above the window.
@@ -365,11 +327,7 @@ fn prompt_dialog(t: &Theme, prompt: &KnockPrompt, layer: &mut Vec<El>) {
                 .gap(12.0)
                 .justify_end()
                 .pt(8.0)
-                .child(button(t, "knock-cancel", tr!("Cancel"), Kind::Secondary, true).on_press(|s: &mut State| {
-                    if let Some(session) = s.session_mut() {
-                        session.features.knocks.prompt = None;
-                    }
-                }))
+                    .child(button(t, "knock-cancel", tr!("Cancel"), Kind::Secondary, true).on_press(close_prompt))
                 .child(send),
         );
     Dialog::new("knock-prompt", tr!("Ask to join {name}", name = prompt.name.as_ref()))
@@ -377,13 +335,15 @@ fn prompt_dialog(t: &Theme, prompt: &KnockPrompt, layer: &mut Vec<El>) {
         .body_padded(true)
         .width(480.0)
         .fit()
-        .on_close(|s: &mut State| {
-            if let Some(session) = s.session_mut() {
-                session.features.knocks.prompt = None;
-            }
-        })
+        .on_close(close_prompt)
         .child(body)
         .build(&t.kit(), layer);
+}
+
+fn close_prompt(s: &mut State) {
+    if let Some(session) = s.session_mut() {
+        session.features.knocks.prompt = None;
+    }
 }
 
 fn send_knock(s: &mut State) {
@@ -424,6 +384,16 @@ fn requests_dialog(s: &State, session: &Session, t: &Theme, room: &RoomView, lay
         .build(&t.kit(), layer);
 }
 
+fn request_action(
+    t: &Theme, key: &str, label: &str, kind: Kind, room: &RoomView, request: &JoinRequest,
+    action: fn(Arc<str>, Arc<str>) -> KnockRequest,
+) -> El {
+    let (id, user) = (room.id.clone(), request.user_id.clone());
+    button(t, key, label, kind, false).on_press(move |s: &mut State| {
+        s.send(Command::Knock(action(id.clone(), user.clone())));
+    })
+}
+
 fn request_row(
     s: &State,
     t: &Theme,
@@ -431,40 +401,14 @@ fn request_row(
     request: &JoinRequest,
     perms: ferrune_core::vm::Permissions,
 ) -> El {
-    let room_id = room.id.clone();
-    let mut actions = row().flex_wrap().gap(8.0);
-    if perms.invite {
-        let (id, user) = (room_id.clone(), request.user_id.clone());
-        actions = actions.child(
-            button(t, &format!("knock-approve-{}", request.user_id), tr!("Approve"), Kind::Primary, false).on_press(move |s: &mut State| {
-                s.send(Command::Knock(KnockRequest::Approve { room: id.clone(), user: user.clone() }));
-            }),
-        );
-    }
-    if perms.kick {
-        let (id, user) = (room_id.clone(), request.user_id.clone());
-        actions = actions.child(
-            button(t, &format!("knock-deny-{}", request.user_id), tr!("Deny"), Kind::Secondary, false).on_press(move |s: &mut State| {
-                s.send(Command::Knock(KnockRequest::Deny { room: id.clone(), user: user.clone(), ban: false }));
-            }),
-        );
-    }
-    if perms.ban {
-        let (id, user) = (room_id.clone(), request.user_id.clone());
-        actions = actions.child(
-            button(t, &format!("knock-ban-{}", request.user_id), tr!("Deny and ban"), Kind::Destructive, false).on_press(move |s: &mut State| {
-                s.send(Command::Knock(KnockRequest::Deny { room: id.clone(), user: user.clone(), ban: true }));
-            }),
-        );
-    }
-    if !request.seen {
-        let (id, user) = (room_id.clone(), request.user_id.clone());
-        actions = actions.child(
-            button(t, &format!("knock-seen-{}", request.user_id), tr!("Mark as seen"), Kind::Tertiary, false).on_press(move |s: &mut State| {
-                s.send(Command::Knock(KnockRequest::MarkSeen { room: id.clone(), user: user.clone() }));
-            }),
-        );
-    }
+    let action = |key: &str, label: &str, kind, build| {
+        request_action(t, &format!("knock-{key}-{}", request.user_id), label, kind, room, request, build)
+    };
+    let actions = row().flex_wrap().gap(8.0)
+        .children(perms.invite.then(|| action("approve", tr!("Approve"), Kind::Primary, |room, user| KnockRequest::Approve { room, user })))
+        .children(perms.kick.then(|| action("deny", tr!("Deny"), Kind::Secondary, |room, user| KnockRequest::Deny { room, user, ban: false })))
+        .children(perms.ban.then(|| action("ban", tr!("Deny and ban"), Kind::Destructive, |room, user| KnockRequest::Deny { room, user, ban: true })))
+        .children((!request.seen).then(|| action("seen", tr!("Mark as seen"), Kind::Tertiary, |room, user| KnockRequest::MarkSeen { room, user })));
     let mut meta = row()
         .gap(8.0)
         .center_y()
@@ -487,4 +431,20 @@ fn request_row(
         .center_y()
         .child(avatar(s, t, &request.user_id, &request.name, request.avatar.as_ref(), 40.0))
         .child(details)
+}
+
+#[test]
+fn inviting_does_not_grant_permission_to_deny_a_request() {
+    let mut s = State::new(None, crate::desktop::Desktop::new(rune::prefs::Prefs::memory(), "logs".into()));
+    crate::ui::scenes::SCENES.iter().find(|(name, _)| *name == "knocks-banner").unwrap().1(&mut s);
+    let perms = &mut s.room_mut().unwrap().details.as_mut().unwrap().perms;
+    perms.invite = true;
+    perms.kick = false;
+    let mut app = rune::Runtime::new(s, crate::ui::view, (1280.0, 820.0), rune::Env::default());
+    app.frame(0.0);
+    assert!(app.find("knocks-approve").is_some());
+    assert!(app.find("knocks-deny").is_none());
+    app.state.room_mut().unwrap().details.as_mut().unwrap().perms.kick = true;
+    app.frame(0.0);
+    assert!(app.find("knocks-deny").is_some());
 }

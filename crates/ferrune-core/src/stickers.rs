@@ -165,11 +165,13 @@ async fn send(timeline: &Timeline, sticker: &Sticker, reply_to: Option<&str>, th
     Ok(())
 }
 
+fn mxc(url: &str) -> Option<&str> {
+    let url = url.trim();
+    (url.starts_with("mxc://") && url.len() > 6).then_some(url)
+}
+
 fn sticker_content(sticker: &Sticker, reply_to: Option<&str>, thread_root: Option<&str>) -> Result<StickerEventContent, Problem> {
-    let url = sticker.url.trim();
-    if !url.starts_with("mxc://") || url.len() <= 6 {
-        return Err(problem!(tr!("the sticker has no valid image")));
-    }
+    let url = mxc(&sticker.url).ok_or_else(|| problem!(tr!("the sticker has no valid image")))?;
     let mut info = ImageInfo::new();
     info.width = sticker.width.filter(|w| *w > 0).and_then(|w| UInt::new(u64::from(w)));
     info.height = sticker.height.filter(|h| *h > 0).and_then(|h| UInt::new(u64::from(h)));
@@ -431,11 +433,8 @@ async fn load_packs(
     // The current room first, then its parent spaces (up the chain), then enabled rooms we
     // know about that aren't already in scope. Packs in the room and its spaces are offered
     // even when not enabled globally; packs from other rooms only when enabled.
-    let mut scope: Vec<(Room, bool)> = Vec::new();
-    let mut seen: BTreeSet<OwnedRoomId> = BTreeSet::new();
-    if seen.insert(room.room_id().to_owned()) {
-        scope.push((room.clone(), true));
-    }
+    let mut scope = vec![(room.clone(), true)];
+    let mut seen = BTreeSet::from([room.room_id().to_owned()]);
     let mut queue = VecDeque::from([room.clone()]);
     while let Some(child) = queue.pop_front() {
         let Ok(mut stream) = child.parent_spaces().await else { continue };
@@ -508,8 +507,7 @@ fn parse_pack(value: Option<&Value>, origin: PackOrigin) -> StickerPack {
     let avatar = meta
         .and_then(|pack| pack.get("avatar_url"))
         .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|url| url.starts_with("mxc://") && url.len() > 6)
+        .and_then(mxc)
         .map(MediaRef::preview);
     let attribution = meta
         .and_then(|pack| pack.get("attribution"))
@@ -568,10 +566,7 @@ fn parse_sticker(shortcode: &str, image: &Value) -> Option<Sticker> {
     if shortcode.is_empty() {
         return None;
     }
-    let url = image.get("url")?.as_str()?.trim();
-    if !url.starts_with("mxc://") || url.len() <= 6 {
-        return None;
-    }
+    let url = mxc(image.get("url")?.as_str()?)?;
     let body = image
         .get("body")
         .and_then(Value::as_str)
@@ -652,15 +647,6 @@ async fn room_pack_contents(
 ) -> BTreeMap<String, Value> {
     let mut legacy = state_store_pack_contents(room, ROOM_PACK_STATE_TYPE).await;
     let mut stable = state_store_pack_contents(room, STABLE_ROOM_PACK_STATE_TYPE).await;
-    {
-        let cache = cache.lock().unwrap_or_else(|err| err.into_inner());
-        if let Some(entries) = cache.legacy.get(room.room_id()) {
-            legacy.extend(entries.iter().map(|(key, content)| (key.clone(), content.clone())));
-        }
-        if let Some(entries) = cache.stable.get(room.room_id()) {
-            stable.extend(entries.iter().map(|(key, content)| (key.clone(), content.clone())));
-        }
-    }
     // Sliding sync only requests the stabilized `m.room.image_pack` state, so fetch the full
     // state once per room to pick up existing `im.ponies.room_emotes` packs; later changes
     // arrive through the state event handler above.
@@ -677,13 +663,9 @@ async fn room_pack_contents(
                     }
                     let Some(state_key) = event.get("state_key").and_then(Value::as_str) else { continue };
                     let content = event.get("content").cloned().unwrap_or(Value::Null);
-                    if kind == ROOM_PACK_STATE_TYPE {
-                        legacy.insert(state_key.to_owned(), content.clone());
-                        cache.legacy.entry(room.room_id().to_owned()).or_default().insert(state_key.to_owned(), content);
-                    } else {
-                        stable.insert(state_key.to_owned(), content.clone());
-                        cache.stable.entry(room.room_id().to_owned()).or_default().insert(state_key.to_owned(), content);
-                    }
+                    let map = if kind == ROOM_PACK_STATE_TYPE { &mut cache.legacy } else { &mut cache.stable };
+                    // Sync may already have delivered a newer value, including a removal.
+                    map.entry(room.room_id().to_owned()).or_default().entry(state_key.to_owned()).or_insert(content);
                 }
             }
             Err(err) => {
@@ -691,6 +673,13 @@ async fn room_pack_contents(
                 fetched.remove(room.room_id());
             }
         }
+    }
+    let cache = cache.lock().unwrap_or_else(|err| err.into_inner());
+    if let Some(entries) = cache.legacy.get(room.room_id()) {
+        legacy.extend(entries.clone());
+    }
+    if let Some(entries) = cache.stable.get(room.room_id()) {
+        stable.extend(entries.clone());
     }
     let mut out = stable;
     out.extend(legacy);
@@ -746,15 +735,34 @@ async fn write_account_data(client: &Client, event_type: &str, value: &Value) ->
     Ok(())
 }
 
-fn ensure_object<'a>(value: &'a mut Value, key: &str) -> &'a mut serde_json::Map<String, Value> {
-    if !value.is_object() {
-        *value = json!({});
+// The SDK account-data getter reads the last sync, which can predate our previous PUT.
+// Read the server while holding the write lock; only M_NOT_FOUND means a new document.
+async fn editable(client: &Client, event_type: &str) -> Result<Value, Problem> {
+    use ruma::api::{client::config::get_global_account_data, error::ErrorKind};
+    let user = client.user_id().expect("signed in").to_owned();
+    let request = get_global_account_data::v3::Request::new(user, event_type.to_owned().into());
+    let content: Value = match client.send(request).await {
+        Ok(response) => serde_json::from_str(response.account_data.json().get())?,
+        Err(err) if matches!(err.client_api_error_kind(), Some(ErrorKind::NotFound)) => return Ok(json!({})),
+        Err(err) => return Err(err.into()),
+    };
+    if !content.is_object() {
+        return Err(problem!(tr!("the sticker pack is malformed")));
     }
-    let map = value.as_object_mut().expect("an object");
-    if !map.get(key).is_some_and(Value::is_object) {
-        map.insert(key.to_owned(), json!({}));
+    Ok(content)
+}
+
+fn object<'a>(value: &'a mut Value, key: &str) -> Result<&'a mut serde_json::Map<String, Value>, Problem> {
+    value.as_object_mut().expect("checked account data").entry(key).or_insert_with(|| json!({}))
+        .as_object_mut().ok_or_else(|| problem!(tr!("the sticker pack is malformed")))
+}
+
+async fn check_available(client: &Client, shortcode: &str) -> Result<Value, Problem> {
+    let mut content = editable(client, OWN_PACK_TYPE).await?;
+    if object(&mut content, "images")?.contains_key(shortcode) {
+        return Err(problem!(tr!("the shortcode {shortcode} is already in use", shortcode)));
     }
-    map.get_mut(key).and_then(Value::as_object_mut).expect("an object")
+    Ok(content)
 }
 
 fn validate_shortcode(shortcode: &str) -> Result<String, Problem> {
@@ -762,8 +770,8 @@ fn validate_shortcode(shortcode: &str) -> Result<String, Problem> {
     if shortcode.is_empty() {
         return Err(problem!(tr!("a sticker needs a shortcode")));
     }
-    if shortcode.len() > 64 || shortcode.chars().any(|c| c.is_whitespace() || c == ':') {
-        return Err(problem!(tr!("shortcodes can't contain spaces or colons, or be longer than 64 characters")));
+    if shortcode.len() > 100 || !shortcode.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')) {
+        return Err(problem!(tr!("shortcodes can use up to 100 ASCII letters, digits, hyphens or underscores")));
     }
     Ok(shortcode.to_owned())
 }
@@ -775,7 +783,7 @@ fn sanitize_shortcode(input: &str, body: &str) -> String {
         if out.len() >= 32 {
             break;
         }
-        if c.is_alphanumeric() || c == '_' || c == '-' {
+        if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
             out.extend(c.to_lowercase());
         } else if !out.is_empty() && !out.ends_with('-') {
             out.push('-');
@@ -787,6 +795,7 @@ fn sanitize_shortcode(input: &str, body: &str) -> String {
 
 async fn add_own(client: &Client, path: &Path, shortcode: &str, body: &str) -> Result<Arc<str>, Problem> {
     let shortcode = validate_shortcode(shortcode)?;
+    check_available(client, &shortcode).await?;
     let bytes = tokio::fs::read(path).await?;
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     if mime.type_() != mime_guess::mime::IMAGE {
@@ -797,14 +806,8 @@ async fn add_own(client: &Client, path: &Path, shortcode: &str, body: &str) -> R
     let upload = client.media().upload(&mime, bytes, None).await?;
     let url = upload.content_uri.to_string();
 
-    let mut content = match read_account_data(client, OWN_PACK_TYPE).await {
-        Some(value @ Value::Object(_)) => value,
-        _ => json!({}),
-    };
-    let images = ensure_object(&mut content, "images");
-    if images.contains_key(&shortcode) {
-        return Err(problem!(tr!("the shortcode {shortcode} is already in use", shortcode)));
-    }
+    let mut content = check_available(client, &shortcode).await?;
+    let images = object(&mut content, "images")?;
     let body = body.trim();
     let body = if body.is_empty() { shortcode.as_str() } else { body };
     let mut info = serde_json::Map::new();
@@ -828,15 +831,9 @@ async fn add_own(client: &Client, path: &Path, shortcode: &str, body: &str) -> R
 }
 
 async fn add_from_sticker(client: &Client, sticker: &Sticker) -> Result<Arc<str>, Problem> {
-    let url = sticker.url.trim();
-    if !url.starts_with("mxc://") || url.len() <= 6 {
-        return Err(problem!(tr!("the sticker has no valid image")));
-    }
-    let mut content = match read_account_data(client, OWN_PACK_TYPE).await {
-        Some(value @ Value::Object(_)) => value,
-        _ => json!({}),
-    };
-    let images = ensure_object(&mut content, "images");
+    let url = mxc(&sticker.url).ok_or_else(|| problem!(tr!("the sticker has no valid image")))?;
+    let mut content = editable(client, OWN_PACK_TYPE).await?;
+    let images = object(&mut content, "images")?;
     let base = sanitize_shortcode(&sticker.shortcode, &sticker.body);
     let mut shortcode = base.clone();
     let mut suffix = 2;
@@ -871,12 +868,10 @@ async fn add_from_sticker(client: &Client, sticker: &Sticker) -> Result<Arc<str>
 }
 
 async fn edit_own(client: &Client, shortcode: &str, new_shortcode: &str, body: &str) -> Result<(), Problem> {
-    let new_shortcode = validate_shortcode(new_shortcode)?;
-    let mut content = match read_account_data(client, OWN_PACK_TYPE).await {
-        Some(value @ Value::Object(_)) => value,
-        _ => json!({}),
-    };
-    let images = ensure_object(&mut content, "images");
+    // Existing packs can contain legacy Unicode shortcodes. A description edit keeps the key.
+    let new_shortcode = if shortcode == new_shortcode { shortcode.to_owned() } else { validate_shortcode(new_shortcode)? };
+    let mut content = editable(client, OWN_PACK_TYPE).await?;
+    let images = object(&mut content, "images")?;
     let Some(mut image) = images.remove(shortcode) else {
         return Err(problem!(tr!("that sticker is no longer in your pack")));
     };
@@ -895,11 +890,8 @@ async fn edit_own(client: &Client, shortcode: &str, new_shortcode: &str, body: &
 }
 
 async fn remove_own(client: &Client, shortcode: &str) -> Result<(), Problem> {
-    let mut content = match read_account_data(client, OWN_PACK_TYPE).await {
-        Some(value @ Value::Object(_)) => value,
-        _ => json!({}),
-    };
-    let images = ensure_object(&mut content, "images");
+    let mut content = editable(client, OWN_PACK_TYPE).await?;
+    let images = object(&mut content, "images")?;
     if images.remove(shortcode).is_none() {
         return Ok(());
     }
@@ -911,11 +903,8 @@ async fn rename_pack(client: &Client, name: &str) -> Result<(), Problem> {
     if name.is_empty() {
         return Err(problem!(tr!("a pack needs a name")));
     }
-    let mut content = match read_account_data(client, OWN_PACK_TYPE).await {
-        Some(value @ Value::Object(_)) => value,
-        _ => json!({}),
-    };
-    let pack = ensure_object(&mut content, "pack");
+    let mut content = editable(client, OWN_PACK_TYPE).await?;
+    let pack = object(&mut content, "pack")?;
     pack.insert("display_name".into(), json!(name));
     write_account_data(client, OWN_PACK_TYPE, &content).await
 }
@@ -923,17 +912,12 @@ async fn rename_pack(client: &Client, name: &str) -> Result<(), Problem> {
 async fn set_room_pack_enabled(client: &Client, room: &str, state_key: &str, enabled: bool) -> Result<(), Problem> {
     let room_id = RoomId::parse(room).map_err(|_| problem!(tr!("unknown room")))?;
     for event_type in [ROOM_PACKS_TYPE, STABLE_ROOM_PACKS_TYPE] {
-        let mut content = match read_account_data(client, event_type).await {
-            Some(value @ Value::Object(_)) => value,
-            _ => json!({}),
-        };
-        let rooms = ensure_object(&mut content, "rooms");
+        let mut content = editable(client, event_type).await?;
+        let rooms = object(&mut content, "rooms")?;
         if enabled {
             let entry = rooms.entry(room_id.as_str().to_owned()).or_insert_with(|| json!({}));
-            if !entry.is_object() {
-                *entry = json!({});
-            }
-            entry.as_object_mut().expect("an object").insert(state_key.to_owned(), json!({}));
+            let keys = entry.as_object_mut().ok_or_else(|| problem!(tr!("the sticker pack is malformed")))?;
+            keys.entry(state_key).or_insert_with(|| json!({}));
         } else if let Some(Value::Object(keys)) = rooms.get_mut(room_id.as_str()) {
             keys.remove(state_key);
             if keys.is_empty() {
@@ -1027,6 +1011,65 @@ mod tests {
         assert!(thread_plain.relates_to.is_none());
     }
 
+    #[tokio::test]
+    async fn edits_read_the_last_put_without_sync_and_abort_on_read_failure() {
+        use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::{method, path, path_regex}};
+        let server = MockServer::start().await;
+        for (at, answer) in [
+            ("versions", json!({ "versions": ["v1.11"] })),
+            ("v3/login", json!({ "user_id": "@ann:x", "access_token": "token", "device_id": "DEVICE" })),
+        ] {
+            Mock::given(path(format!("/_matrix/client/{at}"))).respond_with(ResponseTemplate::new(200).set_body_json(answer)).mount(&server).await;
+        }
+        let client = Client::builder().homeserver_url(server.uri()).build().await.unwrap();
+        client.matrix_auth().login_username("ann", "password").await.unwrap();
+        let doc = Arc::new(Mutex::new(json!({"images": {"cat": {"url":"mxc://x/a"}}})));
+        let read = doc.clone();
+        Mock::given(method("GET")).and(path_regex(".*/account_data/.*")).respond_with(move |_: &Request| {
+            let value = read.lock().unwrap();
+            if value.is_null() { ResponseTemplate::new(403).set_body_json(json!({"errcode":"M_FORBIDDEN","error":"denied"})) }
+            else { ResponseTemplate::new(200).set_body_json(&*value) }
+        }).mount(&server).await;
+        let write = doc.clone();
+        Mock::given(method("PUT")).and(path_regex(".*/account_data/.*")).respond_with(move |req: &Request| {
+            *write.lock().unwrap() = req.body_json().unwrap();
+            ResponseTemplate::new(200).set_body_json(json!({}))
+        }).expect(2).mount(&server).await;
+        rename_pack(&client, "Pets").await.unwrap();
+        edit_own(&client, "cat", "kitty", "Cat").await.unwrap();
+        assert_eq!(doc.lock().unwrap()["pack"]["display_name"], "Pets");
+        let error = add_own(&client, Path::new("absent"), "kitty", "Cat").await.unwrap_err();
+        assert!(error.log.contains("already in use"));
+        for invalid in [json!([]), json!({"pack":false}), Value::Null] {
+            *doc.lock().unwrap() = invalid;
+            assert!(rename_pack(&client, "Other").await.is_err());
+        }
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn a_slow_initial_state_response_cannot_replace_a_synced_pack() {
+        use wiremock::{Mock, Request, ResponseTemplate, matchers::path_regex};
+
+        let (server, room) = crate::engine::test_room(Vec::new()).await;
+        let cache = Arc::new(Mutex::new(PackCache::default()));
+        let synced = cache.clone();
+        let id = room.room_id().to_owned();
+        Mock::given(path_regex(".*/state$")).respond_with(move |_: &Request| {
+            synced.lock().unwrap().legacy.entry(id.clone()).or_default().insert("cat".into(), json!({"name": "new"}));
+            ResponseTemplate::new(200).set_body_json(json!([
+                {"type": ROOM_PACK_STATE_TYPE, "state_key": "cat", "content": {"name": "old"}},
+                {"type": ROOM_PACK_STATE_TYPE, "state_key": "dog", "content": {"name": "other"}}
+            ]))
+        }).expect(1).mount(&server).await;
+        let mut fetched = HashSet::new();
+        for _ in 0..2 {
+            let contents = room_pack_contents(&room, &cache, &mut fetched).await;
+            assert_eq!(contents["cat"]["name"], "new");
+            assert_eq!(contents["dog"]["name"], "other");
+        }
+    }
+
     #[test]
     fn sanitizes_shortcodes() {
         assert_eq!(sanitize_shortcode("", "Party Parrot!"), "party-parrot");
@@ -1034,6 +1077,9 @@ mod tests {
         assert_eq!(sanitize_shortcode("", "!!!"), "sticker");
         assert!(validate_shortcode("").is_err());
         assert!(validate_shortcode("a b").is_err());
+        assert!(validate_shortcode(&"あ".repeat(22)).is_err());
+        assert!(validate_shortcode(&"a".repeat(101)).is_err());
+        assert!(validate_shortcode(&"a-9_".repeat(25)).is_ok());
         assert_eq!(validate_shortcode(" ok ").unwrap(), "ok");
     }
 }

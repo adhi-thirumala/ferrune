@@ -187,7 +187,6 @@ impl Verifier {
         }
     }
 
-    /// Asks `target` to verify.
     pub fn verify(&self, target: Target, setup: Setup) {
         let failed = msg!("Couldn't start the verification");
         let Some(mut answers) = self.slot.claim() else {
@@ -323,7 +322,6 @@ async fn incoming(ctx: Arc<Ctx>, slot: &Slot, client: Client, sender: &UserId, f
     });
 }
 
-/// Where a verification is.
 enum State {
     /// One side hasn't accepted the request yet.
     Requested,
@@ -351,13 +349,11 @@ enum Scan {
     NoCode(Problem),
 }
 
-/// Progress of the method in use.
 enum Progress {
     Qr(QrVerificationState),
     Sas(SasState),
 }
 
-/// How a verification ended.
 enum End {
     /// Nothing to tell the user.
     Quietly,

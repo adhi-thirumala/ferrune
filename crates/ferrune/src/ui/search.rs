@@ -4,7 +4,7 @@
 use std::{borrow::Cow, sync::Arc};
 
 use ferrune_core::{Command, Highlighted, Indexing, SearchHit, SearchQuery, SearchRequest, SearchUpdate};
-use ferrune_l10n::{language, tr, trn};
+use ferrune_l10n::{language, tr};
 use rune::{Cursor, El, Key, KeyEvent, ScrollPos, ScrollSpec, Span, TextEdit, Tx, col, el, icon, rich, row, text};
 
 use crate::{
@@ -31,7 +31,6 @@ pub struct SearchState {
     pub field: TextEdit,
     /// Search every room instead of the open one.
     pub everywhere: bool,
-    /// The search shows in a dialog.
     pub dialog: bool,
     /// The search `hits` answer, or will once `status` is no longer [`Status::Searching`].
     pub query: Option<SearchQuery>,
@@ -51,7 +50,6 @@ pub enum Status {
     Complete,
     /// Waiting for the first page; `hits` are still the previous search's.
     Searching,
-    /// More can be loaded.
     More,
     LoadingMore,
     Failed(String),
@@ -199,7 +197,6 @@ fn pick(s: &mut State, room: Arc<str>, event: Arc<str>, tx: &mut Tx) {
     }
 }
 
-/// The room header's search button.
 pub fn header_button(t: &Theme, view: &RoomView) -> Option<El> {
     if view.details.as_ref().is_none_or(|details| details.is_invite) {
         return None;
@@ -330,12 +327,7 @@ fn indexing_text(search: &SearchState, room: Option<&str>) -> String {
     }
     let total = search.indexing.total;
     let done = total.saturating_sub(search.indexing.rooms.len() as u32);
-    trn!(
-        "Still indexing older messages: {done} of {n} encrypted rooms done. More results may appear.",
-        "Still indexing older messages: {done} of {n} encrypted rooms done. More results may appear.",
-        total,
-        done
-    )
+    tr!("Still indexing older messages. Encrypted rooms indexed: {done} of {total}. More results may appear.", done, total)
 }
 
 fn scope(t: &Theme, label: &'static str, everywhere: bool, selected: bool) -> El {

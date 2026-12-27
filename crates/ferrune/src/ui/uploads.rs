@@ -70,6 +70,7 @@ pub fn staged(s: &mut State, view: Arc<str>, files: Vec<StagedFile>, limit: Opti
     let Some(session) = s.session_mut() else { return };
     match &mut session.features.composer.dialog {
         Some(ComposerDialog::Upload(uploads)) if uploads.view == view => {
+            uploads.limit = limit.or(uploads.limit);
             uploads.total += added.len();
             uploads.files.append(&mut added);
         }
@@ -309,8 +310,10 @@ mod tests {
         assert_eq!(shown(&mut s), None, "the room was left meanwhile");
 
         let mut tx = Tx::default();
-        staged(&mut s, id.into(), vec![file("a", 1), file("huge", 100), file("c", 1)], Some(10));
+        staged(&mut s, id.into(), vec![file("a", 1), file("huge", 100), file("c", 1)], None);
         staged(&mut s, id.into(), vec![file("d", 1)], Some(10));
+        let uploads = uploads_mut(&mut s).unwrap();
+        assert_eq!(uploads.too_large(&uploads.files[1].file), Some(10));
         uploads_mut(&mut s).expect("dialog").caption = TextEdit::new("for a only");
         upload(&mut s, false, &mut tx);
         assert_eq!(shown(&mut s), Some((3, "huge".into())));

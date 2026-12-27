@@ -16,7 +16,7 @@ use ferrune_core::{
     ActionRequest, ActionUpdate, AttachmentRequest, Command, EventSource, NewRoom, Upload, UploadSource,
     vm::{Content, MediaSize},
 };
-use support::{Device, User, text_of};
+use support::{Device, User, join, navigate, text_of};
 
 const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
@@ -32,21 +32,12 @@ fn new_room(name: &str, invite: &[&str]) -> NewRoom {
     }
 }
 
-/// Sends `command` and waits for the room it navigates to.
-fn navigate(device: &mut Device, command: Command) -> Arc<str> {
-    let seen = device.model.navigations.len();
-    device.send(command);
-    device.wait("navigation", |m| m.navigations.get(seen).cloned())
-}
-
 /// Creates an encrypted room inviting `users`, and has each of them join.
 fn room_with(alice: &mut Device, users: &mut [(&mut Device, &User)], name: &str) -> Arc<str> {
     let ids: Vec<&str> = users.iter().map(|(_, user)| user.id.as_str()).collect();
     let room = navigate(alice, Command::CreateRoom(new_room(name, &ids)));
     for (device, _) in users {
-        device.wait("invite", |m| m.summary(&room).filter(|r| r.is_invite).map(drop));
-        device.send(Command::JoinRoom(room.clone()));
-        device.wait("joined", |m| m.summary(&room).filter(|r| !r.is_invite).map(drop));
+        join(device, &room);
     }
     alice.send(Command::OpenRoom(room.clone()));
     alice.wait("room open", |m| m.room.as_ref().filter(|d| d.id == room && d.encrypted).map(drop));

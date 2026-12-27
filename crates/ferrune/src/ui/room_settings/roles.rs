@@ -64,9 +64,13 @@ fn role_name(level: i64) -> String {
         OWNER => tr!(ctx: "role", "Owner").to_owned(),
         ADMIN => tr!(ctx: "role", "Admin").to_owned(),
         MODERATOR => tr!(ctx: "role", "Moderator").to_owned(),
-        0 => tr!(ctx: "role", "Default").to_owned(),
         level => tr!(ctx: "role", "Custom ({level})", level),
     }
+}
+
+#[test]
+fn an_explicit_zero_outside_the_default_options_is_custom() {
+    assert_eq!(role_name(0), "Custom (0)");
 }
 
 /// Who may use a control that asks for `level`.

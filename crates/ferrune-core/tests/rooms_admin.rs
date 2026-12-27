@@ -10,32 +10,11 @@
 #[allow(dead_code)]
 mod support;
 
-use std::sync::Arc;
-
 use ferrune_core::{
     Command, JoinRule, Moderation, NewRoom, Role, RoomEdit, RoomNetworkChoice, RoomSettingsRequest, RoomTypeFilterChoice,
     vm::NotifyMode,
 };
-use support::{Device, User, text_of};
-
-fn new_room(name: &str) -> NewRoom {
-    NewRoom {
-        name: name.into(),
-        topic: String::new(),
-        join_rule: JoinRule::Invite,
-        encrypted: true,
-        space: false,
-        parent: None,
-        invite: Box::new([]),
-    }
-}
-
-/// Sends `command` and waits for the room it navigates to.
-fn navigate(device: &mut Device, command: Command) -> Arc<str> {
-    let seen = device.model.navigations.len();
-    device.send(command);
-    device.wait("navigation", |m| m.navigations.get(seen).cloned())
-}
+use support::{Device, User, join, navigate, new_room, text_of};
 
 #[test]
 #[ignore = "needs local homeserver"]
@@ -55,9 +34,7 @@ fn create_invite_join_moderate_and_configure() {
     assert!(details.perms.invite && details.perms.kick && details.perms.ban && details.perms.edit_details && details.perms.pin);
 
     a.send(Command::Invite { room: room.clone(), user: bob.id.as_str().into() });
-    b.wait("invite", |m| m.summary(&room).filter(|r| r.is_invite).map(drop));
-    b.send(Command::JoinRoom(room.clone()));
-    b.wait("joined", |m| m.summary(&room).filter(|r| !r.is_invite).map(drop));
+    join(&mut b, &room);
 
     a.send(Command::LoadMembers);
     let members = a.wait("both members", |m| m.members.get(&room).filter(|list| list.len() == 2 && !list[1].invited).cloned());
@@ -98,9 +75,7 @@ fn threads_and_pins() {
     let mut b = Device::login("bob", &bob);
 
     let room = navigate(&mut a, Command::CreateRoom(NewRoom { invite: Box::new([bob.id.as_str().into()]), ..new_room("Threads") }));
-    b.wait("invite", |m| m.summary(&room).filter(|r| r.is_invite).map(drop));
-    b.send(Command::JoinRoom(room.clone()));
-    b.wait("joined", |m| m.summary(&room).filter(|r| !r.is_invite).map(drop));
+    join(&mut b, &room);
 
     a.send(Command::OpenRoom(room.clone()));
     a.send(Command::Send { body: "Thread root".into(), reply_to: None, mentions: Box::new([]) });

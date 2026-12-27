@@ -89,7 +89,6 @@ pub fn field(t: &Theme, key: &str, edit: &TextEdit, placeholder: &str, style: Te
         .focus_within_ring(2.0, 0.0, t.border_focused)
 }
 
-/// A count or dot badge for unread state.
 pub fn badge(t: &Theme, count: u64, highlight: bool) -> El {
     let (fill, color) = if highlight { (t.bg_accent, t.text_on_solid) } else { (t.bg_subtle_primary, t.text_primary) };
     let label = if count > 99 { "99+".to_owned() } else { count.to_string() };

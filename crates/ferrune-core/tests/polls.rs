@@ -10,32 +10,13 @@
 #[allow(dead_code)]
 mod support;
 
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use ferrune_core::{
     Command, NewRoom, PollAnswerInput, PollRequest,
     vm::{Content, EventRow, Poll, TimelineRow},
 };
-use support::{Device, Model, User};
-
-fn new_room(name: &str) -> NewRoom {
-    NewRoom {
-        name: name.into(),
-        topic: String::new(),
-        join_rule: ferrune_core::JoinRule::Invite,
-        encrypted: true,
-        space: false,
-        parent: None,
-        invite: Box::new([]),
-    }
-}
-
-/// Sends `command` and waits for the room it navigates to.
-fn navigate(device: &mut Device, command: Command) -> Arc<str> {
-    let seen = device.model.navigations.len();
-    device.send(command);
-    device.wait("navigation", |m| m.navigations.get(seen).cloned())
-}
+use support::{Device, Model, User, join, navigate, new_room};
 
 fn poll_event<'a>(m: &'a Model, room: &str, question: &str) -> Option<&'a EventRow> {
     m.events(room).find(|event| matches!(&event.content, Content::Poll(poll) if &*poll.question == question))
@@ -60,9 +41,7 @@ fn polls_create_edit_vote_and_end() {
         &mut a,
         Command::CreateRoom(NewRoom { invite: Box::new([bob.id.as_str().into()]), ..new_room("Polls") }),
     );
-    b.wait("invite", |m| m.summary(&room).filter(|r| r.is_invite).map(drop));
-    b.send(Command::JoinRoom(room.clone()));
-    b.wait("joined", |m| m.summary(&room).filter(|r| !r.is_invite).map(drop));
+    join(&mut b, &room);
     a.send(Command::OpenRoom(room.clone()));
     b.send(Command::OpenRoom(room.clone()));
     a.wait("Alice's room open", |m| m.room.as_ref().filter(|d| d.id == room).map(drop));
@@ -108,10 +87,9 @@ fn polls_create_edit_vote_and_end() {
 
     // Bob votes Pizza.
     b.send(Command::Poll(PollRequest::Vote { event: event_id.clone(), answers: Box::new([pizza.clone()]) }));
-    let voted = b.wait("Bob's vote", |m| {
-        poll_in(m, &room, "Dinner?").filter(|p| p.total_votes == 1 && p.answers[0].votes == 1 && p.answers[0].mine).cloned()
+    b.wait("Bob's vote", |m| {
+        poll_in(m, &room, "Dinner?").filter(|p| p.total_votes == 1 && p.answers[0].votes == 1 && p.answers[0].mine).map(drop)
     });
-    assert_eq!(voted.answers[0].votes, 1);
     a.wait("Alice sees Bob's vote", |m| {
         poll_in(m, &room, "Dinner?")
             .filter(|p| p.total_votes == 1 && p.answers[0].votes == 1 && !p.answers[0].mine)

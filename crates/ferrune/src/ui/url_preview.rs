@@ -31,7 +31,6 @@ const SHOWN: usize = 2;
 const MAX_CACHED: usize = 512;
 /// Pixels asked for a preview thumbnail; Element asks for a 320px crop.
 const THUMB_PX: u32 = 320;
-/// Height of a preview's cover image.
 const IMAGE_H: f32 = 120.0;
 /// Widest a preview card grows.
 const CARD_W: f32 = 480.0;
@@ -117,7 +116,7 @@ pub fn apply(s: &mut State, update: PreviewUpdate, _tx: &mut Tx) {
     if refetch {
         clear_negatives(&mut session.features.url_previews.inner.borrow_mut());
     }
-    bump(session);
+    session.redraw_rows();
 }
 
 /// Drops negative answers so links a room refused while previews were off are asked for again.
@@ -125,16 +124,6 @@ fn clear_negatives(cache: &mut Cache) {
     cache.previews.retain(|_, preview| preview.is_some());
     cache.order.retain(|link| cache.previews.contains_key(link));
     cache.pending.clear();
-}
-
-/// Redraws the open room and thread, whose rows now have new previews.
-fn bump(session: &mut crate::app::Session) {
-    if let Some(room) = session.room.as_mut() {
-        room.version += 1;
-        if let Some(thread) = room.right.thread.as_deref_mut() {
-            thread.version += 1;
-        }
-    }
 }
 
 /// The previews of the links in a message, below its text.
@@ -317,7 +306,7 @@ fn card(s: &State, t: &Theme, event_id: &Arc<str>, index: usize, preview: &LinkP
 fn hide(s: &mut State, event: Arc<str>) {
     let Some(session) = s.session_mut() else { return };
     session.features.url_previews.inner.borrow_mut().hidden.insert(event);
-    bump(session);
+    session.redraw_rows();
 }
 
 fn set_expanded(s: &mut State, event: Arc<str>, expand: bool) {
@@ -330,7 +319,7 @@ fn set_expanded(s: &mut State, event: Arc<str>, expand: bool) {
             cache.expanded.remove(&event);
         }
     }
-    bump(session);
+    session.redraw_rows();
 }
 
 /// The per-room "URL previews" switch in the room info panel, with Element's explanation for
@@ -360,6 +349,6 @@ fn set_room_enabled(s: &mut State, enabled: bool) {
             clear_negatives(&mut cache);
         }
     }
-    bump(session);
+    session.redraw_rows();
     s.send(Command::UrlPreview(PreviewRequest::SetRoomEnabled { room, enabled }));
 }

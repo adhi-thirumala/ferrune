@@ -506,7 +506,7 @@ fn fence_around(text: &str, selection: Range<usize>) -> Option<(Range<usize>, Ra
             None => open = Some(start..at),
             Some(first) => {
                 let end = start + line.trim_end_matches('\n').len();
-                if first.start <= selection.start && selection.end <= end {
+                if first.start <= selection.start && selection.start <= end && selection.end <= at {
                     // The break before the closing fence goes with it.
                     return Some((first.clone(), start.saturating_sub(1).max(first.end)..end));
                 }
@@ -545,11 +545,33 @@ struct SourceLink {
 
 /// The Markdown link `selection` lies in.
 fn link_at(text: &str, selection: Range<usize>) -> Option<SourceLink> {
-    for (middle, _) in text.match_indices("](") {
-        let start = text[..middle].rfind('[')?;
-        let end = middle + text[middle..].find(')')? + 1;
-        if start <= selection.start && selection.end <= end {
-            return Some(SourceLink { range: start..end, text: text[start + 1..middle].to_owned(), url: text[middle + 2..end - 1].to_owned() });
+    let mut opens = Vec::new();
+    let mut escaped = false;
+    for (at, c) in text.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match c {
+            '\\' => escaped = true,
+            '[' => opens.push(at),
+            ']' => {
+                let Some(start) = opens.pop() else { continue };
+                if start > selection.start || !text[at..].starts_with("](") { continue; }
+                let address = &text[at + 2..];
+                let Some(len) = (if address.starts_with('<') {
+                    address.find(">)").map(|i| i + 1)
+                } else {
+                    address.find(')')
+                }) else { continue };
+                let end = at + 3 + len;
+                if selection.end <= end {
+                    let url = &address[..len];
+                    let url = url.strip_prefix('<').and_then(|s| s.strip_suffix('>')).unwrap_or(url);
+                    return Some(SourceLink { range: start..end, text: text[start + 1..at].to_owned(), url: url.to_owned() });
+                }
+            }
+            _ => {}
         }
     }
     None
@@ -607,7 +629,10 @@ pub fn set_link(edit: &mut TextEdit, range: Range<usize>, label: &str, url: Opti
 /// `address` as a link's URL: `https://` is added to a bare host name, as Element does.
 pub fn link_url(address: &str) -> String {
     let address = address.trim();
-    let has_scheme = address.split_once(':').is_some_and(|(scheme, _)| !scheme.is_empty() && scheme.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-')));
+    let has_scheme = address.split_once(':').is_some_and(|(scheme, _)| {
+        scheme.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+            && scheme.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+    });
     match (has_scheme, address.contains('@')) {
         (true, _) => address.to_owned(),
         (false, true) => format!("mailto:{address}"),
@@ -950,6 +975,8 @@ mod tests {
 
     #[test]
     fn code_blocks_fence_whole_lines() {
+        toggled("|```\nx\n```\n|next", Format::CodeBlock, "|x|\nnext");
+        assert!(fence_around("```\nx\n```\nnext", 10..10).is_none());
         both_ways("|let x;\nlet y;|", Format::CodeBlock, "```\n|let x;\nlet y;|\n```");
         toggled("|let x;\nlet y;|", Format::Code, "```\n|let x;\nlet y;|\n```");
         toggled("|", Format::CodeBlock, "```\n|\n```");
@@ -972,6 +999,13 @@ mod tests {
 
     #[test]
     fn links_are_made_changed_and_removed() {
+        assert_eq!(link_url("3dprinter:8080"), "https://3dprinter:8080");
+        assert_eq!(link_url("tel:123"), "tel:123");
+        for source in [r"foo](bar) [|x|](https://e.org)", r"[a\[|x|\]](https://e.org)"] {
+            let target = link_target(&marked(source));
+            assert_eq!(target.url.as_deref(), Some("https://e.org"));
+        }
+        assert_eq!(link_target(&marked(r"\[|x|](https://e.org)")).url, None);
         let mut edit = marked("see |the docs| now");
         let target = link_target(&edit);
         assert_eq!((target.text.as_str(), target.url.as_deref()), ("the docs", None));

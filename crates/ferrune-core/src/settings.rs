@@ -139,7 +139,6 @@ pub(crate) struct Settings {
 
 impl Settings {
     pub async fn start(ctx: Arc<Ctx>, client: Client) -> Self {
-        notifications::register_handler(&ctx, &client).await;
         let push = client.notification_settings().await;
         let tasks = [
             notifications::watch(ctx.clone(), push.clone()),
@@ -286,12 +285,7 @@ async fn run(ctx: &Arc<Ctx>, client: &Client, push: &NotificationSettings, reque
         SettingsRequest::ImportKeys { path, passphrase } => {
             match encryption.import_room_keys(path, &passphrase).await {
                 Ok(imported) => done(ctx, SettingsOp::ImportKeys, Ok(()), || {
-                    trn!(
-                        "Imported {n} of {total} room keys",
-                        "Imported {n} of {total} room keys",
-                        imported.imported_count,
-                        total = imported.total_count,
-                    )
+                    tr!("Room keys imported: {done} of {total}", done = imported.imported_count, total = imported.total_count)
                 }),
                 Err(err) => done(ctx, SettingsOp::ImportKeys, Err(err.to_string()), String::new),
             }
@@ -307,13 +301,7 @@ async fn finish_profile(ctx: &Arc<Ctx>, client: &Client, result: Result<(), Stri
     let ok = result.is_ok();
     done(ctx, SettingsOp::Profile, result, || notice.to_owned());
     if ok {
-        let account = Account {
-            user_id: client.user_id().map_or_else(|| Arc::from(""), |u| Arc::from(u.as_str())),
-            device_id: client.device_id().map_or_else(|| Arc::from(""), |d| Arc::from(d.as_str())),
-            display_name: None,
-            avatar: None,
-        };
-        load_profile(ctx.clone(), client.clone(), account).await;
+        load_profile(ctx.clone(), client.clone(), Account::identity(client)).await;
     }
 }
 

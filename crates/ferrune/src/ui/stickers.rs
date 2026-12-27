@@ -67,7 +67,6 @@ struct Picker {
     sections: Vec<Section>,
     /// Every visual row across all sections, for arrow-key navigation.
     rows: Vec<Vec<usize>>,
-    version: u64,
 }
 
 struct EditSticker {
@@ -82,6 +81,7 @@ struct Manage {
     view: Arc<str>,
     name: TextEdit,
     name_dirty: bool,
+    submitted: Option<(String, String)>,
     add_path: Option<PathBuf>,
     add_name: Option<Arc<str>>,
     add_shortcode: TextEdit,
@@ -180,7 +180,6 @@ impl StickerState {
                 picker.hovered = None;
             }
         }
-        picker.version += 1;
     }
 
     fn show_picker(&mut self, view: Arc<str>, thread_root: Option<Arc<str>>, reply_to: Option<Arc<str>>, anchor: String) {
@@ -195,12 +194,10 @@ impl StickerState {
             entries: Vec::new(),
             sections: Vec::new(),
             rows: Vec::new(),
-            version: 0,
         });
         self.refresh();
     }
 
-    /// Sets packs and recent stickers for headless scenes.
     pub(crate) fn preview_packs(&mut self, packs: Box<[StickerPack]>) {
         self.packs = packs;
         self.prune_recent();
@@ -230,8 +227,9 @@ pub fn apply(s: &mut State, update: StickerUpdate, _tx: &mut Tx) {
             state.prune_recent();
             if let Some(manage) = &mut state.manage {
                 if let Some(own) = state.packs.iter().find(|pack| pack.own)
-                    && !manage.name_dirty
+                    && (!manage.name_dirty || manage.name.text.trim() == own.name.as_ref())
                 {
+                    manage.name_dirty = false;
                     manage.name.replace_text(own.name.as_ref());
                 }
                 if let Some(editing) = &manage.editing {
@@ -247,8 +245,13 @@ pub fn apply(s: &mut State, update: StickerUpdate, _tx: &mut Tx) {
             }
             state.refresh();
         }
-        StickerUpdate::Added { shortcode: _ } => {
-            if let Some(manage) = &mut state.manage {
+        StickerUpdate::Added { shortcode } => {
+            if let Some(manage) = &mut state.manage
+                && manage.submitted.as_ref().is_some_and(|(code, body)| {
+                        code == shortcode.as_ref() && code == manage.add_shortcode.text.trim() && *body == manage.add_body.text.trim()
+                })
+            {
+                manage.submitted = None;
                 manage.add_path = None;
                 manage.add_name = None;
                 manage.add_shortcode.replace_text("");
@@ -420,10 +423,8 @@ fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
                         if let Some(entry) = picker.entries.get(index) {
                             tx.scroll_into_view(entry.key.clone());
                         }
-                        KeyAction::None
-                    } else {
-                        KeyAction::None
                     }
+                    KeyAction::None
                 }
                 Key::Enter => KeyAction::Pick(picker.selected),
                 Key::Escape => KeyAction::Close,
@@ -642,24 +643,26 @@ fn thumb(s: &State, t: &Theme, media: &MediaRef) -> El {
     tile
 }
 
+fn rename(s: &mut State) {
+    let Some(manage) = s.session().and_then(|session| session.features.stickers.manage.as_ref()) else { return };
+    let name = manage.name.text.trim();
+    if !name.is_empty() {
+        s.send(Command::Sticker(StickerRequest::RenamePack { name: name.to_owned() }));
+    }
+}
+
+fn changed(s: &mut State, _: &mut Tx) {
+    if let Some(manage) = s.session_mut().and_then(|session| session.features.stickers.manage.as_mut()) {
+        manage.submitted = None;
+    }
+}
+
 fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) -> Dialog {
     let own = state.packs.iter().find(|pack| pack.own);
     let current_name = own.map_or("My stickers", |pack| pack.name.as_ref());
     let name_ready = !manage.name.text.trim().is_empty() && manage.name.text.trim() != current_name;
-    let rename = if name_ready {
-        compound_button(t, "stickers-rename", tr!("Rename"), Kind::Secondary, false).on_press(|s: &mut State| {
-            let name = s
-                .session_mut()
-                .and_then(|session| session.features.stickers.manage.as_mut())
-                .map(|manage| {
-                    manage.name_dirty = false;
-                    manage.name.text.trim().to_owned()
-                })
-                .filter(|name| !name.is_empty());
-            if let Some(name) = name {
-                s.send(Command::Sticker(StickerRequest::RenamePack { name }));
-            }
-        })
+    let rename_button = if name_ready {
+        compound_button(t, "stickers-rename", tr!("Rename"), Kind::Secondary, false).on_press(rename)
     } else {
         button_disabled(t, "stickers-rename", tr!("Rename"), false)
     };
@@ -670,19 +673,7 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
                 manage.name_dirty = true;
             }
         })
-        .on_submit(|s: &mut State, _: &mut Tx| {
-            let name = s
-                .session_mut()
-                .and_then(|session| session.features.stickers.manage.as_mut())
-                .map(|manage| {
-                    manage.name_dirty = false;
-                    manage.name.text.trim().to_owned()
-                })
-                .filter(|name| !name.is_empty());
-            if let Some(name) = name {
-                s.send(Command::Sticker(StickerRequest::RenamePack { name }));
-            }
-        });
+        .on_submit(|s: &mut State, _: &mut Tx| rename(s));
 
     let add_ready = manage.add_path.is_some() && !manage.add_shortcode.text.trim().is_empty();
     let choose = compound_button(
@@ -699,6 +690,7 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
             Ok(Some(path)) => {
                 let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "sticker".into());
                 if let Some(manage) = s.session_mut().and_then(|session| session.features.stickers.manage.as_mut()) {
+                    manage.submitted = None;
                     manage.add_path = Some(path);
                     manage.add_name = Some(Arc::from(name.as_str()));
                     if manage.add_shortcode.text.trim().is_empty() {
@@ -707,7 +699,7 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
                 }
             }
             Ok(None) => {}
-            Err(err) => s.toast(tr!("Couldn't open the file chooser: {err}", err), true),
+            Err(err) => s.toast(tr!("Couldn't open the file chooser: {error}", error = err), true),
         });
     });
     let chosen = text(manage.add_name.as_deref().unwrap_or(tr!("No image chosen")))
@@ -720,13 +712,13 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
         .w(150.0)
         .on_edit_opt(|s: &mut State| {
             s.session_mut().and_then(|session| session.features.stickers.manage.as_mut()).map(|manage| &mut manage.add_shortcode)
-        });
+        }).on_input_change(changed);
     let body = field(t, "stickers-add-body", &manage.add_body, tr!("Description (optional)"), font::BODY_MD)
         .grow(1.0)
         .shrink()
         .on_edit_opt(|s: &mut State| {
             s.session_mut().and_then(|session| session.features.stickers.manage.as_mut()).map(|manage| &mut manage.add_body)
-        });
+        }).on_input_change(changed);
     let add = if add_ready {
         compound_button(t, "stickers-add-submit", tr!("Add sticker"), Kind::Primary, false).on_press(|s: &mut State| {
             let request = s
@@ -739,6 +731,7 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
                         return None;
                     }
                     let body = manage.add_body.text.trim().to_owned();
+                    manage.submitted = Some((shortcode.clone(), body.clone()));
                     Some(StickerRequest::AddOwn { path, shortcode, body })
                 });
             if let Some(request) = request {
@@ -772,7 +765,7 @@ fn manage_dialog(s: &State, t: &Theme, state: &StickerState, manage: &Manage) ->
     let my_section = col()
         .gap(12.0)
         .child(text(tr!("My stickers")).font(font::HEADING_SM).color(t.text_primary))
-        .child(row().gap(8.0).center_y().child(name_field).child(rename))
+        .child(row().gap(8.0).center_y().child(name_field).child(rename_button))
         .child(add_form)
         .child(list);
 
@@ -875,11 +868,11 @@ fn own_row(s: &State, t: &Theme, manage: &Manage, sticker: &Sticker) -> El {
                 .session_mut()
                 .and_then(|session| session.features.stickers.manage.as_mut())
                 .and_then(|manage| {
-                    let editing = manage.editing.take()?;
-                    let new_shortcode = editing.new_shortcode.text.trim().to_owned();
+                    let new_shortcode = manage.editing.as_ref()?.new_shortcode.text.trim().to_owned();
                     if new_shortcode.is_empty() {
                         return None;
                     }
+                    let editing = manage.editing.take()?;
                     let body = editing.body.text.trim().to_owned();
                     Some(StickerRequest::EditOwn { shortcode: editing.shortcode.to_string(), new_shortcode, body })
                 });
@@ -947,7 +940,7 @@ fn slug(name: &str) -> String {
         if out.len() >= 32 {
             break;
         }
-        if c.is_alphanumeric() || c == '_' || c == '-' {
+        if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
             out.extend(c.to_lowercase());
         } else if !out.is_empty() && !out.ends_with('-') {
             out.push('-');
@@ -965,5 +958,68 @@ pub fn layer(s: &State, session: &Session, t: &Theme, layer: &mut Vec<El>) {
     }
     if let Some(manage) = &state.manage {
         manage_dialog(s, t, state, manage).build(&t.kit(), layer);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Env, Key, KeyEvent, Mods, Runtime, a11y::{Action, ActionData}};
+
+    use super::*;
+    use crate::ui::{self, scenes::SCENES};
+
+    fn dialog() -> Runtime<State> {
+        let mut state = State::new(None, crate::desktop::Desktop::new(rune::prefs::Prefs::memory(), "logs".into()));
+        SCENES.iter().find(|(scene, _)| *scene == "stickers-manage").unwrap().1(&mut state);
+        let mut app = Runtime::new(state, ui::view, (1280.0, 900.0), Env::default());
+        app.frame(0.0);
+        app
+    }
+
+    fn form(s: &mut State) -> &mut Manage {
+        s.session_mut().unwrap().features.stickers.manage.as_mut().unwrap()
+    }
+
+    #[test]
+    fn a_completed_upload_does_not_clear_the_next_form() {
+        let mut app = dialog();
+        let manage = form(&mut app.state);
+        manage.add_path = Some("cat.png".into());
+        manage.add_shortcode = TextEdit::new("cat2");
+        app.frame(0.0);
+        assert!(app.accessibility_action("stickers-add-submit", Action::Click, None));
+        app.frame(0.0);
+        let edit = ActionData::Value("Next description".into());
+        assert!(app.accessibility_action("stickers-add-body", Action::SetValue, Some(edit)));
+        app.frame(0.0);
+        assert_eq!(form(&mut app.state).add_body.text, "Next description");
+        apply(&mut app.state, StickerUpdate::Added { shortcode: "cat2".into() }, &mut Tx::default());
+        assert_eq!(form(&mut app.state).add_body.text, "Next description");
+    }
+
+    #[test]
+    fn a_failed_rename_preserves_the_unsaved_name() {
+        let mut app = dialog();
+        let packs = app.state.session().unwrap().features.stickers.packs.clone();
+        app.click("stickers-pack-name");
+        app.key(KeyEvent { key: Key::Text("new".into()), mods: Mods::default() });
+        app.frame(0.0);
+        let typed = form(&mut app.state).name.text.clone();
+        assert!(typed.contains("new"));
+        app.click("stickers-rename");
+        apply(&mut app.state, StickerUpdate::Packs { room: None, packs }, &mut Tx::default());
+        assert_eq!(form(&mut app.state).name.text, typed);
+    }
+
+    #[test]
+    fn an_empty_shortcode_keeps_the_edited_description() {
+        let mut app = dialog();
+        app.click("sticker-edit-cat");
+        let edit = form(&mut app.state).editing.as_mut().unwrap();
+        edit.new_shortcode.clear();
+        edit.body = TextEdit::new("a tabby");
+        app.frame(0.0);
+        app.click("sticker-edit-save");
+        assert_eq!(form(&mut app.state).editing.as_ref().unwrap().body.text, "a tabby");
     }
 }

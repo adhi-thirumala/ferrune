@@ -425,7 +425,6 @@ fn open(s: &mut State, file: &SharedFile) {
     lightbox::show(s, file.media.clone(), file.kind == FileKind::Video, file.sender.clone(), file.sender_name.clone(), file.ts);
 }
 
-/// Opens the export dialog for the open room.
 pub fn open_export(s: &mut State) {
     let Some(session) = s.session_mut() else { return };
     let Some(room) = &session.room else { return };
@@ -647,7 +646,7 @@ fn start(s: &mut State, destination: PathBuf) {
 fn progress(t: &Theme, export: &Export, state: &ExportState) -> El {
     let (line, value) = match state {
         ExportState::Writing { done, total } => {
-            (tr!("Saved {done} of {total} events.", done, total), Some(*done as f32 / (*total).max(1) as f32))
+            (tr!("Events saved: {done} of {total}.", done, total), Some(*done as f32 / (*total).max(1) as f32))
         }
         ExportState::Reading { messages } => (tr!("Messages fetched so far: {messages}.", messages), None),
         _ => (String::new(), None),
@@ -753,7 +752,7 @@ mod tests {
     use rune::{Env, Runtime, a11y::Action};
 
     use super::*;
-    use crate::ui::navigate::scenes::{opened, rows, unread};
+    use crate::ui::{navigate::scenes::{opened, rows, unread}, settle};
 
     /// The app in the scene `name`, with no engine: tests play its part.
     fn scene(name: &str) -> State {
@@ -806,15 +805,6 @@ mod tests {
         assert_eq!(export_mut(&mut s).expect("still open").state, None);
         close_export(&mut s);
         assert!(export_mut(&mut s).is_none());
-    }
-
-    fn settle(rt: &mut Runtime<State>) {
-        for _ in 0..600 {
-            if !rt.frame(1.0 / 60.0) {
-                return;
-            }
-        }
-        panic!("the view never came to rest");
     }
 
     /// Whether the message `key` is within the message list's bounds.

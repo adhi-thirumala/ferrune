@@ -164,7 +164,7 @@ pub(super) async fn browse(ctx: Arc<Ctx>, room: Room, id: Arc<str>, mut requests
     let encrypted = room.latest_encryption_state().await.map_or(true, |state| !matches!(state, matrix_sdk::EncryptionState::NotEncrypted));
     let scope = if encrypted { Scope::Everything } else { Scope::ServerFiles };
 
-    let mut goal = Some(Goal::more(&files, FileTab::Media));
+    let mut goal = Goal::more(&files, FileTab::Media);
     let mut browser = Browser {
         rules: room.clone_info().room_version_rules_or_default(),
         names: Names::new(room.clone()),
@@ -179,46 +179,40 @@ pub(super) async fn browse(ctx: Arc<Ctx>, room: Room, id: Arc<str>, mut requests
         tokio::select! {
             tab = requests.recv() => {
                 let Some(tab) = tab else { return };
-                goal = Some(Goal::more(&browser.files, tab));
+                goal = Goal::more(&browser.files, tab);
                 let Some(walker) = walker.take() else { continue };
                 browser.files.state = FilesState::Loading;
                 walk = Some(step(walker));
             }
             (back, page) = async { walk.as_mut().expect("checked").await }, if walk.is_some() => {
                 walk = None;
-                let state = match (page, &mut goal) {
-                    (Ok(None), _) => FilesState::End,
-                    (Err(err), _) => {
+                let state = match page {
+                    Ok(None) => FilesState::End,
+                    Err(err) => {
                         warn!("couldn't load files: {err}");
                         FilesState::Failed(err.to_string().into())
                     }
-                    (Ok(Some(events)), goal) => {
+                    Ok(Some(events)) => {
                         for event in &events {
                             browser.event(event).await;
                         }
                         let oldest = events.last().and_then(|e| e.timestamp()).map(|ts| ts.0.into());
                         browser.files.searched_to = oldest.or(browser.files.searched_to);
-                        match goal {
-                            Some(goal) => {
-                                goal.budget = goal.budget.saturating_sub(events.len());
-                                let reached = match goal.until {
-                                    Until::Count(tab, count) => browser.files.tab(tab).len() >= count,
-                                    Until::Before(ts) => oldest.is_some_and(|oldest| oldest < ts),
-                                };
-                                match reached {
-                                    true => FilesState::Idle,
-                                    false if goal.budget == 0 => FilesState::Paused,
-                                    false => FilesState::Loading,
-                                }
-                            }
-                            None => FilesState::Idle,
+                        goal.budget = goal.budget.saturating_sub(events.len());
+                        let reached = match goal.until {
+                            Until::Count(tab, count) => browser.files.tab(tab).len() >= count,
+                            Until::Before(ts) => oldest.is_some_and(|oldest| oldest < ts),
+                        };
+                        match reached {
+                            true => FilesState::Idle,
+                            false if goal.budget == 0 => FilesState::Paused,
+                            false => FilesState::Loading,
                         }
                     }
                 };
                 if state == FilesState::Loading {
                     walk = Some(step(back));
                 } else {
-                    goal = None;
                     // Past the start there is nothing to ask for.
                     walker = (state != FilesState::End).then_some(back);
                 }
@@ -259,10 +253,10 @@ pub(super) async fn browse(ctx: Arc<Ctx>, room: Room, id: Arc<str>, mut requests
                 if missed {
                     // Walk again from the top, at least past the newest file listed.
                     browser.fold = Fold::default();
-                    goal = Some(match browser.newest() {
+                    goal = match browser.newest() {
                         Some(ts) => Goal { until: Until::Before(ts), budget: usize::MAX },
                         None => Goal::more(&browser.files, FileTab::Media),
-                    });
+                    };
                     walker = None;
                     walk = Some(step(Walker::new(room.clone(), scope)));
                     browser.files.state = FilesState::Loading;

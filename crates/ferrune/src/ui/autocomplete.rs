@@ -16,7 +16,6 @@ use crate::{
     },
 };
 
-/// Emoji suggestions shown at once.
 const EMOJI_LIMIT: usize = 8;
 /// Characters after `:` before emoji suggestions appear, as in Element.
 const EMOJI_MIN_QUERY: usize = 2;
@@ -85,7 +84,7 @@ pub fn refresh(s: &mut State, id: &str) {
         }
         Some((start, word)) if word.starts_with(':') && word[1..].chars().count() >= EMOJI_MIN_QUERY && !word[1..].contains(':') => {
             let query = &word[1..];
-            if view.autocomplete.as_ref().is_some_and(|ac| ac.start == start && ac.query == query) {
+            if view.autocomplete.as_ref().is_some_and(|ac| ac.start == start && ac.query == query && matches!(ac.suggestions, Suggestions::Emoji(_))) {
                 return;
             }
             let emoji = emoji_matches(&query.to_lowercase());
@@ -104,7 +103,7 @@ pub fn refresh(s: &mut State, id: &str) {
             } else {
                 commands::find(&query).filter(|command| edit.focus >= args && command.args.is_some()).map(Suggestions::Usage)
             };
-            let selected = view.autocomplete.as_ref().filter(|ac| ac.query == query).map_or(0, |ac| ac.selected);
+            let selected = view.autocomplete.as_ref().filter(|ac| ac.query == query && matches!(ac.suggestions, Suggestions::Commands(_))).map_or(0, |ac| ac.selected);
             view.autocomplete = suggestions.map(|suggestions| Autocomplete { start: 0, query, suggestions, selected });
             None
         }
@@ -163,7 +162,8 @@ pub fn accept(s: &mut State, id: &str, index: usize, tx: &mut Tx) {
         }
         Suggestions::Commands(commands) => {
             let Some(command) = commands.get(index) else { return };
-            view.composer.set_selection(range.start, range.end);
+            let commands::Input::Command { name, .. } = commands::parse(&view.composer.text) else { return };
+            view.composer.set_selection(0, 1 + name.len());
             view.composer.insert(&format!("/{} ", command.name));
         }
         Suggestions::Usage(_) => return,
@@ -318,6 +318,29 @@ mod tests {
 
     fn view(rt: &Runtime<State>) -> &RoomView {
         rt.state.session().and_then(|s| s.room.as_ref()).expect("home opens a room")
+    }
+
+    #[test]
+    fn completing_at_home_replaces_the_whole_command() {
+        let mut rt = room();
+        type_text(&mut rt, "/he");
+        press(&mut rt, Key::Home);
+        press(&mut rt, Key::Tab);
+        assert_eq!(view(&rt).composer.text, "/help ");
+    }
+
+    #[test]
+    fn replacing_a_command_by_an_emoji_query_changes_the_suggestions() {
+        let mut rt = room();
+        type_text(&mut rt, "/he");
+        let id = view(&rt).id.clone();
+        rt.update(|s, _| {
+            s.view_mut(&id).unwrap().composer.replace_text(":he");
+            refresh(s, &id);
+        });
+        press(&mut rt, Key::Tab);
+        let result = &view(&rt).composer.text;
+        assert!(emojis::get(result).is_some(), "{result}");
     }
 
     #[test]

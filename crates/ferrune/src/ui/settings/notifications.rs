@@ -75,11 +75,8 @@ pub(super) fn view(s: &State, data: &SettingsData, view: &SettingsView, t: &Them
 }
 
 fn ringtone_volume(t: &Theme, volume: u8, enabled: bool) -> El {
-    let test = if enabled {
-        button(t, "settings-ringtone-test", tr!("Test"), Kind::Secondary, false).on_press(|s: &mut State| crate::sounds::preview(s))
-    } else {
-        button(t, "settings-ringtone-test", tr!("Test"), Kind::Secondary, false).disabled(true)
-    };
+    let test = button(t, "settings-ringtone-test", tr!("Test"), Kind::Secondary, false);
+    let test = if enabled { test.on_press(crate::sounds::preview) } else { test.disabled(true) };
     row()
         .w_full()
         .py(8.0)

@@ -11,12 +11,12 @@
 #[allow(dead_code)]
 mod support;
 
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use ferrune_core::{
     Command, JoinRule, KnockRequest, NewRoom, RoomNetworkChoice, RoomSettingsRequest, RoomTypeFilterChoice, vm::Content,
 };
-use support::{Device, User};
+use support::{Device, User, navigate};
 
 fn knock_room(name: &str) -> NewRoom {
     NewRoom {
@@ -40,13 +40,6 @@ fn public_room(name: &str, space: bool) -> NewRoom {
         parent: None,
         invite: Box::new([]),
     }
-}
-
-/// Sends `command` and waits for the room it navigates to.
-fn navigate(device: &mut Device, command: Command) -> Arc<str> {
-    let seen = device.model.navigations.len();
-    device.send(command);
-    device.wait("navigation", |m| m.navigations.get(seen).cloned())
 }
 
 #[test]

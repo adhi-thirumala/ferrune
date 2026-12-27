@@ -37,7 +37,6 @@ impl SecurityState {
         self.identities = Some((room, changes));
     }
 
-    /// What shows the camera while scanning.
     pub fn camera_surface(&self) -> Option<&NativeSurface> {
         self.camera.as_ref().map(|(_, surface)| surface)
     }
@@ -91,6 +90,15 @@ pub fn apply(s: &mut State, update: CryptoUpdate, tx: &mut Tx) {
     let Some(session) = s.session_mut() else { return };
     match update {
         CryptoUpdate::Identities { room, changes } => session.features.security.set_identities(room, changes),
+        CryptoUpdate::RecoveryFinished { success } => {
+            if let Some(Dialog::EnterRecoveryKey { busy, .. }) = &mut session.dialog {
+                if success && *busy {
+                    session.dialog = None;
+                } else {
+                    *busy = false;
+                }
+            }
+        }
         CryptoUpdate::Reset(reset) => {
             // The security settings show which keys we have; those just changed.
             let reload = reset.is_none() && session.settings.is_some();

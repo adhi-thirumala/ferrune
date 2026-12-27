@@ -188,7 +188,6 @@ pub struct Preferences {
     /// Show OS notifications for new messages.
     pub notifications: bool,
     pub sound: bool,
-    /// Play a ringtone for incoming calls.
     pub ringtone: bool,
     /// Ringtone volume, `0..=100`.
     pub ringtone_volume: u8,
@@ -202,7 +201,6 @@ pub struct Preferences {
     pub maps: bool,
     /// Write messages as rich text instead of Markdown.
     pub rich_text: bool,
-    /// Show the composer's formatting toolbar.
     pub format_bar: bool,
     pub spellcheck: bool,
     /// Dictionaries to check with, as language tags; empty follows the system's languages.
@@ -212,11 +210,9 @@ pub struct Preferences {
     pub message_layout: MessageLayout,
     /// Modern layout with tighter spacing and smaller message text.
     pub compact_messages: bool,
-    /// Show user avatars in chat.
     pub show_avatars: bool,
     /// Show read receipts sent by other users.
     pub show_read_receipts: bool,
-    /// Show when other people are typing.
     pub show_typing: bool,
     pub show_join_leave: bool,
     pub show_avatar_changes: bool,
@@ -232,7 +228,6 @@ pub struct Preferences {
     pub monospace_font: String,
     /// Send public read receipts; off sends private ones.
     pub send_read_receipts: bool,
-    /// Send typing notices.
     pub send_typing_notifications: bool,
 }
 

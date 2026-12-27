@@ -57,7 +57,6 @@ enum Run {
     Action(fn(&mut State, &str, &mut Tx) -> Result<(), Failure>),
 }
 
-/// What a command is given.
 pub struct Args<'a> {
     /// The text after the command's name, trimmed, with mentions as user IDs.
     text: &'a str,
@@ -259,9 +258,7 @@ pub fn parse(text: &str) -> Input<'_> {
     Input::Command { name, args }
 }
 
-/// What running a command came to.
 pub enum Outcome {
-    /// Send this message.
     Send(MessageBody),
     Done,
 }
@@ -369,7 +366,6 @@ fn user(args: &str) -> Result<Arc<str>, Failure> {
     }
 }
 
-/// A user ID, and what follows it.
 fn user_and_rest(args: &str) -> Result<(Arc<str>, Option<String>), Failure> {
     let (user, rest) = args.split_once(char::is_whitespace).unwrap_or((args, ""));
     if user.is_empty() {
@@ -435,7 +431,7 @@ fn pick_image(tx: &mut Tx, picked: fn(&State, std::path::PathBuf)) {
     tx.open_file(options, move |s: &mut State, answer, _: &mut Tx| match answer {
         Ok(Some(path)) => picked(s, path),
         Ok(None) => {}
-        Err(err) => s.toast(tr!("Couldn't open the file chooser: {err}", err), true),
+        Err(err) => s.toast(tr!("Couldn't open the file chooser: {error}", error = err), true),
     });
 }
 

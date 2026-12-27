@@ -67,7 +67,6 @@ pub fn leave_now(s: &mut State, room: Arc<str>) {
     send(s, RoomSettingsRequest::Leave { room, reason: None, forget: false });
 }
 
-/// Asks whether to delete `room`.
 pub fn open_delete(s: &mut State, room: Arc<str>) {
     let Some(state) = state_mut(s) else { return };
     // One that is still being deleted is shown again instead.

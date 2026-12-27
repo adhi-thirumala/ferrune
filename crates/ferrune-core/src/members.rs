@@ -33,9 +33,9 @@ pub(crate) async fn find(room: &Room, query: &str) -> matrix_sdk::Result<Box<[Me
         .filter(|member| member.user_id() != own)
         .filter_map(|member| {
             let name = member.name().to_lowercase();
-            let localpart = member.user_id().localpart();
-            let prefix = name.starts_with(&needle) || localpart.starts_with(&needle);
-            (prefix || name.contains(&needle) || member.user_id().as_str().contains(&needle))
+            let id = member.user_id().as_str().to_lowercase();
+            let prefix = name.starts_with(&needle) || id[1..].starts_with(&needle);
+            (prefix || name.contains(&needle) || id.contains(&needle))
                 .then_some((!prefix, name, member))
         })
         .collect();
@@ -66,4 +66,18 @@ pub(crate) async fn profiles(ctx: Arc<Ctx>, room: Room, id: Arc<str>, users: Box
         members.push(member);
     }
     ctx.emit(Event::Profiles { room: id, members: members.into() });
+}
+
+#[tokio::test]
+async fn user_id_matches_ignore_case_even_when_the_profile_name_differs() {
+    use serde_json::json;
+    use wiremock::{Mock, ResponseTemplate, matchers::path_regex};
+
+    let member = json!({"type": "m.room.member", "event_id": "$m", "state_key": "@BoB:Example.org", "sender": "@BoB:Example.org",
+        "origin_server_ts": 2, "content": {"membership": "join", "displayname": "Robert"}});
+    let (server, room) = crate::engine::test_room(vec![member.clone()]).await;
+    Mock::given(path_regex(".*/members$")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"chunk": [member]}))).mount(&server).await;
+    for query in ["bob", "b:EXAMPLE"] {
+        assert_eq!(find(&room, query).await.unwrap()[0].user_id.as_ref(), "@BoB:Example.org");
+    }
 }

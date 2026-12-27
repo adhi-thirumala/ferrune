@@ -232,6 +232,12 @@ mod tests {
 
     const ROOM: &str = "!design:example.org";
     const THREAD: &str = "$e3";
+    const ROOM_BODIES: [&str; 4] = [
+        "Can we look at the filter chips together?",
+        "The unread one feels a bit heavy in dark mode.",
+        "Yes! Let's review it at the sync tomorrow.",
+        "Shipped the new room list 🎉",
+    ];
     const LAYOUTS: [MessageLayout; 3] = [MessageLayout::Modern, MessageLayout::Bubbles, MessageLayout::Irc];
 
     fn window(scene: &str, layout: MessageLayout) -> Runtime<State> {
@@ -335,12 +341,7 @@ mod tests {
     #[test]
     fn a_drag_across_messages_copies_their_text_and_nothing_around_it() {
         // Between them: names, times, a quote, "(edited)", reactions and receipts.
-        let bodies = [
-            "Can we look at the filter chips together?",
-            "The unread one feels a bit heavy in dark mode.",
-            "Yes! Let's review it at the sync tomorrow.",
-            "Shipped the new room list 🎉",
-        ];
+        let bodies = ROOM_BODIES;
         for layout in LAYOUTS {
             let mut rt = window("home", layout);
             assert!(rt.accessibility_action("composer", Action::Focus, None));
@@ -370,12 +371,7 @@ mod tests {
 
     #[test]
     fn a_selection_survives_hovering_and_new_messages() {
-        let bodies = [
-            "Can we look at the filter chips together?",
-            "The unread one feels a bit heavy in dark mode.",
-            "Yes! Let's review it at the sync tomorrow.",
-            "Shipped the new room list 🎉",
-        ];
+        let bodies = ROOM_BODIES;
         for layout in LAYOUTS {
             let mut rt = window("home", layout);
             // The first message under a sender's name, and one that follows it without.

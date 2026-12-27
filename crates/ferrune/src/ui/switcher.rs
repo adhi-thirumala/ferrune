@@ -29,7 +29,6 @@ fn row_key(i: usize) -> String {
     format!("switcher-room-{i}")
 }
 
-/// Opens the switcher, or closes it when it's already open.
 pub fn toggle(s: &mut State) {
     let Some(session) = s.session_mut() else { return };
     if session.switcher.take().is_some() {

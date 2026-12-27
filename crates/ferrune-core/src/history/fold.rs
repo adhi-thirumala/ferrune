@@ -81,7 +81,7 @@ pub(super) enum Effect {
     Redact { target: OwnedEventId },
     React { id: OwnedEventId, target: OwnedEventId, key: String, sender: OwnedUserId },
     Vote { id: OwnedEventId, target: OwnedEventId, vote: Vote },
-    EndPoll { target: OwnedEventId, sender: OwnedUserId, ts: i64 },
+    EndPoll { id: OwnedEventId, target: OwnedEventId, sender: OwnedUserId, ts: i64 },
     /// Nothing people see: call signalling, verification, and the like.
     None,
 }
@@ -139,7 +139,7 @@ impl Effect {
                 return Self::Vote { id, target, vote: Vote { sender, ts, answers } };
             }
             (Some("m.reference"), Some(target)) if kind == "org.matrix.msc3381.poll.end" => {
-                return Self::EndPoll { target, sender, ts };
+                return Self::EndPoll { id, target, sender, ts };
             }
             _ => {}
         }
@@ -200,7 +200,6 @@ impl Item {
         self.content()?.get("m.relates_to")?.as_object()
     }
 
-    /// The root of the thread this event is in.
     pub fn thread_root(&self) -> Option<OwnedEventId> {
         let relation = self.relation().filter(|r| r.get("rel_type").and_then(Value::as_str) == Some("m.thread"))?;
         relation.get("event_id")?.as_str()?.try_into().ok()
@@ -325,7 +324,11 @@ impl Fold {
                     self.pending.entry(target).or_default().votes.push(vote);
                 }
             }
-            Effect::EndPoll { target, sender, ts } => self.pending.entry(target).or_default().ends.push((sender, ts)),
+            Effect::EndPoll { id, target, sender, ts } => {
+                if !self.take_redaction(&id) {
+                    self.pending.entry(target).or_default().ends.push((sender, ts));
+                }
+            }
             Effect::None => {}
         }
         None
@@ -503,7 +506,14 @@ mod tests {
         let poll = items[0].poll().expect("a poll");
         assert_eq!(poll.answers, [("Soup".to_owned(), Some(2)), ("Salad".to_owned(), Some(0))]);
         assert!(poll.ended);
-        let running = walk(vec![vote("$v1", "@bob:x", 20, "b"), start]);
+        let running = walk(vec![
+            event(json!({"event_id":"$r", "sender":"@alice:x", "origin_server_ts":90,
+                "type":"m.room.redaction", "content":{"redacts":"$end"}})),
+            vote("$late", "@bob:x", 60, "b"),
+            end("$end", "@alice:x", 50),
+            start,
+        ]);
+        assert!(!running[0].poll().unwrap().ended);
         assert_eq!(running[0].poll().expect("a poll").answers[1].1, None, "a running undisclosed poll hides its votes");
     }
 }

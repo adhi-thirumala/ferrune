@@ -20,7 +20,7 @@ use ferrune_core::{
     vm::{Member, NotifyMode, RoomLink},
 };
 use ferrune_l10n::{Msg, msg, tr};
-use rune::{Color, Cursor, El, Icon, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, Icon, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{RadioGroup, RadioItem};
 
 pub use self::{
@@ -74,7 +74,6 @@ impl Tab {
 
 #[derive(Default)]
 pub struct RoomSettingsState {
-    /// The open settings dialog.
     pub view: Option<Box<SettingsView>>,
     /// The key of the open dropdown, in the dialog or the user info panel.
     pub select: Option<String>,
@@ -309,22 +308,7 @@ fn dialog(s: &State, state: &RoomSettingsState, view: &SettingsView, t: &Theme, 
         )
         .children(Tab::ALL.into_iter().map(|tab| {
             let selected = tab == view.tab;
-            row()
-                .key(format!("room-settings-tab-{tab:?}"))
-                .role("tab")
-                .checked(selected)
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .min_h(40.0)
-                .px(12.0)
-                .py(8.0)
-                .gap(12.0)
-                .center_y()
-                .radius(8.0)
-                .fill(if selected { t.bg_tertiary_selected } else { Color::TRANSPARENT })
-                .hover_fill(if selected { t.bg_tertiary_selected } else { t.bg_tertiary_hovered })
-                .child(icon(tab.icon(), 20.0).color(if selected { t.icon_primary } else { t.icon_secondary }))
-                .child(text(tab.title().tr()).font(if selected { font::BODY_MD_SEMI } else { font::BODY_MD_MEDIUM }).color(t.text_primary).shrink().wrap())
+            super::settings::nav_tab(t, format!("room-settings-tab-{tab:?}"), tab.title().tr(), tab.icon(), selected)
                 .on_press(move |s: &mut State| {
                     let Some(state) = state_mut(s) else { return };
                     state.custom = None;
@@ -361,27 +345,8 @@ fn dialog(s: &State, state: &RoomSettingsState, view: &SettingsView, t: &Theme, 
         .h_full()
         .min_w(0.0)
         .child(header.child(icon_button(t, "room-settings-close", &icons::CLOSE, tr!("Close settings"), 36.0).on_press(close)))
-        .child(
-            col()
-                .key(format!("room-settings-body-{:?}", view.tab))
-                .grow(1.0)
-                .min_h(0.0)
-                .px(32.0)
-                .pb(32.0)
-                .scroll(ScrollSpec::default())
-                .child(body.w_full().max_w(640.0)),
-        );
-    let kit = t.kit();
-    rune_kit::Dialog::new("room-settings", tr!("Room settings"))
-        .open(true)
-        .header(false)
-        .body_padded(false)
-        .width(960.0)
-        .height(720.0)
-        .layer_margin(24.0)
-        .on_close(close)
-        .child(row().w_full().h_full().fill(t.bg_canvas).child(nav).child(content))
-        .build(&kit, layer);
+        .child(super::settings::scroll_body(format!("room-settings-body-{:?}", view.tab), body));
+    super::settings::frame(t, "room-settings", tr!("Room settings"), nav, content, close, layer);
     layer.append(&mut menus);
     if let Some(config) = &view.config {
         if let Some(picked) = &view.spaces {
@@ -473,7 +438,6 @@ fn maybe_button(t: &Theme, key: &str, label: &str, kind: Kind, action: Option<fn
     }
 }
 
-/// A form dialog over the settings.
 fn form_dialog(t: &Theme, key: &str, width: f32, body: El, close: Option<fn(&mut State)>, layer: &mut Vec<El>) {
     let dialog = rune_kit::Dialog::new(key, "").open(true).header(false).body_padded(true).width(width).fit();
     let dialog = match close {

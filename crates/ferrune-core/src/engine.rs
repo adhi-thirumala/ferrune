@@ -151,7 +151,6 @@ pub(crate) enum Internal {
     SessionReady { attempt: u64, client: Client, store: Option<auth::NewStore> },
     /// Something to tell the login screen, unless it gave up on this attempt.
     Auth { attempt: u64, event: Event },
-    /// The server revoked the session.
     SessionRevoked(String),
     /// The selected space's rooms changed; `None` lifts the room list's space narrowing.
     SpaceRooms(Option<SpaceRooms>),
@@ -602,6 +601,8 @@ async fn open_room(ctx: &Arc<Ctx>, session: &mut Session, id: Arc<str>) {
         }
         None => {
             session.features.knocks.unwatch();
+            session.rooms.set_open(&session.sync, None);
+            ctx.emit(Event::RoomOpenFailed(id));
             ctx.error(msg!("Couldn't open room"), problem!(tr!("unknown room")));
         }
     }
@@ -611,19 +612,26 @@ pub(crate) fn room_id(id: &str) -> OwnedRoomId {
     RoomId::parse(id).expect("room ids come from the engine")
 }
 
+impl Account {
+    pub(crate) fn identity(client: &Client) -> Self {
+        Self {
+            user_id: client.user_id().map_or_else(|| Arc::from(""), |u| Arc::from(u.as_str())),
+            device_id: client.device_id().map_or_else(|| Arc::from(""), |d| Arc::from(d.as_str())),
+            display_name: None,
+            avatar: None,
+        }
+    }
+}
+
 async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_service::Error> {
     let ctx = &ctx.for_session();
-    let account = Account {
-        user_id: client.user_id().map(|u| Arc::from(u.as_str())).unwrap_or_else(|| Arc::from("")),
-        device_id: client.device_id().map(|d| Arc::from(d.as_str())).unwrap_or_else(|| Arc::from("")),
-        display_name: None,
-        avatar: None,
-    };
+    let account = Account::identity(&client);
     ctx.emit(Event::LoggedIn(account.clone()));
 
     let sync = Arc::new(SyncService::builder(client.clone()).with_offline_mode().build().await?);
     let rooms = RoomList::start(ctx.clone(), sync.room_list_service());
     // Registers the notification handler, so it must run before the first sync response.
+    crate::notifications::register_handler(ctx, &client, sync.room_list_service().state()).await;
     let settings = Settings::start(ctx.clone(), client.clone()).await;
     // Registers the ring handler, so it too must run before the first sync response.
     let calls = Calls::start(ctx.clone(), client.clone());
@@ -744,4 +752,26 @@ mod tests {
         assert!(hang_up.await.is_ok(), "the hang-up ran to completion");
         assert!(tasks.tracker.is_empty(), "nothing outlives the session");
     }
+}
+
+#[cfg(test)]
+pub(crate) async fn test_room(state: Vec<serde_json::Value>) -> (wiremock::MockServer, matrix_sdk::Room) {
+    use matrix_sdk::{config::SyncSettings, ruma::room_id};
+    use serde_json::json;
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
+
+    let server = MockServer::start().await;
+    let id = room_id!("!room:x");
+    let room = json!({"state": {"events": state}, "timeline": {"limited": false, "events": []}});
+    for (at, answer) in [
+        ("versions", json!({"versions": ["v1.11"]})),
+        ("v3/login", json!({"user_id": "@ann:x", "access_token": "token", "device_id": "DEVICE"})),
+        ("v3/sync", json!({"next_batch": "s", "rooms": {"join": {(id.as_str()): room}}})),
+    ] {
+        Mock::given(path(format!("/_matrix/client/{at}"))).respond_with(ResponseTemplate::new(200).set_body_json(answer)).mount(&server).await;
+    }
+    let client = Client::builder().homeserver_url(server.uri()).build().await.unwrap();
+    client.matrix_auth().login_username("ann", "password").await.unwrap();
+    client.sync_once(SyncSettings::default()).await.unwrap();
+    (server, client.get_room(id).unwrap())
 }

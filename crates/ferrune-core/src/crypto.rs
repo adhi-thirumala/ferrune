@@ -63,6 +63,8 @@ pub enum CryptoRequest {
 /// What the engine answers.
 #[derive(Debug)]
 pub enum CryptoUpdate {
+    /// Completion of `Command::Recover`. The corresponding notice or error follows separately.
+    RecoveryFinished { success: bool },
     /// Where the identity reset is; `None` once it finished or was cancelled.
     Reset(Option<IdentityReset>),
     /// Members of the open room whose identity changed without the user having acknowledged it.
@@ -159,6 +161,7 @@ async fn recovery(ctx: &Ctx, client: &Client, command: Command) {
     let (result, failed) = match command {
         Command::Recover(key) => {
             let result = recovery.recover(key.trim()).await;
+            ctx.emit(Event::Crypto(CryptoUpdate::RecoveryFinished { success: result.is_ok() }));
             if result.is_ok() {
                 ctx.emit(Event::Notice(tr!("This device is now verified.").into()));
             }

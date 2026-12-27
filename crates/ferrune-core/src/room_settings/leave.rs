@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use ferrune_l10n::trn;
+use ferrune_l10n::tr;
 use matrix_sdk::{
     Client, Room, RoomMemberships, RoomState,
     reqwest::{self, Method},
@@ -177,7 +177,6 @@ pub(crate) async fn leave(room: &Room, reason: Option<String>) -> matrix_sdk::Re
     room.leave().await
 }
 
-/// Whether the user is in the room `room` replaces.
 fn replaces_joined(room: &Room) -> bool {
     let older = room.predecessor_room().and_then(|older| room.client().get_room(&older.room_id));
     older.is_some_and(|older| older.state() == RoomState::Joined)
@@ -309,14 +308,8 @@ async fn empty(room: &Room, reason: Option<&str>, step: impl Fn(DeleteStep)) -> 
     match failed {
         None => Ok(()),
         Some(reason) => Err(Problem::new(
-            trn!(
-                "{n} of {total} people couldn't be removed ({reason})",
-                "{n} of {total} people couldn't be removed ({reason})",
-                failures,
-                total,
-                reason,
-            ),
-            format!("{failures} of {total} people couldn't be removed ({reason})"),
+            tr!("People not removed: {failures} of {total} ({reason})", failures, total, reason),
+            format!("People not removed: {failures} of {total} ({reason})"),
         )),
     }
 }

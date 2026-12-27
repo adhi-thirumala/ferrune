@@ -33,7 +33,7 @@ pub fn may_restart(s: &State) -> QuitDecision {
 pub fn open_release(s: &mut State, version: &str, tx: &mut Tx) {
     let url = release_url(version);
     if let Err(err) = tx.open_url(&url) {
-        s.toast(tr!("Couldn't open your browser ({err}). Open this link: {url}", err = format_args!("{err:?}"), url), true);
+        s.toast(tr!("Couldn't open your browser ({error}). Open this link: {url}", error = format_args!("{err:?}"), url), true);
     }
 }
 

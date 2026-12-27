@@ -354,6 +354,16 @@ fn modern_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Event
     if !style.grouped {
         body = body.child(header(t, event, ink).max_w(beside.unwrap_or(f32::INFINITY)));
     }
+    let body = message_body(body, s, t, view, event, style, ink);
+    let mut frame = row_frame(view, event, style, t).child(gutter).child(body);
+    frame = frame.child(trailing.unwrap_or_else(row).w(style.layout.trailing_width()));
+    let Some((bar, _)) = bar else { return frame };
+    let (top, _) = style.layout.padding(style.grouped);
+    let (top, right) = if beside.is_some() { (top + HEADER_H + style.layout.gap(), clear) } else { (top, 16.0) };
+    frame.children(hang_bar(s, view, event, style, bar, top, right))
+}
+
+fn message_body(mut body: El, s: &State, t: &Theme, view: &RoomView, event: &EventRow, style: &RowStyle, ink: Ink) -> El {
     if let Some(reply) = &event.reply {
         body = body.child(reply_quote(s, t, view, event, reply, style, ink));
     }
@@ -370,12 +380,7 @@ fn modern_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &Event
     if !event.reactions.is_empty() {
         body = body.child(reactions(t, view, event));
     }
-    let mut frame = row_frame(view, event, style, t).child(gutter).child(body);
-    frame = frame.child(trailing.unwrap_or_else(row).w(style.layout.trailing_width()));
-    let Some((bar, _)) = bar else { return frame };
-    let (top, _) = style.layout.padding(style.grouped);
-    let (top, right) = if beside.is_some() { (top + HEADER_H + style.layout.gap(), clear) } else { (top, 16.0) };
-    frame.children(hang_bar(s, view, event, style, bar, top, right))
+    body
 }
 
 /// The IRC layout: timestamp, right-aligned sender and the message on one line.
@@ -392,23 +397,8 @@ fn irc_row(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow
             .justify_end()
             .child(text(event.sender_name.as_ref()).font(font::BODY_SM_SEMI).color(color).truncate())
     };
-    let mut body = col().grow(1.0).shrink().min_w(0.0).gap(style.layout.gap());
-    if let Some(reply) = &event.reply {
-        body = body.child(reply_quote(s, t, view, event, reply, style, ink));
-    }
-    body = body
-        .child(content(s, t, view, event, style, ink))
-        .children(uploads::progress(t, view, event))
-        .children(url_preview::below(s, t, view, event));
-    if event.edited {
-        body = body.child(edited(ink));
-    }
-    if let Some(chip) = thread_chip(view, event, t) {
-        body = body.child(chip);
-    }
-    if !event.reactions.is_empty() {
-        body = body.child(reactions(t, view, event));
-    }
+    let body = col().grow(1.0).shrink().min_w(0.0).gap(style.layout.gap());
+    let body = message_body(body, s, t, view, event, style, ink);
     let mut frame = row_frame(view, event, style, t).gap(8.0).child(stamp).child(name).child(body);
     frame = frame.child(trailing(s, t, view, event, style, ink).unwrap_or_else(row).w(style.layout.trailing_width()));
     if !style.hovered {
@@ -569,11 +559,6 @@ fn seen_by(n: usize) -> String {
     trn!("Seen by {n} person", "Seen by {n} people", n)
 }
 
-/// The open room's view, whose profile cache its thread shares.
-fn room_view(s: &State) -> Option<&RoomView> {
-    s.session().and_then(|s| s.room.as_ref())
-}
-
 /// A receipt sender's name and avatar, from the profile cache or their user ID.
 fn profile<'a>(room: Option<&'a RoomView>, user: &'a str) -> (&'a str, Option<&'a ferrune_core::vm::MediaRef>) {
     match room.and_then(|room| room.profiles.get(user)).and_then(Option::as_ref) {
@@ -595,7 +580,8 @@ fn request_profiles(s: &mut State, receipts: &[ReadReceipt]) {
 
 /// Up to three receipt avatars: hovering shows who has seen the message, pressing lists all.
 fn receipts(s: &State, t: &Theme, view: &RoomView, event: &EventRow) -> El {
-    let room = room_view(s);
+    // Threads share the open room's profile cache.
+    let room = s.session().and_then(|s| s.room.as_ref());
     let (id, view_id, hover_receipts, all) = (event.id.clone(), view.id.clone(), event.receipts.clone(), event.receipts.clone());
     let mut group = row()
         .key(receipts_key(&event.id))

@@ -93,41 +93,30 @@ pub fn drafts(s: &mut State, update: DraftUpdate, _: &mut Tx) {
         DraftUpdate::Stored(stored) => {
             let Some(session) = s.session_mut() else { return };
             for (room, source) in stored {
-                let says = preview(&format::restore(&source, None, false).text);
+                let says = ferrune_core::one_line(&format::restore(&source, None, false).text);
                 session.features.composer.drafts.entry(room).or_insert(says);
             }
             session.rooms_version += 1;
         }
         DraftUpdate::Restored { view, draft } => {
             let rich = s.desktop.prefs.rich_text;
-            let Some(view) = s.view_mut(&view) else { return };
-            view.compose.restored = true;
+            let Some(room) = s.view_mut(&view) else { return };
+            if room.compose.restored { return; }
+            let changed = !room.composer.text.is_empty() || !matches!(room.mode, ComposerMode::Normal);
+            room.compose.restored = true;
             if let Some(draft) = draft {
-                restore(view, draft, rich);
+                restore(room, draft, rich);
+            }
+            if changed {
+                save_draft(s, &view);
             }
         }
     }
 }
 
-fn preview(text: &str) -> Arc<str> {
-    ferrune_core::one_line(text)
-}
-
 fn restore(view: &mut RoomView, draft: RestoredDraft, rich: bool) {
     let stored = format::restore(&draft.text, draft.html.as_deref(), rich);
-    if !view.composer.text.is_empty() || !matches!(view.mode, ComposerMode::Normal) {
-        // The user was faster than the store: both texts are theirs, so neither is dropped.
-        if matches!(draft.mode, RestoredMode::New) && matches!(view.mode, ComposerMode::Normal) {
-            let (start, end) = (view.composer.anchor, view.composer.focus);
-            let before = format!("{} ", stored.text.trim_end());
-            view.composer.set_caret(0);
-            view.composer.insert(&before);
-            view.composer.set_selection(start + before.len(), end + before.len());
-        }
-        return;
-    }
-    replace(&mut view.composer, stored);
-    view.mode = match draft.mode {
+    let mode = match draft.mode {
         RestoredMode::New => ComposerMode::Normal,
         RestoredMode::Reply(row) => ComposerMode::Reply(row),
         RestoredMode::Edit(row) => match event(&row) {
@@ -135,6 +124,24 @@ fn restore(view: &mut RoomView, draft: RestoredDraft, rich: bool) {
             None => ComposerMode::Normal,
         },
     };
+    let (edit, current) = if let Some((written, mode)) = &mut view.compose.set_aside {
+        (written, mode)
+    } else {
+        (&mut view.composer, &mut view.mode)
+    };
+    if edit.text.is_empty() {
+        replace(edit, stored);
+    } else if !stored.text.is_empty() {
+        // Text typed before restoration belongs after the draft. Keep its selection.
+        let (start, end) = (edit.anchor, edit.focus);
+        let before = format!("{} ", stored.text.trim_end());
+        edit.set_caret(0);
+        edit.insert(&before);
+        edit.set_selection(start + before.len(), end + before.len());
+    }
+    if matches!(current, ComposerMode::Normal) {
+        *current = mode;
+    }
 }
 
 /// Puts `with` in place of the editor, which keeps the focus.
@@ -159,7 +166,7 @@ fn save_draft(s: &mut State, id: &str) {
         },
     };
     let (view_id, is_thread) = (view.id.clone(), view.is_thread);
-    let says = (!view.composer.text.trim().is_empty()).then(|| preview(&view.composer.text));
+    let says = (!view.composer.text.trim().is_empty()).then(|| ferrune_core::one_line(&view.composer.text));
     let draft = (says.is_some() || mode != DraftMode::New).then(|| Draft {
         text: format::markdown(&view.composer),
         html: view.composer.is_rich().then(|| format::html(&view.composer)),
@@ -182,7 +189,6 @@ pub fn prepare(view: &mut RoomView, rich: bool) {
     view.composer = format::convert(std::mem::take(&mut view.composer), rich);
 }
 
-/// Starts a reply to the message in `row`.
 pub fn reply(s: &mut State, id: &str, row: Arc<TimelineRow>, tx: &mut Tx) {
     let Some(view) = s.view_mut(id) else { return };
     finish_edit(view);
@@ -530,7 +536,7 @@ pub fn view(s: &State, session: &Session, view: &RoomView, t: &Theme) -> El {
         tx.open_files(FileDialogOptions::default(), move |s: &mut State, answer, _: &mut Tx| match answer {
             Ok(Some(paths)) => uploads::stage(s, &target, paths.into_iter().map(UploadSource::File).collect()),
             Ok(None) => {}
-            Err(err) => s.toast(tr!("Couldn't open the file chooser: {err}", err), true),
+            Err(err) => s.toast(tr!("Couldn't open the file chooser: {error}", error = err), true),
         });
     });
     let shown = prefs.format_bar;
@@ -733,7 +739,6 @@ mod tests {
     const ROOM: &str = "!design:example.org";
     const THREAD: &str = "$e3";
 
-    /// Something the user does.
     type Act = fn(&mut Runtime<State>);
 
     /// `scene` with view `id`'s composer focused and empty.
@@ -881,6 +886,25 @@ mod tests {
         assert_eq!(text(&mut rt, ROOM), "new", "another room's draft is ignored");
         drafts(&mut rt.state, updates.pop().expect("one"), &mut tx);
         assert_eq!(text(&mut rt, ROOM), "from **before** new");
+    }
+
+    #[test]
+    fn a_late_reply_and_an_early_reply_both_keep_their_text() {
+        for late_reply in [false, true] {
+            let mut rt = window("home", ROOM);
+            let room = rt.state.room_mut().unwrap();
+            let row = room.items.iter().find(|r| event(r).is_some()).unwrap().clone();
+            if late_reply {
+                type_text(&mut rt, "new");
+            } else {
+                reply(&mut rt.state, ROOM, row.clone(), &mut Tx::default());
+            }
+            let mode = if late_reply { RestoredMode::Reply(row) } else { RestoredMode::New };
+            let draft = Some(RestoredDraft { text: "saved".into(), html: None, mode });
+            drafts(&mut rt.state, DraftUpdate::Restored { view: ROOM.into(), draft }, &mut Tx::default());
+            assert_eq!(text(&mut rt, ROOM), if late_reply { "saved new" } else { "saved" });
+            assert!(matches!(rt.state.room_mut().unwrap().mode, ComposerMode::Reply(_)));
+        }
     }
 
     #[test]

@@ -362,6 +362,8 @@ pub enum Event {
     RoomCount(Option<u32>),
     SwitcherRooms { query: String, rooms: Box<[Arc<RoomSummary>]> },
     Room(Option<RoomDetails>),
+    /// Opening this room failed. A newer selection must not be dismissed.
+    RoomOpenFailed(Arc<str>),
     /// The open room's message list shows another timeline, of a higher generation than any
     /// before: the live one, or history around an event. Later events of a lower generation are
     /// about rows that are gone.

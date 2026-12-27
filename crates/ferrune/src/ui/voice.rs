@@ -127,6 +127,7 @@ fn discard(s: &mut State, view: &str) {
     if let Some(Draft::Recording(recording)) = state.drafts.remove(view) {
         recording.recorder.cancel();
     }
+    player::forget_draft(s, view);
 }
 
 /// The engine encoded the recording of view `id`.
@@ -145,6 +146,7 @@ pub fn encoded(s: &mut State, id: &str, voice: Result<VoiceMessage, String>) {
 fn send(s: &mut State, id: &Arc<str>, tx: &mut Tx) {
     let Some(state) = state(s) else { return };
     let Some(Draft::Ready(voice)) = state.drafts.remove(id) else { return };
+    player::forget_draft(s, id);
     let Some(view) = s.view_mut(id) else { return };
     let timeline = composer::key(view.is_thread, "timeline");
     let reply_to = match &view.mode {
@@ -401,6 +403,28 @@ mod tests {
     fn finished(s: &mut State) {
         let voice = VoiceMessage { ogg: Arc::new([1]), duration: Duration::from_secs(2), waveform: Arc::new([1.0]) };
         preview_ready(state(s).expect("signed in"), &ROOM.into(), voice);
+    }
+
+    #[test]
+    fn a_replacement_recording_starts_from_the_beginning() {
+        let mut app = app();
+        let s = &mut app.state;
+        let track = |s: &State| {
+            let Some(Draft::Ready(voice)) = draft(s) else { panic!("draft") };
+            Track::recording(format!("draft-{ROOM}").into(), voice)
+        };
+        for send_it in [false, true] {
+            finished(s);
+            player::seek(s, &track(s), 1.0, true);
+            assert_eq!(s.session().unwrap().features.player.status(&track(s)).position, 1.0);
+            if send_it {
+                send(s, &ROOM.into(), &mut Tx::default());
+            } else {
+                discard(s, ROOM);
+            }
+            finished(s);
+            assert_eq!(s.session().unwrap().features.player.status(&track(s)).position, 0.0);
+        }
     }
 
     #[test]

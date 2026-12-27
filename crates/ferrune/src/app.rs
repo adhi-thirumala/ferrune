@@ -141,7 +141,6 @@ pub struct Session {
     pub account_menu: bool,
     pub emoji: EmojiState,
     pub lightbox: Option<Lightbox>,
-    /// The open settings dialog.
     pub settings: Option<Box<SettingsView>>,
     /// What the engine reported for the settings dialog, kept while it's closed.
     pub settings_data: SettingsData,
@@ -156,6 +155,17 @@ pub struct Session {
     /// The ⌘/Ctrl+K quick switcher.
     pub switcher: Option<Switcher>,
     pub features: Features,
+}
+
+impl Session {
+    pub(crate) fn redraw_rows(&mut self) {
+        if let Some(room) = &mut self.room {
+            room.version += 1;
+            if let Some(thread) = &mut room.right.thread {
+                thread.version += 1;
+            }
+        }
+    }
 }
 
 /// Modal flows layered over the session.
@@ -365,7 +375,7 @@ impl State {
             Event::OpenUrl(url) => {
                 // Sign-in pages carry secrets in their address.
                 if let Err(err) = tx.open_url_redacted(&url) {
-                    self.toast(tr!("Couldn't open your browser ({err}). Open this link: {url}", err = format_args!("{err:?}"), url), true);
+                    self.toast(tr!("Couldn't open your browser ({error}). Open this link: {url}", error = format_args!("{err:?}"), url), true);
                 }
             }
             Event::LoggedIn(account) => {
@@ -430,6 +440,11 @@ impl State {
                     session.room_count = count;
                 }
             }
+            Event::RoomOpenFailed(id) => {
+                if self.session().is_some_and(|session| session.selected.as_ref() == Some(&id)) {
+                    self.apply(Event::Room(None), tx);
+                }
+            }
             Event::Room(details) => {
                 if let Some(session) = self.session_mut() {
                     match (details, &mut session.room) {
@@ -438,6 +453,7 @@ impl State {
                             room.details = Some(details);
                         }
                         (None, _) => {
+                            tx.set_title("Ferrune");
                             session.room = None;
                             session.selected = None;
                         }
@@ -483,12 +499,7 @@ impl State {
                     session.dialog = Some(Dialog::SaveRecoveryKey(key));
                 }
             }
-            Event::Notice(text) => {
-                if let Some(Dialog::EnterRecoveryKey { .. }) = self.session().and_then(|s| s.dialog.as_ref()) {
-                    self.session_mut().expect("checked above").dialog = None;
-                }
-                self.toast(text, false);
-            }
+            Event::Notice(text) => self.toast(text, false),
             Event::Members { room, query, members } => {
                 if let Some(view) = self.room_mut().filter(|view| view.id == room) {
                     if let Some(thread) = view.right.thread.as_deref_mut() {
@@ -545,9 +556,6 @@ impl State {
             Event::Draft(update) => crate::ui::composer::drafts(self, update, tx),
             Event::MessageAction(update) => crate::ui::message_menu::apply(self, update, tx),
             Event::Error(text) => {
-                if let Some(Some(Dialog::EnterRecoveryKey { busy, .. })) = self.session_mut().map(|s| s.dialog.as_mut()) {
-                    *busy = false;
-                }
                 crate::ui::create_room::failed(self);
                 crate::ui::knocks::failed(self);
                 self.toast(text, true);
@@ -556,10 +564,68 @@ impl State {
     }
 }
 
-/// The event row behind a timeline item, if it is one.
 pub fn event(row: &TimelineRow) -> Option<&EventRow> {
     match row {
         TimelineRow::Event(event) => Some(event),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ferrune_core::CryptoUpdate;
+    use rune::prefs::Prefs;
+
+    fn home() -> State {
+        let mut s = State::new(None, Desktop::new(Prefs::memory(), "logs".into()));
+        crate::ui::scenes::home(&mut s);
+        s
+    }
+
+    #[test]
+    fn only_recovery_results_finish_an_attempt() {
+        let mut s = home();
+        let mut tx = Tx::default();
+        s.session_mut().unwrap().dialog = Some(Dialog::EnterRecoveryKey { key: TextEdit::new("typed"), busy: false });
+        s.apply(Event::Notice("Disconnected".into()), &mut tx);
+        let Some(Dialog::EnterRecoveryKey { key, busy }) = &mut s.session_mut().unwrap().dialog else { panic!() };
+        assert_eq!(key.text, "typed");
+        *busy = true;
+        s.apply(Event::Error("Upload failed".into()), &mut tx);
+        assert!(matches!(s.session().unwrap().dialog, Some(Dialog::EnterRecoveryKey { busy: true, .. })));
+        s.apply(Event::Crypto(CryptoUpdate::RecoveryFinished { success: false }), &mut tx);
+        assert!(matches!(s.session().unwrap().dialog, Some(Dialog::EnterRecoveryKey { busy: false, .. })));
+        if let Some(Dialog::EnterRecoveryKey { busy, .. }) = &mut s.session_mut().unwrap().dialog {
+            *busy = true;
+        }
+        s.apply(Event::Crypto(CryptoUpdate::RecoveryFinished { success: true }), &mut tx);
+        assert!(s.session().unwrap().dialog.is_none());
+    }
+
+    #[test]
+    fn closing_a_room_removes_its_name_from_the_window_title() {
+        let mut rt = rune::Runtime::new(home(), crate::ui::view, (1280.0, 820.0), rune::Env::default());
+        rt.update(|s, tx| {
+            let details = s.room_mut().unwrap().details.clone();
+            s.apply(Event::Room(details), tx);
+        });
+        assert_eq!(rt.window_title(), Some("Design | Ferrune"));
+        rt.update(|s, tx| s.apply(Event::Room(None), tx));
+        assert_eq!(rt.window_title(), Some("Ferrune"));
+    }
+
+    #[test]
+    fn a_failed_notification_only_dismisses_its_own_room() {
+        let mut s = home();
+        let mut tx = Tx::default();
+        s.open_room("!gone:x".into(), &mut tx);
+        s.apply(Event::RoomOpenFailed("!gone:x".into()), &mut tx);
+        assert!(s.session().unwrap().selected.is_none() && s.room_mut().is_none());
+        s.open_room("!new:x".into(), &mut tx);
+        s.apply(Event::RoomOpenFailed("!gone:x".into()), &mut tx);
+        assert_eq!(&*s.room_mut().unwrap().id, "!new:x");
+        s.apply(Event::Room(None), &mut tx);
+        assert!(s.session().unwrap().selected.is_none() && s.room_mut().is_none());
     }
 }
