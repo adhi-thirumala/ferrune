@@ -11,7 +11,7 @@ use rune::{Cursor, Drag, El, Phase, ScrollPos, Tx, col, el, icon, row, text};
 
 use crate::{
     app::{Dialog, Session, State},
-    desktop::{DEFAULT_ROOM_LIST_WIDTH, ROOM_LIST_WIDTHS},
+    desktop::{COLLAPSED_ROOM_LIST_WIDTH, DEFAULT_ROOM_LIST_WIDTH, ROOM_LIST_WIDTHS},
     icons,
     theme::{Theme, font},
     ui::{
@@ -61,35 +61,58 @@ fn panel_width(s: &State) -> f32 {
     f32::from(s.desktop.prefs.room_list_width).min(most)
 }
 
-/// The room list's edge, which drags to make the list wider or narrower.
+fn dragged_width(start: f32, dx: f32) -> u16 {
+    const SNAP_DISTANCE: f32 = 24.0;
+    let strip = f32::from(COLLAPSED_ROOM_LIST_WIDTH);
+    let least = f32::from(*ROOM_LIST_WIDTHS.start());
+    let threshold = if start == strip { strip + SNAP_DISTANCE } else { least - SNAP_DISTANCE };
+    let width = start + dx;
+    if width < threshold { COLLAPSED_ROOM_LIST_WIDTH } else { width.clamp(least, f32::from(*ROOM_LIST_WIDTHS.end())) as u16 }
+}
+
+/// The room list's edge, or the entire strip when collapsed.
 pub fn resize_handle(s: &State, t: &Theme) -> El {
+    let width = panel_width(s);
+    let inset = if s.desktop.prefs.room_list_width == COLLAPSED_ROOM_LIST_WIDTH { width } else { 4.0 };
     el().key("room-list-resize")
         .role("separator")
         .label(tr!("Resize the room list"))
         .cursor(Cursor::ResizeEw)
-        .absolute(SPACE_BAR_W + panel_width(s) - 4.0, 0.0)
-        .w(8.0)
+        .absolute(SPACE_BAR_W + width - inset, 0.0)
+        .w(inset + 4.0)
         .h_full()
         .hover_group()
-        .child(el().absolute(3.0, 0.0).w(2.0).h_full().fill(t.border_interactive_secondary).group_opacity(0.0, 1.0))
+        .child(el().absolute(inset - 1.0, 0.0).w(2.0).h_full().fill(t.border_interactive_secondary).group_opacity(0.0, 1.0))
         .on_drag(|s: &mut State, drag: &mut Drag, _: &mut Tx| {
             if drag.phase == Phase::Down {
-                drag.data = panel_width(s);
+                drag.data_xy = [panel_width(s), f32::from(s.desktop.prefs.room_list_width)];
                 return;
             }
-            let (least, most) = (f32::from(*ROOM_LIST_WIDTHS.start()), f32::from(*ROOM_LIST_WIDTHS.end()));
-            let by = if drag.cancelled { 0.0 } else { drag.dx };
-            // A click leaves a width alone that this window is too narrow for.
-            if drag.data + by != panel_width(s) {
-                s.desktop.prefs.room_list_width = (drag.data + by).clamp(least, most) as u16;
+            let [start, chosen] = drag.data_xy;
+            if drag.cancelled() || drag.dx == 0.0 {
+                s.desktop.prefs.room_list_width = chosen as u16;
+                return;
             }
-            if drag.phase == Phase::Up {
+            let width = dragged_width(start, drag.dx);
+            s.desktop.prefs.room_list_width = width;
+            if drag.phase == Phase::Up && width != chosen as u16 {
                 s.desktop.save_room_list_width();
             }
         })
 }
 
 pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
+    let panel = col()
+        .key("room-list-panel")
+        .w(panel_width(s))
+        .h_full()
+        .min_h(0.0)
+        .fill(t.bg_canvas)
+        .border_sides([0.0, 1.0, 0.0, 0.0], t.separator);
+    if s.desktop.prefs.room_list_width == COLLAPSED_ROOM_LIST_WIDTH {
+        return panel.center().child(icon(&icons::CHEVRON_RIGHT, 16.0).key("room-list-chevron").color(t.icon_secondary));
+    }
+
     let search_field = row()
         .px(8.0)
         .gap(8.0)
@@ -121,15 +144,9 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
         }));
     let chips = row().px(16.0).pb(8.0).gap(8.0).flex_wrap().children(RoomFilter::CHIPS.into_iter().map(|filter| chip(t, session, filter)));
 
-    let mut panel = col()
-        .key("room-list-panel")
-        .w(panel_width(s))
-        .h_full()
-        .min_h(0.0)
+    let mut panel = panel
         .pt(12.0)
         .gap(4.0)
-        .fill(t.bg_canvas)
-        .border_sides([0.0, 1.0, 0.0, 0.0], t.separator)
         .child(search_field)
         .child(header)
         .child(chips)
@@ -471,14 +488,17 @@ mod tests {
     }
 
     fn drag(rt: &mut Runtime<State>, by: f32) {
-        let from = edge(rt);
-        rt.pointer_down(from, 600.0);
+        drag_from(rt, (edge(rt), 600.0), by);
+    }
+
+    fn drag_from(rt: &mut Runtime<State>, (x, y): (f32, f32), by: f32) {
+        rt.pointer_down(x, y);
         rt.frame(0.1);
         for step in 1..=4 {
-            rt.pointer_move(from + by * step as f32 / 4.0, 600.0);
+            rt.pointer_move(x + by * step as f32 / 4.0, y);
             rt.frame(0.1);
         }
-        rt.pointer_up(from + by, 600.0);
+        rt.pointer_up(x + by, y);
         rt.frame(0.1);
     }
 
@@ -498,7 +518,7 @@ mod tests {
         assert!((edge(&rt) - start - 60.0).abs() < 1.5, "{start} to {}", edge(&rt));
         drag(&mut rt, 900.0);
         assert_eq!(rt.state.desktop.prefs.room_list_width, *ROOM_LIST_WIDTHS.end());
-        drag(&mut rt, -900.0);
+        drag(&mut rt, -330.0);
         assert_eq!(rt.state.desktop.prefs.room_list_width, *ROOM_LIST_WIDTHS.start());
 
         // Zoomed, the edge still stays under the pointer.
@@ -506,6 +526,35 @@ mod tests {
         let start = edge(&rt);
         drag(&mut rt, 100.0);
         assert!((edge(&rt) - start - 100.0).abs() < 2.0, "{start} to {}", edge(&rt));
+    }
+
+    #[test]
+    fn dragging_past_the_minimum_leaves_a_strip_that_drags_back_open() {
+        let mut rt = app(1280.0);
+        drag(&mut rt, -260.0);
+        let strip = edge(&rt) - SPACE_BAR_W;
+        assert!(strip > 0.0 && strip <= 24.0, "strip width: {strip}");
+        assert!(rt.find("room-search").is_none());
+        assert!(rt.find("room-list").is_none());
+        assert!(rt.find("composer").is_some());
+
+        let arrow = rt.find("room-list-chevron").expect("the arrow on the collapsed strip");
+        drag_from(&mut rt, arrow, 4.0);
+        assert_eq!(edge(&rt), SPACE_BAR_W + strip);
+        drag_from(&mut rt, arrow, 48.0);
+        assert!(rt.find("room-search").is_some());
+        assert!(rt.find("room-list").is_some());
+        assert_eq!(edge(&rt), SPACE_BAR_W + f32::from(*ROOM_LIST_WIDTHS.start()));
+    }
+
+    #[test]
+    fn a_saved_strip_reopens_collapsed_but_a_partial_width_is_invalid() {
+        for (saved, expected) in [(COLLAPSED_ROOM_LIST_WIDTH, COLLAPSED_ROOM_LIST_WIDTH), (120, DEFAULT_ROOM_LIST_WIDTH)] {
+            let mut store = Prefs::memory();
+            store.set("window.room_list_width", &saved).expect("memory");
+            let desktop = Desktop::new(store, "logs".into());
+            assert_eq!(desktop.prefs.room_list_width, expected);
+        }
     }
 
     #[test]

@@ -36,7 +36,8 @@ const TRAY_ICON: &[u8] = include_bytes!("../../../assets/app-icon/ferrune-64.png
 /// Element's font sizes, in points of message text; the whole interface scales with it.
 pub const FONT_SIZES: RangeInclusive<u8> = 12..=24;
 pub const DEFAULT_FONT_SIZE: u8 = 15;
-/// How wide the room list can be dragged, in points.
+/// The room list is either a narrow strip or wide enough to show its contents.
+pub const COLLAPSED_ROOM_LIST_WIDTH: u16 = 16;
 pub const ROOM_LIST_WIDTHS: RangeInclusive<u16> = 240..=560;
 pub const DEFAULT_ROOM_LIST_WIDTH: u16 = 320;
 
@@ -354,7 +355,7 @@ impl Desktop {
             font_size: store.get::<u8>(FONT_SIZE).filter(|size| FONT_SIZES.contains(size)).unwrap_or(defaults.font_size),
             room_list_width: store
                 .get::<u16>(ROOM_LIST_WIDTH)
-                .filter(|width| ROOM_LIST_WIDTHS.contains(width))
+                .filter(|&width| width == COLLAPSED_ROOM_LIST_WIDTH || ROOM_LIST_WIDTHS.contains(&width))
                 .unwrap_or(defaults.room_list_width),
             message_layout: match store.get::<String>(MESSAGE_LAYOUT).as_deref() {
                 Some("irc") => MessageLayout::Irc,

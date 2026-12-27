@@ -42,7 +42,8 @@ Implemented today:
 **Rooms and spaces**
 
 - Room list with filters, live previews, unread and mention badges, favourites, low priority,
-  notification modes, and a quick switcher.
+  notification modes, and a quick switcher. Drag the list's right edge left past its minimum
+  width to collapse it. Drag the narrow strip with the arrow to the right to reopen it.
 - Create, join, preview and ask to join rooms; search public rooms on your server, other servers
   and third-party networks; search the user directory.
 - Room and space settings: addresses, access, encryption, history, guests, roles and permissions,
