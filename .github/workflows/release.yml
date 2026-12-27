@@ -514,6 +514,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check out release history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Download installers
         uses: actions/download-artifact@v8
         with:
@@ -581,7 +587,10 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else
-            args=(--title "Ferrune $VERSION" --generate-notes --target "$GITHUB_SHA")
+            notes="$RUNNER_TEMP/release-notes.md"
+            .github/release-notes.sh "$TAG" "$GITHUB_SHA" > "$notes"
+            test -s "$notes"
+            args=(--title "Ferrune $VERSION" --notes-file "$notes" --target "$GITHUB_SHA")
             if [ "$PRERELEASE" = "true" ]; then
               args+=(--prerelease)
             fi
