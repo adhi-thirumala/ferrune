@@ -336,7 +336,8 @@ jobs:
           # shellcheck disable=SC2016
           nix develop "${nix_args[@]}" --command bash -euo pipefail -c '
             export PATH="$HOME/.cargo/bin:/usr/bin:/bin:$PATH"
-            args=(-p ferrune --format app,app-zip --out-dir dist --icon packaging/macos/Ferrune.icon)
+            args=(-p ferrune --format app,app-zip --out-dir dist --icon packaging/macos/Ferrune.icon
+                  --category public.app-category.social-networking)
             if [ -n "${APPLE_NOTARY_PROFILE:-}" ] || \
                { [ -n "${APPLE_NOTARY_KEY:-}" ] && [ -n "${APPLE_NOTARY_KEY_ID:-}" ] && [ -n "${APPLE_NOTARY_ISSUER_ID:-}" ]; }; then
               args+=(--notarize)
@@ -559,6 +560,11 @@ jobs:
           # The receipts don't list the disk images, which create-dmg builds.
           for arch in aarch64 x86_64; do
             dmg="ferrune-macos-$arch.dmg"
+            case "$arch" in
+              aarch64) target=macos-arm64-dmg ;;
+              x86_64) target=macos-x64-dmg ;;
+            esac
+            args+=(--target "$target=dist/$dmg@$DOWNLOADS/$dmg")
             args+=(--target "darwin-$arch-dmg=dist/$dmg@$DOWNLOADS/$dmg")
           done
           rune-update-sign manifest "${args[@]}" --out dist/latest.json
