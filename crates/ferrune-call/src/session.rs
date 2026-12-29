@@ -123,6 +123,7 @@ impl MediaSession {
         token: &str,
         encrypted: bool,
     ) -> Result<(Self, mpsc::UnboundedReceiver<MediaEvent>), CallError> {
+        crate::init_tls();
         // Element Call's key provider: HKDF-derived keys, a ring of 256 indices.
         let keys = encrypted.then(|| {
             KeyProvider::new(KeyProviderOptions {

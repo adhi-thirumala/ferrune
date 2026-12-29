@@ -10,7 +10,6 @@ rust-version.workspace = true
 matrix-sdk.workspace = true
 matrix-sdk-base.workspace = true
 matrix-sdk-ui.workspace = true
-rustls.workspace = true
 ruma.workspace = true
 eyeball.workspace = true
 eyeball-im.workspace = true
@@ -41,6 +40,7 @@ hex.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]
+tokio-rustls = { version = "0.26", default-features = false }
 ferrune-l10n = { workspace = true, features = ["testing"] }
 rune-audio.workspace = true
 wiremock.workspace = true

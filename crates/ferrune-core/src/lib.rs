@@ -47,6 +47,7 @@ pub mod vm;
 mod voice;
 
 use std::{path::PathBuf, sync::Arc};
+use ferrune_call::init_tls;
 
 pub use attachments::{AttachmentRequest, AttachmentUpdate, StagedFile, Upload, UploadSource};
 pub use auth::{
@@ -482,13 +483,6 @@ const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 pub struct Engine {
     /// Commands and the runtime; `None` once the engine is dropping.
     running: Option<(mpsc::UnboundedSender<Command>, tokio::runtime::Runtime, tokio::task::JoinHandle<()>)>,
-}
-
-// LiveKit uses ring. Matrix's reqwest needs the provider installed before it builds a client.
-fn init_tls() {
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    }
 }
 
 impl Engine {

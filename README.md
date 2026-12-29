@@ -54,6 +54,10 @@ Implemented today:
 
 **Encryption**
 
+- Matrix HTTPS and LiveKit signalling prefer hybrid post-quantum key exchange in TLS 1.3
+  and can still connect to servers that only support classical key exchange. This protects
+  the connection to the server, not the end-to-end keys for messages or call media.
+
 - Verify devices and people by QR code or emoji, with a warning when a contact's identity changes.
 - Recovery key setup and restore, key backup, key export and import, and identity reset.
 

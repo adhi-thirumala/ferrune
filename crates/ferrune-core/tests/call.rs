@@ -26,17 +26,22 @@ use support::{Device, Model, User};
 
 // Run with the engine's full TLS dependency set, not just ferrune-call's.
 #[tokio::test]
-async fn secure_call_starts_a_tls_handshake() {
-    use tokio::{io::AsyncReadExt, net::TcpListener};
+async fn secure_call_prefers_hybrid_tls_with_classical_fallback() {
+    use tokio::net::TcpListener;
+    use tokio_rustls::{LazyConfigAcceptor, rustls::{NamedGroup, SignatureScheme}};
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("wss://{}", listener.local_addr().unwrap());
     let handshake = async {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let mut header = [0; 6];
-        socket.read_exact(&mut header).await.unwrap();
-        assert_eq!(header[0], 22, "TLS handshake record");
-        assert_eq!(header[5], 1, "ClientHello");
+        let (socket, _) = listener.accept().await.unwrap();
+        let start = LazyConfigAcceptor::new(Default::default(), socket).await.unwrap();
+        let hello = start.client_hello();
+        let groups = hello.named_groups().unwrap();
+        assert_eq!(groups.first(), Some(&NamedGroup::X25519MLKEM768));
+        assert!(groups.contains(&NamedGroup::secp256r1MLKEM768));
+        assert!(groups.contains(&NamedGroup::secp384r1MLKEM1024));
+        assert!(groups.contains(&NamedGroup::X25519));
+        assert!(hello.signature_schemes().contains(&SignatureScheme::ML_DSA_65));
     };
     tokio::select! {
         result = ferrune_call::MediaSession::connect(&url, "test", true) => {

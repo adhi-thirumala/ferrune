@@ -25,6 +25,20 @@ pub use screen::{ScreenSource, ScreenSourceKind, screen_sources};
 pub use session::{LocalVideo, MediaEvent, MediaSession, TrackKind, VideoSource};
 pub use video::{VideoFeed, VideoFrame, VideoSink};
 
+/// Select the same TLS provider for Matrix HTTPS and LiveKit WebSockets before either connects.
+/// LiveKit also enables ring, so rustls cannot infer a provider from its features.
+pub fn init_tls() {
+    use rustls::crypto::{CryptoProvider, aws_lc_rs::{self, kx_group}};
+
+    if CryptoProvider::get_default().is_some() {
+        return;
+    }
+    let mut provider = aws_lc_rs::default_provider();
+    // Keep X25519MLKEM768 first and offer the other hybrids before classical groups.
+    provider.kx_groups.splice(1..1, [kx_group::SECP256R1MLKEM768, kx_group::SECP384R1MLKEM1024]);
+    let _ = provider.install_default();
+}
+
 /// What went wrong with a call's media. It displays in English, for the log; [`CallError::text`]
 /// is for the person. Not a [`std::error::Error`], which `ferrune-core` would show as it displays.
 #[derive(Debug)]
