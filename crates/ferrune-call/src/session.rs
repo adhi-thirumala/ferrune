@@ -77,8 +77,8 @@ impl Drop for Pump {
 /// What to publish as video.
 #[derive(Clone, Debug)]
 pub enum VideoSource {
-    /// The camera with this device ID.
-    Camera(String),
+    /// The selected device, or the first available camera when no device was chosen.
+    Camera(Option<String>),
     Screen(ScreenSource),
 }
 
@@ -191,7 +191,7 @@ impl MediaSession {
         let events = self.events.clone();
         async move {
             let (kind, capture): (_, Box<dyn Capture>) = match source {
-                VideoSource::Camera(id) => (TrackKind::Camera, Box::new(Camera { id })),
+                VideoSource::Camera(id) => (TrackKind::Camera, Box::new(Camera::select(id.as_deref()).await?)),
                 VideoSource::Screen(source) => (TrackKind::Screen, Box::new(Screen { source })),
             };
             let screencast = kind == TrackKind::Screen;
@@ -253,10 +253,9 @@ impl MediaSession {
         video.capture.stop().await;
     }
 
-    /// The devices to choose from. Runs the platform queries off the async threads.
-    pub async fn devices(&self) -> Devices {
-        let audio = self.audio.clone();
-        tokio::task::spawn_blocking(move || devices::list(audio.as_ref())).await.unwrap_or_default()
+    /// Like publishing video, listing devices can wait for a system permission prompt.
+    pub fn devices(&self) -> impl Future<Output = Devices> + Send + 'static {
+        devices::list(self.audio.clone())
     }
 
     pub async fn select_microphone(&self, id: String) -> Result<(), CallError> {

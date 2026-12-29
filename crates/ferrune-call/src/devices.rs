@@ -10,30 +10,37 @@ pub struct Device {
     pub name: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Devices {
     pub microphones: Vec<Device>,
     pub speakers: Vec<Device>,
-    pub cameras: Vec<Device>,
+    /// A failure to list cameras doesn't prevent choosing audio devices.
+    pub cameras: Result<Vec<Device>, String>,
 }
 
-/// Lists the devices; audio ones only when the platform audio module is up. Blocks on the
-/// platform APIs.
-pub(crate) fn list(audio: Option<&PlatformAudio>) -> Devices {
-    let cameras = crate::camera::cameras().unwrap_or_else(|err| {
-        warn!("couldn't list cameras: {err}");
-        Vec::new()
-    });
-    let Some(audio) = audio else { return Devices { cameras, ..Devices::default() } };
-    Devices {
-        microphones: audio
+pub(crate) async fn list(audio: Option<PlatformAudio>) -> Devices {
+    let cameras = crate::camera::cameras()
+        .await
+        .map(|cameras| {
+            cameras.into_iter().map(|info| Device { id: info.index().to_string(), name: info.human_name() }).collect()
+        })
+        .map_err(|err| {
+            warn!("couldn't list cameras: {err}");
+            err.text()
+        });
+    let Some(audio) = audio else { return Devices { microphones: Vec::new(), speakers: Vec::new(), cameras } };
+    let (microphones, speakers) = tokio::task::spawn_blocking(move || {
+        let microphones = audio
             .recording_devices()
             .map(|device| Device { id: device.id.as_str().to_owned(), name: device.name })
-            .collect(),
-        speakers: audio
+            .collect();
+        let speakers = audio
             .playout_devices()
             .map(|device| Device { id: device.id.as_str().to_owned(), name: device.name })
-            .collect(),
-        cameras,
-    }
+            .collect();
+        (microphones, speakers)
+    })
+    .await
+    .unwrap_or_default();
+    Devices { microphones, speakers, cameras }
 }

@@ -31,19 +31,12 @@ impl QrScanner {
     /// Turns on the first camera that delivers pictures, asking for permission where the system
     /// guards cameras.
     pub async fn start() -> Result<Self, CallError> {
-        if !camera::allowed().await {
-            return Err(CallError::CameraDenied);
-        }
-        let cameras = match tokio::task::spawn_blocking(camera::cameras).await {
-            Ok(cameras) => cameras?,
-            Err(err) => std::panic::resume_unwind(err.into_panic()),
-        };
         let mut failure = CallError::NoCamera;
-        for camera in cameras {
-            match tokio::time::timeout(FIRST_PICTURE, Self::open(Box::new(Camera { id: camera.id }))).await {
+        for camera in camera::cameras().await? {
+            match tokio::time::timeout(FIRST_PICTURE, Self::open(Box::new(Camera(camera.index().clone())))).await {
                 Ok(Ok(scanner)) => return Ok(scanner),
                 Ok(Err(err)) => failure = err,
-                Err(_) => failure = CallError::CameraBlank(camera.name),
+                Err(_) => failure = CallError::CameraBlank(camera.human_name()),
             }
             warn!("can't scan with a camera: {failure}");
         }

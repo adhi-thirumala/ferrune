@@ -3387,6 +3387,7 @@ msgid "Couldn't upgrade the room: {error}"
 msgstr "No se pudo actualizar la sala: {error}"
 
 #: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/rooms.rs
 msgid "Room list"
 msgstr "Lista de salas"
 
@@ -6224,8 +6225,8 @@ msgid "no camera is connected"
 msgstr "no hay ninguna cámara conectada"
 
 #: crates/ferrune-call/src/lib.rs
-msgid "the system doesn't let Ferrune use the camera"
-msgstr "el sistema no permite que Ferrune use la cámara"
+msgid "Ferrune isn't allowed to use the camera. You can allow it in your system's privacy settings."
+msgstr "Ferrune no tiene permiso para usar la cámara. Puedes permitirlo en los ajustes de privacidad del sistema."
 
 #: crates/ferrune-call/src/lib.rs
 msgid "camera: the camera is no longer connected"
@@ -7155,10 +7156,6 @@ msgstr "No hay ningún código QR legible en esa imagen."
 #: crates/ferrune-core/src/crypto/verification.rs
 msgid "No camera was found."
 msgstr "No se encontró ninguna cámara."
-
-#: crates/ferrune-core/src/crypto/verification.rs
-msgid "Ferrune isn't allowed to use the camera. You can allow it in your system's privacy settings."
-msgstr "Ferrune no tiene permiso para usar la cámara. Puedes permitirlo en los ajustes de privacidad del sistema."
 
 #: crates/ferrune-core/src/crypto/verification.rs
 msgid "The camera couldn't be used ({reason}). Check that no other app is using it."

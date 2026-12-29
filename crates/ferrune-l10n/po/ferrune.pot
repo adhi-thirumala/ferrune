@@ -3384,6 +3384,7 @@ msgid "Couldn't upgrade the room: {error}"
 msgstr ""
 
 #: crates/ferrune/src/ui/room_settings/general.rs
+#: crates/ferrune/src/ui/rooms.rs
 msgid "Room list"
 msgstr ""
 
@@ -6221,7 +6222,7 @@ msgid "no camera is connected"
 msgstr ""
 
 #: crates/ferrune-call/src/lib.rs
-msgid "the system doesn't let Ferrune use the camera"
+msgid "Ferrune isn't allowed to use the camera. You can allow it in your system's privacy settings."
 msgstr ""
 
 #: crates/ferrune-call/src/lib.rs
@@ -7151,10 +7152,6 @@ msgstr ""
 
 #: crates/ferrune-core/src/crypto/verification.rs
 msgid "No camera was found."
-msgstr ""
-
-#: crates/ferrune-core/src/crypto/verification.rs
-msgid "Ferrune isn't allowed to use the camera. You can allow it in your system's privacy settings."
 msgstr ""
 
 #: crates/ferrune-core/src/crypto/verification.rs

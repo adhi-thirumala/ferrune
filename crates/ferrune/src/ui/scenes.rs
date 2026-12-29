@@ -823,20 +823,8 @@ pub const SCENES: &[Scene] = &[
             source(4, "Terminal — cargo run", ScreenSourceKind::Window),
         ])));
     }),
-    ("call-devices", |s| {
-        call(s, false);
-        let device = |id: &str, name: &str| ferrune_core::CallDevice { id: id.into(), name: name.into() };
-        s.calls.picker = Some(Picker::Devices(Some(CallDeviceList {
-            devices: CallDevices {
-                microphones: vec![device("mic-1", "Built-in microphone"), device("mic-2", "USB headset")],
-                speakers: vec![device("out-1", "Built-in speakers"), device("out-2", "USB headset")],
-                cameras: vec![device("0", "Integrated camera")],
-            },
-            microphone: Some("mic-2".into()),
-            speaker: None,
-            camera: Some("0".into()),
-        })));
-    }),
+    ("call-devices", |s| call_devices(s, true)),
+    ("call-devices-denied", |s| call_devices(s, false)),
     ("call-return", |s| {
         call(s, false);
         s.calls.expanded = false;
@@ -1110,6 +1098,26 @@ fn links_thread(s: &mut State) {
     room.right.thread = Some(Box::new(view));
     room.right.open = Panel::Thread;
     room.hover = None;
+}
+
+fn call_devices(s: &mut State, allowed: bool) {
+    call(s, false);
+    let device = |id: &str, name: &str| ferrune_core::CallDevice { id: id.into(), name: name.into() };
+    let cameras = if allowed {
+        Ok(vec![device("0", "Integrated camera")])
+    } else {
+        Err("Ferrune isn't allowed to use the camera. You can allow it in your system's privacy settings.".into())
+    };
+    s.calls.picker = Some(Picker::Devices(Some(CallDeviceList {
+        devices: CallDevices {
+            microphones: vec![device("mic-1", "Built-in microphone"), device("mic-2", "USB headset")],
+            speakers: vec![device("out-1", "Built-in speakers"), device("out-2", "USB headset")],
+            cameras,
+        },
+        microphone: Some("mic-2".into()),
+        speaker: None,
+        camera: allowed.then(|| "0".into()),
+    })));
 }
 
 /// Alice in the Design room's call with three others, one with the camera on; `presenting`

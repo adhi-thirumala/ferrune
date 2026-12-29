@@ -155,7 +155,7 @@ pub enum DeviceKind {
 }
 
 /// The devices a call can use and the ones chosen; `None` is the system default.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CallDeviceList {
     pub devices: CallDevices,
     pub microphone: Option<String>,
@@ -611,6 +611,7 @@ struct Call {
     screen: Option<VideoFeed>,
     /// Cameras and screens being started, by kind.
     starting: HashMap<TrackKind, (u64, Task)>,
+    listing_devices: Option<Task>,
     requests: u64,
     video_done: mpsc::UnboundedSender<VideoDone>,
     members: Vec<Member>,
@@ -731,6 +732,7 @@ impl Call {
             speaker_device: None,
             screen: None,
             starting: HashMap::new(),
+            listing_devices: None,
             requests: 0,
             video_done,
             members: Vec::new(),
@@ -991,12 +993,13 @@ impl Call {
             }
             Control::Screen(None) => self.stop_video(TrackKind::Screen).await,
             Control::Devices => {
-                let devices = self.media.devices().await;
-                self.ctx.emit(Event::CallDevices(CallDeviceList {
-                    devices,
-                    microphone: self.microphone_device.clone(),
-                    speaker: self.speaker_device.clone(),
-                    camera: self.camera_device.clone(),
+                let devices = self.media.devices();
+                let ctx = self.ctx.clone();
+                let microphone = self.microphone_device.clone();
+                let speaker = self.speaker_device.clone();
+                let camera = self.camera_device.clone();
+                self.listing_devices = Some(ctx.tasks().task(async move {
+                    ctx.emit(Event::CallDevices(CallDeviceList { devices: devices.await, microphone, speaker, camera }));
                 }));
             }
             Control::Select(kind, id) => match kind {
@@ -1020,18 +1023,8 @@ impl Call {
     }
 
     async fn start_camera(&mut self) {
-        let device = match &self.camera_device {
-            Some(device) => device.clone(),
-            None => match self.media.devices().await.cameras.into_iter().next() {
-                Some(camera) => camera.id,
-                None => {
-                    self.ctx.emit(Event::Notice(tr!("No camera found.").into()));
-                    return;
-                }
-            },
-        };
         self.stop_video(TrackKind::Camera).await;
-        self.start_video(TrackKind::Camera, VideoSource::Camera(device));
+        self.start_video(TrackKind::Camera, VideoSource::Camera(self.camera_device.clone()));
     }
 
     /// Starts a camera or screen in the background; [`video_started`](Self::video_started)
@@ -1062,11 +1055,12 @@ impl Call {
             Ok(video) => self.media.discard(video).await,
             Err(err) if current => {
                 self.starting.remove(&kind);
-                let failed = match kind {
-                    TrackKind::Screen => msg!("Couldn't share your screen"),
-                    _ => msg!("Couldn't turn on the camera"),
-                };
-                self.ctx.error(failed, media_problem(&err));
+                match err {
+                    CallError::NoCamera => self.ctx.emit(Event::Notice(tr!("No camera found.").into())),
+                    CallError::CameraDenied => self.ctx.emit(Event::Notice(err.text())),
+                    _ if kind == TrackKind::Screen => self.ctx.error(msg!("Couldn't share your screen"), media_problem(&err)),
+                    _ => self.ctx.error(msg!("Couldn't turn on the camera"), media_problem(&err)),
+                }
             }
             Err(_) => {}
         }

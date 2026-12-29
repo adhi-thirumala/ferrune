@@ -77,7 +77,9 @@ impl CallError {
             Self::Audio(reason) => tr!("no audio device: {reason}", reason),
             Self::Camera(reason) => tr!("camera: {reason}", reason),
             Self::NoCamera => tr!("no camera is connected").into(),
-            Self::CameraDenied => tr!("the system doesn't let Ferrune use the camera").into(),
+            Self::CameraDenied => {
+                tr!("Ferrune isn't allowed to use the camera. You can allow it in your system's privacy settings.").into()
+            }
             Self::CameraGone => tr!("camera: the camera is no longer connected").into(),
             Self::CameraStopped => tr!("camera: the camera stopped").into(),
             Self::CameraBlank(name) => tr!("camera: {name} sends no picture", name),

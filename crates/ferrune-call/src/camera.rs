@@ -6,39 +6,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use livekit::webrtc::native::yuv_helper;
 use nokhwa::{
     pixel_format::RgbAFormat,
-    utils::{ApiBackend, CameraFormat, FrameFormat, RequestedFormat, RequestedFormatType},
+    utils::{ApiBackend, CameraFormat, CameraIndex, CameraInfo, FrameFormat, RequestedFormat, RequestedFormatType},
 };
 
 use crate::{
     CallError,
     capture::{Capture, FrameOut},
-    devices::Device,
 };
 
 fn error(err: nokhwa::NokhwaError) -> CallError {
     CallError::Camera(err.to_string())
 }
 
-/// The cameras attached now. Blocks on the platform API.
-pub(crate) fn cameras() -> Result<Vec<Device>, CallError> {
-    #[cfg(target_os = "macos")]
-    if !nokhwa::nokhwa_check() {
-        // Asks for camera access; the answer arrives asynchronously, so this listing comes up
-        // empty and the next one sees the cameras.
-        nokhwa::nokhwa_initialize(|_| {});
-        return Ok(Vec::new());
-    }
-    Ok(nokhwa::query(ApiBackend::Auto)
-        .map_err(error)?
-        .into_iter()
-        .map(|info| Device { id: info.index().to_string(), name: info.human_name() })
-        .collect())
-}
-
-/// Whether we may use cameras. Where the system guards them (macOS), this asks the user the first
-/// time and waits for the answer.
-pub(crate) async fn allowed() -> bool {
-    #[cfg(target_os = "macos")]
+/// On macOS the first query must wait for the answer to the camera permission prompt.
+pub(crate) async fn cameras() -> Result<Vec<CameraInfo>, CallError> {
     if !nokhwa::nokhwa_check() {
         let (answer, answered) = tokio::sync::oneshot::channel();
         let answer = std::sync::Mutex::new(Some(answer));
@@ -47,26 +28,47 @@ pub(crate) async fn allowed() -> bool {
                 answer.send(granted).ok();
             }
         });
-        return answered.await.unwrap_or(false);
+        if !answered.await.unwrap_or(false) {
+            return Err(CallError::CameraDenied);
+        }
     }
-    true
+    match tokio::task::spawn_blocking(|| nokhwa::query(ApiBackend::Auto)).await {
+        Ok(cameras) => cameras.map_err(error),
+        Err(err) => std::panic::resume_unwind(err.into_panic()),
+    }
 }
 
-pub(crate) struct Camera {
-    pub id: String,
+pub(crate) struct Camera(pub CameraIndex);
+
+impl Camera {
+    pub async fn select(id: Option<&str>) -> Result<Self, CallError> {
+        let mut cameras = cameras().await?.into_iter();
+        let camera = match id {
+            Some(id) => cameras.find(|info| info.index().to_string() == id).ok_or(CallError::CameraGone)?,
+            None => cameras.next().ok_or(CallError::NoCamera)?,
+        };
+        Ok(Self(camera.index().clone()))
+    }
+}
+
+fn capture_format() -> RequestedFormat<'static> {
+    RequestedFormat::new::<RgbAFormat>(RequestedFormatType::None)
+}
+
+fn preferred_format(current: CameraFormat) -> Option<RequestedFormat<'static>> {
+    // Closest requires a pixel format, so use the one nokhwa negotiated with the device.
+    let target = CameraFormat::new_from(1280, 720, current.format(), 30);
+    (target != current).then(|| RequestedFormat::new::<RgbAFormat>(RequestedFormatType::Closest(target)))
 }
 
 impl Capture for Camera {
     fn run(self: Box<Self>, mut out: FrameOut, stop: &AtomicBool) -> Result<(), CallError> {
-        let index = nokhwa::query(ApiBackend::Auto)
-            .map_err(error)?
-            .into_iter()
-            .map(|info| info.index().clone())
-            .find(|index| index.to_string() == self.id)
-            .ok_or(CallError::CameraGone)?;
-        let wanted = CameraFormat::new_from(1280, 720, FrameFormat::MJPEG, 30);
-        let format = RequestedFormat::new::<RgbAFormat>(RequestedFormatType::Closest(wanted));
-        let mut camera = nokhwa::Camera::new(index, format).map_err(error)?;
+        let mut camera = nokhwa::Camera::new(self.0, capture_format()).map_err(error)?;
+        if let Some(preferred) = preferred_format(camera.camera_format())
+            && let Err(err) = camera.set_camera_requset(preferred)
+        {
+            tracing::debug!("camera kept its negotiated mode instead of 720p at 30 fps: {err}");
+        }
         camera.open_stream().map_err(error)?;
         // Decoded pictures for formats WebRTC can't take directly, reused across frames.
         let mut rgba = Vec::new();
@@ -115,5 +117,27 @@ impl Capture for Camera {
             out.push();
         }
         camera.stop_stream().map_err(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cameras_need_neither_mjpeg_nor_720p() {
+        for format in [FrameFormat::YUYV, FrameFormat::NV12, FrameFormat::MJPEG] {
+            let only = CameraFormat::new_from(640, 480, format, 25);
+            assert_eq!(capture_format().fulfill(&[only]), Some(only));
+        }
+    }
+
+    #[test]
+    fn prefers_720p_at_30_fps_in_the_negotiated_pixel_format() {
+        let current = CameraFormat::new_from(640, 480, FrameFormat::NV12, 30);
+        let slow = CameraFormat::new_from(1280, 720, FrameFormat::NV12, 15);
+        let target = CameraFormat::new_from(1280, 720, FrameFormat::NV12, 30);
+        let request = preferred_format(current).unwrap();
+        assert_eq!(request.fulfill(&[current, slow, target]), Some(target));
     }
 }

@@ -724,9 +724,7 @@ async fn scan_image(path: PathBuf) -> Scan {
 fn camera_problem(err: &CallError) -> Arc<str> {
     match err {
         CallError::NoCamera => tr!("No camera was found.").into(),
-        CallError::CameraDenied => {
-            tr!("Ferrune isn't allowed to use the camera. You can allow it in your system's privacy settings.").into()
-        }
+        CallError::CameraDenied => err.text().into(),
         err => {
             tr!("The camera couldn't be used ({reason}). Check that no other app is using it.", reason = err.text()).into()
         }

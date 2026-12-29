@@ -642,11 +642,18 @@ fn device_lists(t: &Theme, devices: Option<&CallDeviceList>) -> El {
     let Some(list) = devices else { return note(t, tr!("Looking for devices…")) };
     let mut body = col().gap(4.0);
     for (kind, title, glyph, devices, chosen) in [
-        (DeviceKind::Microphone, tr!(ctx: "device", "Microphone"), &icons::MIC_ON_SOLID, &list.devices.microphones, &list.microphone),
-        (DeviceKind::Speaker, tr!(ctx: "device", "Speaker"), &icons::VOICE_CALL_SOLID, &list.devices.speakers, &list.speaker),
-        (DeviceKind::Camera, tr!(ctx: "device", "Camera"), &icons::VIDEO_CALL_SOLID, &list.devices.cameras, &list.camera),
+        (DeviceKind::Microphone, tr!(ctx: "device", "Microphone"), &icons::MIC_ON_SOLID, Ok(&list.devices.microphones), &list.microphone),
+        (DeviceKind::Speaker, tr!(ctx: "device", "Speaker"), &icons::VOICE_CALL_SOLID, Ok(&list.devices.speakers), &list.speaker),
+        (DeviceKind::Camera, tr!(ctx: "device", "Camera"), &icons::VIDEO_CALL_SOLID, list.devices.cameras.as_ref(), &list.camera),
     ] {
         body = body.child(section(t, title).pt(8.0));
+        let devices = match devices {
+            Ok(devices) => devices,
+            Err(reason) => {
+                body = body.child(note(t, reason));
+                continue;
+            }
+        };
         if devices.is_empty() {
             body = body.child(note(t, tr!("None found")));
             continue;
