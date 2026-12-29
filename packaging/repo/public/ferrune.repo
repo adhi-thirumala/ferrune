@@ -1,0 +1,7 @@
+[ferrune]
+name=Ferrune
+baseurl=https://package.ferrune.adhithirumala.com/rpm
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=https://package.ferrune.adhithirumala.com/ferrune.asc

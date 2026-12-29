@@ -575,6 +575,30 @@ jobs:
           done
           rune-update-sign manifest "${args[@]}" --out dist/latest.json
 
+      # dnf checks the package's own signature as well as the repository's. This runs here so that
+      # the key never shares a machine with the build and its dependencies' build scripts.
+      - name: Sign rpm
+        shell: bash
+        env:
+          PACKAGES_GPG_KEY: ${{ secrets.PACKAGES_GPG_KEY }}
+        run: |
+          if [ -z "$PACKAGES_GPG_KEY" ]; then
+            echo "::notice::PACKAGES_GPG_KEY isn't set; the .rpm is unsigned."
+            exit 0
+          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --quiet --import <<< "$PACKAGES_GPG_KEY"
+          # Ubuntu's rpm looks for gpg2, which Ubuntu doesn't install.
+          rpmsign --define "__gpg $(command -v gpg)" --define "_gpg_name Ferrune Packages" \
+            --addsign dist/*.rpm
+          gpgconf --kill gpg-agent
+          rm -rf "$GNUPGHOME"
+          sudo rpmkeys --import packaging/repo/public/ferrune.asc
+          rpmkeys --checksig --define "_pkgverify_level signature" dist/*.rpm
+
       - name: Publish GitHub Release
         shell: bash
         env:
@@ -604,3 +628,12 @@ jobs:
     uses: ./.github/workflows/aur.yml
     secrets:
       AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+
+  packages:
+    name: Packages
+    needs: [version, release]
+    if: needs.version.outputs.prerelease != 'true'
+    uses: ./.github/workflows/packages.yml
+    secrets:
+      PACKAGES_GPG_KEY: ${{ secrets.PACKAGES_GPG_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

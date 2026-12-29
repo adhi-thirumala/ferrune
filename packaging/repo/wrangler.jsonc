@@ -1,0 +1,10 @@
+// Serves the apt and dnf repositories. There is no Worker code: build.sh makes the files.
+{
+  "name": "ferrune-packages",
+  "account_id": "b8a6047310bbd4b0a0e5374e91089308",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "package.ferrune.adhithirumala.com", "custom_domain": true }],
+  "assets": { "directory": "../../target/repo" }
+}

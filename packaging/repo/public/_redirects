@@ -1,0 +1,4 @@
+# The packages are too big to host here, so the paths in the indexes lead to the GitHub release.
+/ https://github.com/adhi-thirumala/ferrune#installing 302
+/deb/pool/:tag/:file https://github.com/adhi-thirumala/ferrune/releases/download/:tag/:file 302
+/rpm/pool/:tag/:file https://github.com/adhi-thirumala/ferrune/releases/download/:tag/:file 302

@@ -9,6 +9,26 @@ storage come from [matrix-rust-sdk](https://github.com/matrix-org/matrix-rust-sd
 The goal is full Element feature parity on Linux, macOS, and Windows, including native voice and
 video calls with screen sharing on every platform (Element on macOS cannot share the screen).
 
+## Installing
+
+On Linux, these get you updates along with the rest of your system. For macOS, Windows and Flatpak,
+download from the [latest release](https://github.com/adhi-thirumala/ferrune/releases/latest).
+
+```sh
+# Ubuntu 24.04, Debian 13, or newer (x86-64)
+sudo curl -fsSLo /etc/apt/keyrings/ferrune.asc https://package.ferrune.adhithirumala.com/ferrune.asc
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/ferrune.asc] https://package.ferrune.adhithirumala.com/deb stable main" \
+  | sudo tee /etc/apt/sources.list.d/ferrune.list
+sudo apt update && sudo apt install ferrune
+
+# Fedora (x86-64)
+sudo curl -fsSLo /etc/yum.repos.d/ferrune.repo https://package.ferrune.adhithirumala.com/ferrune.repo
+sudo dnf install ferrune
+
+# Arch, with an AUR helper; ferrune and ferrune-git build from source
+yay -S ferrune-bin
+```
+
 ## Status
 
 Implemented today:
@@ -311,6 +331,12 @@ makepkg -si
 source) and `ferrune-git` (the latest commit on `main`, built from source). Every release updates
 them, except pre-releases. The secret is an SSH private key without a passphrase, whose public half
 is in the AUR account's profile.
+
+`.github/workflows/packages.yml` publishes the apt and dnf repositories after every release, except
+pre-releases. `packaging/repo/build.sh` makes their indexes, which hold only the latest version, and a
+Cloudflare Worker with no code serves them and redirects package downloads to the GitHub release. It
+needs two secrets: `PACKAGES_GPG_KEY`, the armored secret half of
+`packaging/repo/public/ferrune.asc`, which also signs the `.rpm`, and `CLOUDFLARE_API_TOKEN`.
 
 Signing is optional and off by default. Add repository secrets to sign releases:
 
