@@ -1706,7 +1706,7 @@ dependencies = [
 
 [[package]]
 name = "ferrune"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "emojis",
@@ -1731,7 +1731,7 @@ dependencies = [
 
 [[package]]
 name = "ferrune-call"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ferrune-l10n",
  "futures-util",
@@ -1748,7 +1748,7 @@ dependencies = [
 
 [[package]]
 name = "ferrune-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "eyeball",
@@ -1789,7 +1789,7 @@ dependencies = [
 
 [[package]]
 name = "ferrune-l10n"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ferrune-l10n",
  "jiff",
@@ -1798,7 +1798,7 @@ dependencies = [
 
 [[package]]
 name = "ferrune-l10n-tool"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ferrune-l10n",
  "proc-macro2",
