@@ -799,6 +799,7 @@ mod tests {
     }
 
     async fn setup(mock: &Mock) -> (Arc<Ctx>, mpsc::UnboundedReceiver<Event>, Client) {
+        crate::init_tls();
         let client = Client::builder().homeserver_url(&mock.url).build().await.expect("client");
         client.matrix_auth().login_username("u", "password").await.expect("login");
         client.sync_once(SyncSettings::default()).await.expect("sync");

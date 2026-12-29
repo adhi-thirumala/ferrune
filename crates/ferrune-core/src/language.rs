@@ -113,6 +113,7 @@ mod tests {
             let answer = ResponseTemplate::new(200).set_body_json(answer);
             Mock::given(path(format!("/_matrix/client/{at}"))).respond_with(answer).mount(&server).await;
         }
+        crate::init_tls();
         let client = Client::builder().homeserver_url(server.uri()).build().await.expect("client");
         client.matrix_auth().login_username("ann", "password").await.expect("login");
         client.sync_once(SyncSettings::default()).await.expect("sync");

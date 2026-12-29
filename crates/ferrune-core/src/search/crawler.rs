@@ -435,6 +435,7 @@ mod tests {
             Mock::given(path(format!("/_matrix/client/{at}"))).respond_with(ResponseTemplate::new(200).set_body_json(answer)).mount(&server).await;
         }
         let dir = tempfile::tempdir().unwrap();
+        crate::init_tls();
         let open = async || {
             let client = Client::builder().homeserver_url(server.uri()).sqlite_store(dir.path(), Some("test"))
                 .search_index_store(SearchIndexStoreKind::InMemory).build().await.unwrap();

@@ -10,6 +10,7 @@ rust-version.workspace = true
 matrix-sdk.workspace = true
 matrix-sdk-base.workspace = true
 matrix-sdk-ui.workspace = true
+rustls.workspace = true
 ruma.workspace = true
 eyeball.workspace = true
 eyeball-im.workspace = true

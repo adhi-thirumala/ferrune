@@ -770,6 +770,7 @@ pub(crate) async fn test_room(state: Vec<serde_json::Value>) -> (wiremock::MockS
     ] {
         Mock::given(path(format!("/_matrix/client/{at}"))).respond_with(ResponseTemplate::new(200).set_body_json(answer)).mount(&server).await;
     }
+    crate::init_tls();
     let client = Client::builder().homeserver_url(server.uri()).build().await.unwrap();
     client.matrix_auth().login_username("ann", "password").await.unwrap();
     client.sync_once(SyncSettings::default()).await.unwrap();

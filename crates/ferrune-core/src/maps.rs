@@ -480,6 +480,7 @@ mod tests {
     }
 
     fn tiles(folder: &Path, max_bytes: u64) -> Tiles {
+        crate::init_tls();
         Tiles::new("Ferrune/test (+https://ferrune.invalid)", folder.to_owned(), max_bytes)
     }
 

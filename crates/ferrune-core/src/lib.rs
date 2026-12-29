@@ -484,8 +484,16 @@ pub struct Engine {
     running: Option<(mpsc::UnboundedSender<Command>, tokio::runtime::Runtime, tokio::task::JoinHandle<()>)>,
 }
 
+// LiveKit uses ring. Matrix's reqwest needs the provider installed before it builds a client.
+fn init_tls() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+}
+
 impl Engine {
     pub fn spawn(config: Config, sink: Sink) -> std::io::Result<Self> {
+        init_tls();
         let workers = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 4));
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(workers)

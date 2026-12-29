@@ -24,6 +24,28 @@ use std::{
 use ferrune_core::{CallParticipant, CallPhase, Command, ScreenSourceKind, VideoFrame, VideoSink};
 use support::{Device, Model, User};
 
+// Run with the engine's full TLS dependency set, not just ferrune-call's.
+#[tokio::test]
+async fn secure_call_starts_a_tls_handshake() {
+    use tokio::{io::AsyncReadExt, net::TcpListener};
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("wss://{}", listener.local_addr().unwrap());
+    let handshake = async {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut header = [0; 6];
+        socket.read_exact(&mut header).await.unwrap();
+        assert_eq!(header[0], 22, "TLS handshake record");
+        assert_eq!(header[5], 1, "ClientHello");
+    };
+    tokio::select! {
+        result = ferrune_call::MediaSession::connect(&url, "test", true) => {
+            panic!("call ended before TLS handshake: {:?}", result.err());
+        }
+        result = tokio::time::timeout(Duration::from_secs(5), handshake) => result.unwrap(),
+    }
+}
+
 fn participant<'a>(model: &'a Model, user: &str) -> Option<&'a CallParticipant> {
     model.call.as_ref()?.participants.iter().find(|p| &*p.user_id == user)
 }

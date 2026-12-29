@@ -406,6 +406,7 @@ mod tests {
     }
 
     async fn saving(server: &str) -> (Arc<Ctx>, mpsc::UnboundedReceiver<Event>, Client) {
+        crate::init_tls();
         // Media needs no session on a server this old.
         let client = Client::builder().homeserver_url(server).server_versions([MatrixVersion::V1_1]).build().await.expect("client");
         let (tx, rx) = mpsc::unbounded_channel();

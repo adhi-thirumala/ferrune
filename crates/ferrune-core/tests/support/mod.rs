@@ -50,6 +50,8 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// Runtime for the setup work the engine has no command for (registration, room creation).
 /// Forcing it also installs the `RUST_LOG`-filtered tracing subscriber.
 static RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
+    // Registration uses the SDK directly, before the first engine starts.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .with_test_writer()
