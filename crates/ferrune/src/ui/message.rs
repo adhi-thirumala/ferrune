@@ -44,7 +44,7 @@ const FULL_BAR_FROM: f32 = 680.0;
 const MIN_HEADER: f32 = 96.0;
 /// How long the pointer may cross other messages on its way to the action bar.
 const HOVER_HANDOVER: Duration = Duration::from_millis(200);
-pub const QUICK_REACTIONS: [&str; 5] = ["👍", "❤️", "😂", "😮", "🎉"];
+pub(super) const QUICK_REACTIONS: usize = 5;
 
 /// The chosen timeline layout, with the per-layout measurements and type in one place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -722,7 +722,8 @@ fn reply_quote(s: &State, t: &Theme, view: &RoomView, event: &EventRow, reply: &
 fn reactions(t: &Theme, view: &RoomView, event: &EventRow) -> El {
     row().gap(4.0).flex_wrap().children(event.reactions.iter().enumerate().map(|(i, reaction)| {
         let (item, view_id) = (event.item.clone(), view.id.clone());
-        let key = reaction.key.to_string();
+        let key = reaction.key.clone();
+        let mine = reaction.mine;
         let senders = reaction.senders.iter().map(|s| s.as_ref()).collect::<Vec<_>>().join(", ");
         row()
             .key(format!("{}-reaction-{i}", event.id))
@@ -742,7 +743,12 @@ fn reactions(t: &Theme, view: &RoomView, event: &EventRow) -> El {
             .hover_fill(t.bg_tertiary_hovered)
             .child(text(reaction.key.as_ref()).font(font::BODY_MD))
             .child(text(reaction.count.to_string()).font(font::BODY_SM_MEDIUM).color(if reaction.mine { t.text_accent } else { t.text_secondary }))
-            .on_press(move |s: &mut State| s.send_in(&view_id, Command::React { item: item.clone(), key: key.clone() }))
+            .on_press(move |s: &mut State| {
+                if !mine && let Some(emoji) = emojis::get(&key) {
+                    emoji_picker::remember(s, emoji);
+                }
+                s.send_in(&view_id, Command::React { item: item.clone(), key: key.to_string() });
+            })
     }))
 }
 
@@ -827,10 +833,13 @@ pub(super) fn actions(s: &State, view: &RoomView, item: &Arc<TimelineRow>, event
     actions
 }
 
-/// Buttons reacting with the first `count` quick reactions, keyed after `key`.
-pub(super) fn quick_reactions(t: &Theme, view: &RoomView, event: &EventRow, key: &str, count: usize) -> impl Iterator<Item = El> {
-    QUICK_REACTIONS.iter().take(count).enumerate().map(move |(i, emoji)| {
+pub(super) fn quick_reactions(s: &State, t: &Theme, view: &RoomView, event: &EventRow, key: &str, count: usize) -> impl Iterator<Item = El> {
+    const DEFAULTS: [&str; QUICK_REACTIONS] = ["👍", "❤️", "😂", "😮", "🎉"];
+    let recent = s.session().map_or(&[][..], |session| session.emoji.recent.as_slice());
+    let defaults = DEFAULTS.into_iter().filter_map(emojis::get).filter(move |emoji| !recent.contains(emoji));
+    recent.iter().copied().chain(defaults).take(count).enumerate().map(move |(i, choice)| {
         let (item, view_id) = (event.item.clone(), view.id.clone());
+        let emoji = choice.as_str();
         el().key(format!("{key}-quick-{i}"))
             .role("button")
             .label(tr!("React with {emoji}", emoji))
@@ -840,10 +849,11 @@ pub(super) fn quick_reactions(t: &Theme, view: &RoomView, event: &EventRow, key:
             .radius(6.0)
             .center()
             .hover_fill(t.bg_tertiary_hovered)
-            .child(text(*emoji).font(font::BODY_LG))
+            .child(text(emoji).font(font::BODY_LG))
             .on_press(move |s: &mut State| {
                 message_menu::close_menu(s);
-                s.send_in(&view_id, Command::React { item: item.clone(), key: (*emoji).to_owned() });
+                emoji_picker::remember(s, choice);
+                s.send_in(&view_id, Command::React { item: item.clone(), key: emoji.to_owned() });
             })
     })
 }
@@ -853,12 +863,12 @@ pub(super) fn quick_reactions(t: &Theme, view: &RoomView, event: &EventRow, key:
 fn action_bar(s: &State, t: &Theme, view: &RoomView, item: &Arc<TimelineRow>, event: &EventRow, style: &RowStyle) -> (El, f32) {
     let short = list_width(s, view) < FULL_BAR_FROM;
     let reactions = match (short, view.is_thread) {
-        (false, _) => QUICK_REACTIONS.len(),
+        (false, _) => QUICK_REACTIONS,
         // In place of the picker.
         (true, true) => 1,
         (true, false) => 0,
     };
-    let mut buttons: Vec<El> = quick_reactions(t, view, event, &event.id, reactions).collect();
+    let mut buttons: Vec<El> = quick_reactions(s, t, view, event, &event.id, reactions).collect();
     for action in actions(s, view, item, event).into_iter().filter(|action| action.primary || !short) {
         buttons.push(
             el().key(format!("{}-{}", event.id, action.key))
@@ -1373,6 +1383,56 @@ mod tests {
             settle(&mut rt);
             assert!(rect(&rt, "timeline", "l4-actions").is_some(), "{layout:?}: the bar is back after the drag");
         }
+    }
+
+    #[test]
+    fn quick_reactions_follow_the_five_most_recent_choices() {
+        use rune::a11y::{Action, ActionData};
+
+        let mut rt = window("links", MessageLayout::Modern, (1280.0, 1000.0));
+        let choices = |emoji: [&str; 5]| emoji.map(|emoji| tr!("React with {emoji}", emoji));
+        point_at_link(&mut rt, "timeline", "l2");
+        assert!(rt.accessibility_action("l2-quick-4", Action::Click, None));
+        settle(&mut rt);
+        assert!(labels(&rt, "l2-actions").starts_with(&choices(["🎉", "👍", "❤️", "😂", "😮"])));
+
+        for (name, emoji) in [("rocket", "🚀"), ("pizza", "🍕"), ("taco", "🌮"), ("penguin", "🐧"), ("koala", "🐨")] {
+            assert!(rt.accessibility_action("emoji-button", Action::Click, None));
+            settle(&mut rt);
+            assert!(rt.accessibility_action("emoji-search", Action::SetValue, Some(ActionData::Value(name.into()))));
+            settle(&mut rt);
+            assert!(rt.accessibility_action(&format!("emoji-{emoji}"), Action::Click, None));
+            settle(&mut rt);
+        }
+        point_at_link(&mut rt, "timeline", "l2");
+        let expected = choices(["🐨", "🐧", "🌮", "🍕", "🚀"]);
+        assert!(labels(&rt, "l2-actions").starts_with(&expected));
+        assert!(more(&mut rt, "timeline", "l2"));
+        assert!(labels(&rt, "message-menu-l2-menu").starts_with(&expected));
+        assert!(rt.accessibility_action("message-menu-l2-quick-3", Action::Click, None));
+        settle(&mut rt);
+        assert!(labels(&rt, "message-menu-l2-menu").is_empty());
+        point_at_link(&mut rt, "timeline", "l2");
+        assert!(labels(&rt, "l2-actions").starts_with(&choices(["🍕", "🐨", "🐧", "🌮", "🚀"])));
+    }
+
+    #[test]
+    fn a_restored_session_shows_the_last_five_distinct_emoji() {
+        let mut rt = window("links", MessageLayout::Modern, (1280.0, 1000.0));
+        rt.update(|s, tx| {
+            let session = s.session_mut().unwrap();
+            let account = session.account.clone();
+            let room = session.room.take().unwrap();
+            let recent_emoji = ["🐧", "❤️", "unknown", "🐧", "🚀", "🌮", "🍕", "🎉"].map(String::from).into();
+            s.apply(ferrune_core::Event::LoggedIn { account, recent_emoji }, tx);
+            s.open_room(room.id.clone(), tx);
+            *s.room_mut().unwrap() = room;
+        });
+        point_at_link(&mut rt, "timeline", "l2");
+        let expected = ["🐧", "❤️", "🚀", "🌮", "🍕"].map(|emoji| tr!("React with {emoji}", emoji));
+        assert!(labels(&rt, "l2-actions").starts_with(&expected));
+        assert!(more(&mut rt, "timeline", "l2"));
+        assert!(labels(&rt, "message-menu-l2-menu").starts_with(&expected));
     }
 
     #[test]

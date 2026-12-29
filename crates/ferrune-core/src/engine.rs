@@ -47,6 +47,7 @@ use crate::{
 
 /// How long ending a session waits for its tasks, a call's hang-up included.
 const WIND_DOWN: Duration = Duration::from_secs(5);
+const RECENT_EMOJI: &[u8] = b"ferrune.recent_emoji";
 
 /// Engine context handed to every task. Each session gets its own, whose [`Tasks`] end with it.
 pub(crate) struct Ctx {
@@ -468,6 +469,12 @@ async fn handle(ctx: &Arc<Ctx>, phase: &mut Phase, lookups: &mut auth::Lookups, 
 
 async fn session_command(ctx: &Arc<Ctx>, session: &mut Session, command: Command) {
     match command {
+        Command::SaveRecentEmoji(emoji) => {
+            let saved = serde_json::to_vec(&emoji).expect("emoji are strings");
+            if let Err(err) = session.client.state_store().set_custom_value_no_read(RECENT_EMOJI, saved).await {
+                warn!("couldn't save recent emoji: {err}");
+            }
+        }
         Command::SetRoomFilter(filter) => session.rooms.set_filter(filter),
         Command::SetRoomSearch(query) => session.rooms.set_search(query),
         Command::LoadMoreRooms => session.rooms.load_more(),
@@ -626,7 +633,14 @@ impl Account {
 async fn start_session(ctx: &Arc<Ctx>, client: Client) -> Result<Session, sync_service::Error> {
     let ctx = &ctx.for_session();
     let account = Account::identity(&client);
-    ctx.emit(Event::LoggedIn(account.clone()));
+    let recent_emoji = match client.state_store().get_custom_value(RECENT_EMOJI).await {
+        Ok(saved) => saved.and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default(),
+        Err(err) => {
+            warn!("couldn't read recent emoji: {err}");
+            Vec::new()
+        }
+    };
+    ctx.emit(Event::LoggedIn { account: account.clone(), recent_emoji });
 
     let sync = Arc::new(SyncService::builder(client.clone()).with_offline_mode().build().await?);
     let rooms = RoomList::start(ctx.clone(), sync.room_list_service());

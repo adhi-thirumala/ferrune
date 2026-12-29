@@ -17,7 +17,7 @@ use crate::{
 
 const COLUMNS: usize = 8;
 const CELL: f32 = 40.0;
-/// Recently used emoji kept for the session, most recent first.
+/// Two rows in the picker's recent tab, most recent first.
 const RECENT: usize = 2 * COLUMNS;
 
 const GROUPS: [(Group, &str, Msg); 9] = [
@@ -69,6 +69,20 @@ impl EmojiState {
         self.refresh();
     }
 
+    pub fn restore(saved: &[String]) -> Self {
+        let mut state = Self::default();
+        for emoji in saved.iter().rev().filter_map(|glyph| emojis::get(glyph)) {
+            state.promote(emoji);
+        }
+        state
+    }
+
+    fn promote(&mut self, emoji: &'static Emoji) {
+        self.recent.retain(|e| *e != emoji);
+        self.recent.truncate(RECENT - 1);
+        self.recent.insert(0, emoji);
+    }
+
     fn refresh(&mut self) {
         let Some(picker) = &mut self.picker else { return };
         picker.shown.clear();
@@ -99,46 +113,43 @@ pub fn open(s: &mut State, target: Target, tx: &mut Tx) {
     tx.focus("emoji-search", false);
 }
 
-fn close(s: &mut State) {
-    let Some(session) = s.session_mut() else { return };
-    if let Some(Picker { target: Target::React { row, .. }, .. }) = session.emoji.picker.take()
+fn close(s: &mut State) -> Option<Target> {
+    let session = s.session_mut()?;
+    let target = session.emoji.picker.take()?.target;
+    if let Target::React { row, .. } = &target
         && let Some(view) = session.room.as_mut()
-        && view.menu.as_deref() == Some(&*row)
+        && view.menu.as_ref() == Some(row)
     {
         view.menu = None;
     }
+    Some(target)
 }
 
 /// Closes the picker without picking anything.
 fn dismiss(s: &mut State, tx: &mut Tx) {
-    let view = match picker_mut(s).map(|picker| &picker.target) {
-        Some(Target::Composer { view, .. }) => Some(view.clone()),
-        _ => None,
-    };
-    close(s);
-    if let Some(view) = view {
+    if let Some(Target::Composer { view, .. }) = close(s) {
         composer::refocus(s, &view, tx);
     }
 }
 
+pub(super) fn remember(s: &mut State, emoji: &'static Emoji) {
+    let Some(session) = s.session_mut() else { return };
+    if session.emoji.recent.first() == Some(&emoji) {
+        return;
+    }
+    session.emoji.promote(emoji);
+    let recent = session.emoji.recent.iter().map(|e| e.as_str()).collect();
+    s.send(Command::SaveRecentEmoji(recent));
+}
+
 /// Sends `emoji` where the picker points, remembers it as recently used and closes the picker.
 pub fn pick(s: &mut State, emoji: &'static Emoji, tx: &mut Tx) {
-    let Some(session) = s.session_mut() else { return };
-    let recent = &mut session.emoji.recent;
-    recent.retain(|e| *e != emoji);
-    recent.insert(0, emoji);
-    recent.truncate(RECENT);
-    let Some(picker) = &session.emoji.picker else { return };
-    let react = match &picker.target {
-        Target::Composer { view, .. } => {
-            let view = view.clone();
-            close(s);
-            return composer::insert(s, &view, emoji.as_str(), tx);
-        }
-        Target::React { item, .. } => Command::React { item: item.clone(), key: emoji.as_str().to_owned() },
-    };
-    close(s);
-    s.send(react);
+    let Some(target) = close(s) else { return };
+    remember(s, emoji);
+    match target {
+        Target::Composer { view, .. } => composer::insert(s, &view, emoji.as_str(), tx),
+        Target::React { item, .. } => s.send(Command::React { item, key: emoji.as_str().to_owned() }),
+    }
 }
 
 fn picker_mut(s: &mut State) -> Option<&mut Picker> {

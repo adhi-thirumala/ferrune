@@ -194,6 +194,7 @@ pub struct Shown {
 pub struct Model {
     pub restoring: bool,
     pub account: Option<Account>,
+    pub recent_emoji: Vec<String>,
     pub logged_out: Option<Option<String>>,
     pub restore_failed: Option<String>,
     pub login_failed: Option<String>,
@@ -297,10 +298,12 @@ impl Model {
             Event::OpenUrl(url) => self.opened.push(url),
             Event::Auth(update) => self.auth.push_back(update),
             Event::LoginFailed(err) => self.login_failed = Some(err),
-            Event::LoggedIn(account) | Event::Profile(account) => {
+            Event::LoggedIn { account, recent_emoji } => {
                 self.logged_out = None;
                 self.account = Some(account);
+                self.recent_emoji = recent_emoji;
             }
+            Event::Profile(account) => self.account = Some(account),
             Event::Sync(status) => self.sync = Some(status),
             Event::RoomList(diffs) => diffs.into_iter().for_each(|d| d.apply(&mut self.rooms)),
             Event::RoomCount(_) => {}

@@ -169,6 +169,8 @@ pub enum Command {
     /// Replaces a message's text, or a file's caption (removing it when `body` is empty).
     Edit { item: ItemKey, body: MessageBody, mentions: Box<[Arc<str>]> },
     React { item: ItemKey, key: String },
+    /// Local picker history for this account, most recent first.
+    SaveRecentEmoji(Box<[&'static str]>),
     Redact { item: ItemKey, reason: Option<String> },
     RetrySend(ItemKey),
     CancelSend(ItemKey),
@@ -355,7 +357,7 @@ pub enum Event {
     LoginFailed(String),
     /// Open this URL in the user's browser to continue an OAuth login.
     OpenUrl(String),
-    LoggedIn(Account),
+    LoggedIn { account: Account, recent_emoji: Vec<String> },
     Profile(Account),
     Sync(SyncStatus),
 

@@ -11,7 +11,7 @@ use crate::{
     theme::{Theme, font},
     ui::{
         commands::{self, SlashCommand},
-        composer,
+        composer, emoji_picker,
         widgets::avatar,
     },
 };
@@ -149,6 +149,7 @@ pub fn accept(s: &mut State, id: &str, index: usize, tx: &mut Tx) {
     let Some(view) = s.view_mut(id) else { return };
     let Some(ac) = view.autocomplete.take() else { return };
     let range = ac.start..view.composer.focus;
+    let thread = view.is_thread;
     match &ac.suggestions {
         Suggestions::Members(members) => {
             let Some(member) = members.get(index) else { return };
@@ -159,6 +160,7 @@ pub fn accept(s: &mut State, id: &str, index: usize, tx: &mut Tx) {
             let Some(emoji) = emoji.get(index) else { return };
             view.composer.set_selection(range.start, range.end);
             view.composer.insert(emoji.as_str());
+            emoji_picker::remember(s, emoji);
         }
         Suggestions::Commands(commands) => {
             let Some(command) = commands.get(index) else { return };
@@ -168,7 +170,7 @@ pub fn accept(s: &mut State, id: &str, index: usize, tx: &mut Tx) {
         }
         Suggestions::Usage(_) => return,
     }
-    tx.focus(composer::key(view.is_thread, "composer"), false);
+    tx.focus(composer::key(thread, "composer"), false);
     composer::changed(s, id);
 }
 
@@ -352,6 +354,11 @@ mod tests {
         press(&mut rt, Key::Tab);
         assert_eq!(view(&rt).composer.text, "party 🎉");
         assert!(view(&rt).autocomplete.is_none());
+        assert!(rt.accessibility_action("emoji-button", Action::Click, None));
+        rt.frame(0.0);
+        assert!(rt.accessibility_action("emoji-🎉", Action::Click, None));
+        rt.frame(0.0);
+        assert_eq!(view(&rt).composer.text, "party 🎉🎉");
     }
 
     #[test]

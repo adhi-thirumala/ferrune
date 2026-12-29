@@ -378,7 +378,7 @@ impl State {
                     self.toast(tr!("Couldn't open your browser ({error}). Open this link: {url}", error = format_args!("{err:?}"), url), true);
                 }
             }
-            Event::LoggedIn(account) => {
+            Event::LoggedIn { account, recent_emoji } => {
                 tx.set_title("Ferrune");
                 self.phase = Phase::Session(Box::new(Session {
                     account,
@@ -397,7 +397,7 @@ impl State {
                     verification: None,
                     dialog: None,
                     account_menu: false,
-                    emoji: EmojiState::default(),
+                    emoji: EmojiState::restore(&recent_emoji),
                     lightbox: None,
                     settings: None,
                     settings_data: SettingsData::default(),

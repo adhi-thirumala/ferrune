@@ -392,7 +392,7 @@ fn menu(s: &State, t: &Theme, view: &RoomView, timeline_row: &Arc<TimelineRow>, 
     let item = |label: &'static str, glyph: &'static rune::Icon| MenuItem::new(label).icon(glyph);
     let (view_id, row_id) = (view.id.clone(), event.id.clone());
     let key = format!("message-menu-{}", event.id);
-    let reactions = row().gap(2.0).px(4.0).children(message::quick_reactions(t, view, event, &key, message::QUICK_REACTIONS.len()));
+    let reactions = row().gap(2.0).px(4.0).children(message::quick_reactions(s, t, view, event, &key, message::QUICK_REACTIONS));
     let (danger, actions): (Vec<_>, Vec<_>) = message::actions(s, view, timeline_row, event).into_iter().partition(|action| action.danger);
     let act = |action: message::Action| {
         let run = action.run;

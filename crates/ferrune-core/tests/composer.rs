@@ -62,6 +62,22 @@ fn row_text(row: &TimelineRow) -> Option<String> {
 
 #[test]
 #[ignore = "needs local homeserver"]
+fn recent_emoji_survive_an_immediate_restart() {
+    let mut device = Device::login("alice", &User::register("alice"));
+    let latest = ["🐧", "❤️", "🚀", "🌮", "🍕", "🎉"];
+    device.send(Command::SaveRecentEmoji(Box::new(["❤️", "🚀"])));
+    device.send(Command::SaveRecentEmoji(Box::new(latest)));
+    device.restart();
+    device.send(Command::Restore);
+    device.logged_in();
+    assert_eq!(device.model.recent_emoji, latest);
+
+    let other = Device::login("bob", &User::register("bob"));
+    assert!(other.model.recent_emoji.is_empty());
+}
+
+#[test]
+#[ignore = "needs local homeserver"]
 fn drafts_survive_a_restart_and_stay_in_their_room() {
     let alice = User::register("alice");
     let mut a = Device::login("alice", &alice);
