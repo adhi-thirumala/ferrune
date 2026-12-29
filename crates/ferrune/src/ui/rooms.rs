@@ -73,8 +73,9 @@ fn dragged_width(start: f32, dx: f32) -> u16 {
 /// The room list's edge, or the entire strip when collapsed.
 pub fn resize_handle(s: &State, t: &Theme) -> El {
     let width = panel_width(s);
-    let inset = if s.desktop.prefs.room_list_width == COLLAPSED_ROOM_LIST_WIDTH { width } else { 4.0 };
-    el().key("room-list-resize")
+    let collapsed = s.desktop.prefs.room_list_width == COLLAPSED_ROOM_LIST_WIDTH;
+    let inset = if collapsed { width } else { 4.0 };
+    let handle = el().key("room-list-resize")
         .role("separator")
         .label(tr!("Resize the room list"))
         .cursor(Cursor::ResizeEw)
@@ -98,7 +99,19 @@ pub fn resize_handle(s: &State, t: &Theme) -> El {
             if drag.phase == Phase::Up && width != chosen as u16 {
                 s.desktop.save_room_list_width();
             }
-        })
+        });
+    if !collapsed {
+        return handle;
+    }
+
+    let arrow = icon_button(t, "room-list-chevron", &icons::CHEVRON_RIGHT, tr!("Room list"), 26.0)
+        .w(width)
+        .expanded(false)
+        .on_press(|s: &mut State| {
+            s.desktop.prefs.room_list_width = DEFAULT_ROOM_LIST_WIDTH;
+            s.desktop.save_room_list_width();
+        });
+    handle.center().pr(4.0).claims_drag_axis(true).drag_threshold(3.0).child(arrow)
 }
 
 pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
@@ -110,7 +123,7 @@ pub fn panel(s: &State, session: &Session, t: &Theme) -> El {
         .fill(t.bg_canvas)
         .border_sides([0.0, 1.0, 0.0, 0.0], t.separator);
     if s.desktop.prefs.room_list_width == COLLAPSED_ROOM_LIST_WIDTH {
-        return panel.center().child(icon(&icons::CHEVRON_RIGHT, 16.0).key("room-list-chevron").color(t.icon_secondary));
+        return panel;
     }
 
     let search_field = row()
@@ -545,6 +558,22 @@ mod tests {
         assert!(rt.find("room-search").is_some());
         assert!(rt.find("room-list").is_some());
         assert_eq!(edge(&rt), SPACE_BAR_W + f32::from(*ROOM_LIST_WIDTHS.start()));
+    }
+
+    #[test]
+    fn clicking_the_arrow_reopens_the_room_list() {
+        let mut rt = app(1280.0);
+        let open = edge(&rt);
+        drag(&mut rt, -260.0);
+        let (x, y) = rt.find("room-list-chevron").expect("the arrow on the collapsed strip");
+        rt.pointer_down(x, y);
+        rt.frame(0.1);
+        assert!(rt.find("room-list").is_none(), "the press can still become a drag");
+        rt.pointer_up(x, y);
+        ui::settle(&mut rt);
+        assert_eq!(edge(&rt), open);
+        assert!(rt.find("room-list").is_some());
+        assert!(rt.find("room-list-chevron").is_none());
     }
 
     #[test]
