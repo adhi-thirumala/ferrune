@@ -597,7 +597,7 @@ jobs:
           gpgconf --kill gpg-agent
           rm -rf "$GNUPGHOME"
           sudo rpmkeys --import packaging/repo/public/ferrune.asc
-          rpmkeys --checksig --define "_pkgverify_level signature" dist/*.rpm
+          sudo rpmkeys --checksig --define "_pkgverify_level signature" dist/*.rpm
 
       - name: Publish GitHub Release
         shell: bash
