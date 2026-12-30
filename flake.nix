@@ -2,22 +2,14 @@
   description = "Ferrune development environment";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-  # nixpkgs-unstable dropped x86_64-darwin; the 26.05-darwin branch still
-  # supports it and is used for the x86_64-darwin devShell only.
-  inputs.nixpkgs-darwin.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
 
-  outputs = { nixpkgs, nixpkgs-darwin, ... }:
+  outputs = { nixpkgs, ... }:
     let
-      systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
-      lib = nixpkgs.lib;
-      pkgsFor = system:
-        if system == "x86_64-darwin"
-        then import nixpkgs-darwin { inherit system; }
-        else nixpkgs.legacyPackages.${system};
+      systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
     in {
-      devShells = lib.genAttrs systems (system:
+      devShells = nixpkgs.lib.genAttrs systems (system:
         let
-          pkgs = pkgsFor system;
+          pkgs = nixpkgs.legacyPackages.${system};
           inherit (pkgs) lib;
         in
         if pkgs.stdenv.hostPlatform.isLinux then
@@ -61,9 +53,7 @@
           # mkShellNoCC keeps Nix's clang off PATH/CC so webrtc-sys finds
           # Xcode Command Line Tools' compiler and clang_rt.osx.
           default = pkgs.mkShellNoCC {
-            packages = with pkgs; [
-              cmake pkg-config act
-            ] ++ lib.optional pkgs.stdenv.hostPlatform.isx86_64 pkgs.nasm;
+            packages = with pkgs; [ cmake pkg-config act ];
           };
         });
     };

@@ -10,8 +10,8 @@ The goal is full Element feature parity on Linux, macOS, and Windows, but we've 
 
 ## Installing
 
-On Linux, these get you updates along with the rest of your system. For macOS, Windows and Flatpak,
-download from the [latest release](https://github.com/adhi-thirumala/ferrune/releases/latest) - they update themselves.
+On Linux, these commands get you updates along with the rest of your system. For macOS on Apple
+silicon, Windows and Flatpak, download from the [latest release](https://github.com/adhi-thirumala/ferrune/releases/latest).
 
 ```sh
 # Ubuntu 24.04, Debian 13, or newer (x86-64)
@@ -64,11 +64,11 @@ desktop session. It stores the session tokens and the passphrase for the encrypt
 
 ### macOS
 
-- macOS 13 or newer.
+- macOS 13 or newer on Apple silicon.
 - Xcode Command Line Tools (`xcode-select --install`).
+- CMake and pkg-config. Install them with `brew install cmake pkgconf` or use `nix develop`.
 - The system Keychain needs no extra setup. Camera, microphone, and screen-recording permission
   prompts will be requested on first use; the bundle metadata declares the usage strings.
-- Nix - it provides relevant runtime dependencies.
 
 ### Windows
 
@@ -147,9 +147,9 @@ AppStream metadata templates live in `packaging/linux/`.
 
 Releases are automated by `.github/workflows/release.yml`. Bump `[workspace.package] version` in
 `Cargo.toml` on `main`, or push a matching `v<version>` tag. The workflow skips versions that
-already have a GitHub Release, builds with the Nix dev shell on macOS and with MSVC on Windows,
-caches the Cargo target directory, and publishes `.deb` and `.rpm` (both from
-`packaging/linux/nfpm.yaml.in`), `.dmg` (arm64 and x86_64), Windows `-setup.exe`, Flatpak
+already have a GitHub Release and caches the Cargo target directory. On macOS it uses Xcode and
+the `release` Cargo profile. On Windows it uses MSVC. It publishes `.deb` and `.rpm` (both from
+`packaging/linux/nfpm.yaml.in`), `.dmg` and `.app.zip` for Apple silicon, Windows `-setup.exe`, Flatpak
 (`packaging/flatpak/im.ferrune.Ferrune.yaml`), and Arch `.pkg.tar.zst` (from
 `packaging/arch/PKGBUILD`) installers. The `.deb`, `.rpm`, and Arch packages include the FreeDesktop
 desktop entry, AppStream metadata and hicolor icons. The `.dmg` is laid out by
