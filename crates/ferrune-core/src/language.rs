@@ -101,6 +101,8 @@ mod tests {
             ] },
             "timeline": { "limited": false, "prev_batch": "p", "events": [
                 member("$bob", bob, "Bob {n}"),
+                event("$ann_left_call", "org.matrix.msc3401.call.member", "_@ann:localhost_DEVICE_m.call", ann, json!({})),
+                event("$bob_left_call", "m.call.member", "_@bob:localhost_OTHER_m.call", bob, json!({})),
                 event("$topic", "m.room.topic", "", ann, json!({ "topic": "{plans}" })),
             ] },
         });

@@ -24,12 +24,16 @@ use matrix_sdk::{
     ruma::{
         EventId, OwnedEventId, OwnedUserId,
         api::client::receipt::create_receipt::v3::ReceiptType,
-        events::room::message::{MessageType, RoomMessageEventContent},
+        events::{
+            AnySyncStateEvent, AnySyncTimelineEvent,
+            room::message::{MessageType, RoomMessageEventContent},
+        },
+        room_version_rules::RoomVersionRules,
     },
 };
 use matrix_sdk_ui::timeline::{
-    Error as TimelineError, RoomExt, SendTarget, Timeline, TimelineEventFocusThreadMode, TimelineEventItemId, TimelineFocus,
-    TimelineItem, TimelineReadReceiptTracking,
+    Error as TimelineError, SendTarget, Timeline, TimelineBuilder, TimelineEventFocusThreadMode, TimelineEventItemId,
+    TimelineFocus, TimelineItem, TimelineReadReceiptTracking, default_event_filter,
 };
 use serde::Deserialize;
 use tracing::warn;
@@ -47,6 +51,15 @@ use crate::{
     vm::{Pagination, RoomDetails, TimelineRow, Typing},
     voice,
 };
+
+/// Call membership tracks devices joining and leaving, not room settings changes.
+pub(crate) fn event_filter(event: &AnySyncTimelineEvent, rules: &RoomVersionRules) -> bool {
+    !matches!(event, AnySyncTimelineEvent::State(AnySyncStateEvent::CallMember(_))) && default_event_filter(event, rules)
+}
+
+pub(crate) fn timeline_builder(room: &Room, focus: TimelineFocus) -> TimelineBuilder {
+    TimelineBuilder::new(room).with_focus(focus).event_filter(event_filter)
+}
 
 /// Builds the event reporting diffs of a timeline named by an ID.
 pub(crate) type TimelineEvent = fn(Arc<str>, Vec<VectorDiff<Arc<TimelineRow>>>) -> Event;
@@ -155,7 +168,7 @@ impl OpenRoom {
         };
         // Thread replies live in the thread panel; the room shows their roots' summaries.
         let live = TimelineFocus::Live { hide_threaded_events: true };
-        let builder = room.timeline_builder().with_focus(live).track_read_marker_and_receipts(RECEIPTS);
+        let builder = timeline_builder(&room, live).track_read_marker_and_receipts(RECEIPTS);
         let live = match builder.build().await {
             Ok(timeline) => Arc::new(timeline),
             Err(err) => {
@@ -489,9 +502,7 @@ struct Relation {
 /// A timeline of the history around `target`.
 async fn around(room: &Room, target: OwnedEventId, generation: u64) -> Result<Arc<Timeline>, String> {
     let thread_mode = TimelineEventFocusThreadMode::Automatic { hide_threaded_events: true };
-    let timeline = room
-        .timeline_builder()
-        .with_focus(TimelineFocus::Event { target, num_context_events: PAGE, thread_mode })
+    let timeline = timeline_builder(room, TimelineFocus::Event { target, num_context_events: PAGE, thread_mode })
         .with_internal_id_prefix(format!("{generation}-"))
         .track_read_marker_and_receipts(RECEIPTS)
         .build()
@@ -518,7 +529,7 @@ async fn reveal(live: &Timeline, event: &EventId) -> bool {
 
 /// The room's pinned messages as a live timeline, reported as [`Event::PinnedTimeline`].
 async fn open_pinned(ctx: Arc<Ctx>, room: &Room, id: Arc<str>) -> Option<(Arc<Timeline>, Task)> {
-    let timeline = match room.timeline_builder().with_focus(TimelineFocus::PinnedEvents).build().await {
+    let timeline = match timeline_builder(room, TimelineFocus::PinnedEvents).build().await {
         Ok(timeline) => Arc::new(timeline),
         Err(err) => {
             ctx.error(msg!("Couldn't load the pinned messages"), err);

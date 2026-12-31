@@ -17,9 +17,10 @@ use matrix_sdk::{
         serde::Raw,
     },
 };
-use matrix_sdk_ui::timeline::default_event_filter;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, value::to_raw_value};
+
+use crate::timeline::event_filter;
 
 const POLL_START: &str = "org.matrix.msc3381.poll.start";
 
@@ -143,13 +144,8 @@ impl Effect {
             }
             _ => {}
         }
-        // Who is in a call is state, but nothing anyone said or did in the chat.
-        if matches!(kind.as_str(), "m.call.member" | "org.matrix.msc3401.call.member") {
-            return Self::None;
-        }
         // Every message shows, if only as one Ferrune can't read.
-        let shows = kind == "m.room.message"
-            || event.raw().deserialize().is_ok_and(|event: AnySyncTimelineEvent| default_event_filter(&event, rules));
+        let shows = kind == "m.room.message" || event.raw().deserialize().is_ok_and(|event| event_filter(&event, rules));
         if !shows {
             return Self::None;
         }

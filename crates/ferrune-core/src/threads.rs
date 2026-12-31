@@ -13,7 +13,7 @@ use matrix_sdk::{
     ruma::{EventId, api::client::receipt::create_receipt::v3::ReceiptType},
 };
 use matrix_sdk_ui::timeline::{
-    RoomExt, Timeline, TimelineFocus,
+    Timeline, TimelineFocus,
     thread_list_service::{ThreadListItem, ThreadListItemEvent, ThreadListPaginationState, ThreadListService},
 };
 use tracing::warn;
@@ -23,7 +23,7 @@ use crate::{
     convert::{convert_content, one_line, profile_avatar, profile_name},
     engine::{Ctx, Task},
     language::converted,
-    timeline::{PAGE, TimelineEvent, can_redact_others, message_command, next_generation, watch_items},
+    timeline::{PAGE, TimelineEvent, can_redact_others, message_command, next_generation, timeline_builder, watch_items},
     vm::{MediaRef, Pagination},
 };
 
@@ -69,9 +69,7 @@ impl OpenThread {
                 return None;
             }
         };
-        let timeline = room
-            .timeline_builder()
-            .with_focus(TimelineFocus::Thread { thread_id })
+        let timeline = timeline_builder(room, TimelineFocus::Thread { thread_id })
             // Distinct item IDs from the room's timeline, which shows the root too. They key the
             // UI's rows, where a slash (as in some event IDs) would separate a path.
             .with_internal_id_prefix(format!("{}-", next_generation()))

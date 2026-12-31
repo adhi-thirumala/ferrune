@@ -21,7 +21,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ferrune_core::{CallParticipant, CallPhase, Command, ScreenSourceKind, VideoFrame, VideoSink};
+use ferrune_core::{
+    CallParticipant, CallPhase, Command, RoomEdit, RoomSettingsRequest, ScreenSourceKind, VideoFrame, VideoSink, vm::Content,
+};
 use support::{Device, Model, User};
 
 // Run with the engine's full TLS dependency set, not just ferrune-call's.
@@ -89,6 +91,8 @@ fn encrypted_call_with_screen_share() {
     b.send(Command::JoinRoom(room.clone()));
     b.wait("joined the DM", |m| m.summary(&room).filter(|r| !r.is_invite && r.encrypted).map(drop));
     a.wait("Bob in the DM", |m| m.summary(&room).filter(|r| r.encrypted && r.is_dm).map(drop));
+    a.send(Command::OpenRoom(room.clone()));
+    b.send(Command::OpenRoom(room.clone()));
 
     // Alice calls: she is announced and connected, and the call is encrypted like the room.
     a.send(Command::JoinCall { room: room.clone(), camera: false });
@@ -144,6 +148,19 @@ fn encrypted_call_with_screen_share() {
     b.wait("Alice left", |m| m.call.as_ref().filter(|c| c.participants.len() == 1).map(drop));
     b.send(Command::LeaveCall);
     b.wait("Bob's call ended", |m| (m.calls_ended > 0 && m.call.is_none()).then_some(()));
+
+    // The topic change also tells us both timelines have synced past the hang-ups.
+    a.send(Command::RoomSettings(RoomSettingsRequest::Edit {
+        room: room.clone(),
+        edit: RoomEdit::Topic("After the call".into()),
+    }));
+    for device in [&mut a, &mut b] {
+        device.wait("topic change", |m| {
+            m.events(&room).find(|e| matches!(&e.content, Content::State { text, .. } if text.contains("After the call"))).map(drop)
+        });
+        let notices: Vec<_> = device.model.events(&room).map(|e| &e.content).skip_while(|c| !matches!(c, Content::Call(_))).collect();
+        assert!(matches!(notices.as_slice(), [Content::Call(_), Content::State { .. }]), "unexpected call notices: {notices:?}");
+    }
 }
 
 #[test]
