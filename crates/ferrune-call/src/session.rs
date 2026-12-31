@@ -1,12 +1,16 @@
 //! A connection to one LiveKit room: what we publish, and the remote media as [`MediaEvent`]s.
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 use livekit::{
     PlatformAudio, PlayoutDeviceId, RecordingDeviceId,
     e2ee::{
         E2eeOptions, EncryptionType,
         key_provider::{KeyDerivationAlgorithm, KeyProvider, KeyProviderOptions},
+        manager::E2eeManager,
     },
     options::{TrackPublishOptions, VideoCodec},
     prelude::{
@@ -19,8 +23,7 @@ use tokio::{sync::mpsc, task::JoinHandle};
 use tracing::warn;
 
 use crate::{
-    CallError,
-    camera::Camera,
+    CallError, camera,
     capture::{self, Capture, Capturing},
     devices::{self, Devices},
     screen::{Screen, ScreenSource},
@@ -102,9 +105,42 @@ impl LocalVideo {
     }
 }
 
+/// LiveKit stores keys by participant, but each outgoing track selects its own slot, initially zero.
+struct MediaKeys {
+    provider: KeyProvider,
+    manager: E2eeManager,
+    local: ParticipantIdentity,
+    // Serialize rotation with new tracks, including those republished by LiveKit on reconnect.
+    sending: Mutex<i32>,
+}
+
+impl MediaKeys {
+    fn rotate(&self, index: i32) {
+        let mut sending = self.sending.lock().expect("sender key lock");
+        if *sending == index {
+            return;
+        }
+        *sending = index;
+        for ((identity, _), cryptor) in self.manager.frame_cryptors() {
+            if identity == self.local {
+                cryptor.set_key_index(index);
+            }
+        }
+    }
+
+    fn published(&self, sid: TrackSid) {
+        let index = self.sending.lock().expect("sender key lock");
+        if *index != 0
+            && let Some(cryptor) = self.manager.frame_cryptors().get(&(self.local.clone(), sid))
+        {
+            cryptor.set_key_index(*index);
+        }
+    }
+}
+
 pub struct MediaSession {
     room: Room,
-    keys: Option<KeyProvider>,
+    keys: Option<Arc<MediaKeys>>,
     /// The platform audio module plays the remote audio and records the microphone; `None` on
     /// systems without audio devices.
     audio: Option<PlatformAudio>,
@@ -144,7 +180,15 @@ impl MediaSession {
         for identity in room.remote_participants().into_keys() {
             events.send(MediaEvent::Joined(identity.0)).ok();
         }
-        let forward = Pump(tokio::spawn(forward(room_events, events.clone())));
+        let keys = keys.map(|provider| {
+            Arc::new(MediaKeys {
+                provider,
+                manager: room.e2ee_manager().clone(),
+                local: room.local_participant().identity(),
+                sending: Mutex::new(0),
+            })
+        });
+        let forward = Pump(tokio::spawn(forward(room_events, events.clone(), keys.clone())));
         let session =
             Self { room, keys, audio, microphone: None, camera: None, screen: None, events, _forward: forward };
         Ok((session, receiver))
@@ -158,8 +202,13 @@ impl MediaSession {
     /// Installs a media key: `identity`'s media at `index` encrypts (ours) or decrypts
     /// (theirs) with `key`. No-op for unencrypted calls.
     pub fn set_key(&self, identity: &str, index: u8, key: &[u8]) {
-        if let Some(keys) = &self.keys {
-            keys.set_key(&ParticipantIdentity::from(identity), i32::from(index), key.to_vec());
+        let Some(keys) = &self.keys else { return };
+        let identity = ParticipantIdentity::from(identity);
+        let index = i32::from(index);
+        if !keys.provider.set_key(&identity, index, key.to_vec()) {
+            warn!("couldn't install media key at index {index} for {identity}");
+        } else if identity == keys.local {
+            keys.rotate(index);
         }
     }
 
@@ -190,18 +239,24 @@ impl MediaSession {
         let participant = self.room.local_participant();
         let events = self.events.clone();
         async move {
-            let (kind, capture): (_, Box<dyn Capture>) = match source {
-                VideoSource::Camera(id) => (TrackKind::Camera, Box::new(Camera::select(id.as_deref()).await?)),
-                VideoSource::Screen(source) => (TrackKind::Screen, Box::new(Screen { source })),
+            let kind = match &source {
+                VideoSource::Camera(_) => TrackKind::Camera,
+                VideoSource::Screen(_) => TrackKind::Screen,
             };
             let screencast = kind == TrackKind::Screen;
-            let (capture, source) = Capturing::start(
-                capture,
-                screencast,
-                move |first| capture::publish(first, screencast),
-                move |_| drop(events.send(MediaEvent::CaptureEnded(kind))),
-            )
-            .await?;
+            let start = |capture: Box<dyn Capture>| {
+                let events = events.clone();
+                Capturing::start(
+                    capture,
+                    screencast,
+                    move |first| capture::publish(first, screencast),
+                    move |_| drop(events.send(MediaEvent::CaptureEnded(kind))),
+                )
+            };
+            let (capture, source) = match source {
+                VideoSource::Camera(id) => camera::start(id.as_deref(), start).await?,
+                VideoSource::Screen(source) => start(Box::new(Screen { source })).await?,
+            };
             let name = if screencast { "screen" } else { "camera" };
             let track = LocalVideoTrack::create_video_track(name, RtcVideoSource::Native(source));
             let (feed, preview) = VideoFeed::pump(track.rtc_track());
@@ -297,10 +352,20 @@ fn identity(participant: &Participant) -> String {
 }
 
 /// Turns room events into [`MediaEvent`]s and runs a picture pump per remote video track.
-async fn forward(mut room_events: mpsc::UnboundedReceiver<RoomEvent>, events: mpsc::UnboundedSender<MediaEvent>) {
+async fn forward(
+    mut room_events: mpsc::UnboundedReceiver<RoomEvent>,
+    events: mpsc::UnboundedSender<MediaEvent>,
+    keys: Option<Arc<MediaKeys>>,
+) {
     let mut pumps: HashMap<TrackSid, Pump> = HashMap::new();
     while let Some(event) = room_events.recv().await {
         let event = match event {
+            RoomEvent::LocalTrackPublished { publication, .. } => {
+                if let Some(keys) = &keys {
+                    keys.published(publication.sid());
+                }
+                continue;
+            }
             RoomEvent::ParticipantConnected(participant) => MediaEvent::Joined(participant.identity().0),
             RoomEvent::ParticipantDisconnected(participant) => MediaEvent::Left(participant.identity().0),
             RoomEvent::TrackSubscribed { track, publication, participant } => {

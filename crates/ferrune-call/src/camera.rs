@@ -1,7 +1,10 @@
 //! Camera capture through nokhwa: V4L2 on Linux, AVFoundation on macOS, Media Foundation on
 //! Windows.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 
 use livekit::webrtc::native::yuv_helper;
 use nokhwa::{
@@ -13,6 +16,8 @@ use crate::{
     CallError,
     capture::{Capture, FrameOut},
 };
+
+const FIRST_PICTURE: Duration = Duration::from_secs(10);
 
 fn error(err: nokhwa::NokhwaError) -> CallError {
     CallError::Camera(err.to_string())
@@ -32,23 +37,64 @@ pub(crate) async fn cameras() -> Result<Vec<CameraInfo>, CallError> {
             return Err(CallError::CameraDenied);
         }
     }
-    match tokio::task::spawn_blocking(|| nokhwa::query(ApiBackend::Auto)).await {
-        Ok(cameras) => cameras.map_err(error),
+    let query = tokio::task::spawn_blocking(|| {
+        let cameras = nokhwa::query(ApiBackend::Auto).map_err(error)?;
+        #[cfg(target_os = "linux")]
+        let cameras = cameras.into_iter().filter(is_video_input).collect();
+        Ok(cameras)
+    });
+    match query.await {
+        Ok(cameras) => cameras,
         Err(err) => std::panic::resume_unwind(err.into_panic()),
     }
 }
 
-pub(crate) struct Camera(pub CameraIndex);
-
-impl Camera {
-    pub async fn select(id: Option<&str>) -> Result<Self, CallError> {
-        let mut cameras = cameras().await?.into_iter();
-        let camera = match id {
-            Some(id) => cameras.find(|info| info.index().to_string() == id).ok_or(CallError::CameraGone)?,
-            None => cameras.next().ok_or(CallError::NoCamera)?,
-        };
-        Ok(Self(camera.index().clone()))
+// nokhwa lists every /dev/video* node, including a webcam's separate metadata stream.
+#[cfg(target_os = "linux")]
+fn is_video_input(info: &CameraInfo) -> bool {
+    let CameraIndex::Index(index) = info.index() else { return true };
+    match v4l::Device::new(*index as usize).and_then(|device| device.query_caps()) {
+        Ok(caps) => caps.capabilities.contains(v4l::capability::Flags::VIDEO_CAPTURE),
+        // Let capture report the actual open error, e.g. permission denied.
+        Err(_) => true,
     }
+}
+
+struct Camera(CameraIndex);
+
+/// Only automatic selection may try another camera. `open` resolves on the first picture.
+pub(crate) async fn start<T, F>(id: Option<&str>, mut open: impl FnMut(Box<dyn Capture>) -> F) -> Result<T, CallError>
+where
+    F: Future<Output = Result<T, CallError>>,
+{
+    start_from(&cameras().await?, id, |index| open(Box::new(Camera(index)))).await
+}
+
+async fn start_from<T, F>(
+    cameras: &[CameraInfo],
+    id: Option<&str>,
+    mut open: impl FnMut(CameraIndex) -> F,
+) -> Result<T, CallError>
+where
+    F: Future<Output = Result<T, CallError>>,
+{
+    let candidates = match id {
+        Some(id) => {
+            let selected = cameras.iter().find(|info| info.index().as_string() == id).ok_or(CallError::CameraGone)?;
+            std::slice::from_ref(selected)
+        }
+        None => cameras,
+    };
+    let mut failure = CallError::NoCamera;
+    for camera in candidates {
+        failure = match tokio::time::timeout(FIRST_PICTURE, open(camera.index().clone())).await {
+            Ok(Ok(started)) => return Ok(started),
+            Ok(Err(err)) => err,
+            Err(_) => CallError::CameraBlank(camera.human_name()),
+        };
+        tracing::warn!(device = %camera.index(), "couldn't start camera: {failure}");
+    }
+    Err(failure)
 }
 
 fn capture_format() -> RequestedFormat<'static> {
@@ -123,6 +169,32 @@ impl Capture for Camera {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn automatic_selection_skips_a_node_without_usable_formats() {
+        let devices = [1, 0, 2].map(|n| CameraInfo::new("USB camera", "", "", CameraIndex::Index(n)));
+        let open = |index| async move {
+            match index {
+                CameraIndex::Index(1) => Err(CallError::Camera("no compatible format".into())),
+                CameraIndex::Index(0) => Ok(index),
+                _ => panic!("opened another camera after finding one"),
+            }
+        };
+        assert_eq!(start_from(&devices, None, open).await.unwrap(), CameraIndex::Index(0));
+        assert!(matches!(start_from(&devices[..1], None, open).await, Err(CallError::Camera(_))));
+        assert!(matches!(start_from(&[], None, open).await, Err(CallError::NoCamera)));
+    }
+
+    #[tokio::test]
+    async fn a_missing_or_broken_selection_never_opens_a_different_camera() {
+        let devices = [0, 1, 2].map(|n| CameraInfo::new("USB camera", "", "", CameraIndex::Index(n)));
+        let open = |index| async move {
+            assert_eq!(index, CameraIndex::Index(1));
+            Err::<(), _>(CallError::CameraStopped)
+        };
+        assert!(matches!(start_from(&devices, Some("1"), open).await, Err(CallError::CameraStopped)));
+        assert!(matches!(start_from(&devices, Some("3"), open).await, Err(CallError::CameraGone)));
+    }
 
     #[test]
     fn cameras_need_neither_mjpeg_nor_720p() {

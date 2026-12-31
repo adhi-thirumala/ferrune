@@ -1,21 +1,15 @@
 //! Reading QR codes: live from a camera, or from a picture.
 
-use std::time::Duration;
-
 use futures_util::FutureExt;
 use livekit::webrtc::prelude::{I420Buffer, VideoBuffer};
 use tokio::{sync::mpsc, task::JoinHandle};
-use tracing::warn;
 
 use crate::{
-    CallError,
-    camera::{self, Camera},
+    CallError, camera,
     capture::{Capture, Capturing, Output},
     video::VideoFeed,
 };
 
-/// How long a camera gets to deliver its first picture.
-const FIRST_PICTURE: Duration = Duration::from_secs(10);
 /// Pictures larger than this are also searched scaled down to it: the sensor noise of a big
 /// photo hides a code that is plain at this size.
 const PHOTO_SIDE: u32 = 1024;
@@ -31,16 +25,7 @@ impl QrScanner {
     /// Turns on the first camera that delivers pictures, asking for permission where the system
     /// guards cameras.
     pub async fn start() -> Result<Self, CallError> {
-        let mut failure = CallError::NoCamera;
-        for camera in camera::cameras().await? {
-            match tokio::time::timeout(FIRST_PICTURE, Self::open(Box::new(Camera(camera.index().clone())))).await {
-                Ok(Ok(scanner)) => return Ok(scanner),
-                Ok(Err(err)) => failure = err,
-                Err(_) => failure = CallError::CameraBlank(camera.human_name()),
-            }
-            warn!("can't scan with a camera: {failure}");
-        }
-        Err(failure)
+        camera::start(None, Self::open).await
     }
 
     async fn open(capture: Box<dyn Capture>) -> Result<Self, CallError> {
@@ -129,9 +114,12 @@ fn read(width: usize, height: usize, luma: impl FnMut(usize, usize) -> u8) -> Op
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+    use std::{
+        sync::{
+            Arc,
+            atomic::{AtomicBool, AtomicU32, Ordering},
+        },
+        time::Duration,
     };
 
     use super::*;

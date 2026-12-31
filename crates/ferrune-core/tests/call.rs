@@ -138,6 +138,22 @@ fn encrypted_call_with_screen_share() {
     assert!(!participant(&b.model, &alice.id).unwrap().undecryptable, "Alice's media decrypts");
     feed.detach();
 
+    // Leaving rotates Alice's key. A fresh session has only the new key, so it cannot
+    // decode the ongoing share if the sender is still encrypting with the old one.
+    b.send(Command::LeaveCall);
+    b.wait("Bob hung up", |m| (m.calls_ended > 0 && m.call.is_none()).then_some(()));
+    a.wait("Bob left", |m| m.call.as_ref().filter(|c| c.participants.len() == 1).map(drop));
+    b.send(Command::JoinCall { room: room.clone(), camera: false });
+    let feed = b.wait("ongoing share after rejoining", |m| participant(m, &alice.id).and_then(|p| p.screen.clone()));
+    let frames = Arc::new(Frames::default());
+    feed.attach(frames.clone());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while frames.count.load(Ordering::Relaxed) == 0 {
+        assert!(Instant::now() < deadline, "no pictures decrypted after key rotation");
+        b.settle(Duration::from_millis(100));
+    }
+    feed.detach();
+
     // Stopping the share removes it at Bob.
     a.send(Command::ShareScreen(None));
     b.wait("share gone at Bob", |m| participant(m, &alice.id).filter(|p| p.screen.is_none()).map(drop));
