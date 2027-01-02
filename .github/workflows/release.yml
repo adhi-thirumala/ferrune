@@ -125,11 +125,11 @@ jobs:
       matrix:
         include:
           - name: linux-x86_64
-            os: ubuntu-24.04
+            os: [self-hosted, homelab]
             platform: linux
             # Objects from another toolchain must not end up in this binary: change the key along
             # with the runner image or Clang version.
-            cache-key: linux-x86_64-ubuntu-24.04-clang-22
+            cache-key: linux-x86_64-homelab-clang-22
           - name: macos-arm64
             os: macos-26
             platform: macos
@@ -147,6 +147,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Cargo target and registry
+        if: matrix.platform != 'linux'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: ". -> target"
@@ -268,6 +269,8 @@ jobs:
           CXX: clang++-22
           LIBCLANG_PATH: /usr/lib/llvm-22/lib
         run: |
+          # Keep intermediates across clean checkouts, but leave the binary in target/ for nFPM.
+          export CARGO_BUILD_BUILD_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/ferrune/${{ matrix.cache-key }}"
           cargo build --release --locked -p ferrune --bin ferrune
           mkdir -p dist
           sed "s|@VERSION@|$VERSION|g" packaging/linux/nfpm.yaml.in > dist/nfpm.yaml
@@ -392,18 +395,12 @@ jobs:
 
   flatpak:
     name: Build Flatpak
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, homelab]
     needs: version
     if: needs.version.outputs.should_release == 'true' || github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-
-      - name: Cache Flatpak runtime and SDK
-        uses: actions/cache@v6
-        with:
-          path: ~/.local/share/flatpak
-          key: flatpak-freedesktop-26.08-llvm22-rust-v1
 
       - name: Install Flatpak
         shell: bash
@@ -412,7 +409,7 @@ jobs:
           sudo apt-get install -y flatpak flatpak-builder
           flatpak remote-add --user --if-not-exists flathub \
             https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user -y --noninteractive flathub \
+          flatpak install --user -y --noninteractive --or-update flathub \
             org.freedesktop.Platform//26.08 \
             org.freedesktop.Sdk//26.08 \
             org.freedesktop.Sdk.Extension.rust-stable//26.08 \
@@ -423,8 +420,10 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
+          cache="${XDG_CACHE_HOME:-$HOME/.cache}/ferrune/flatpak"
+          mkdir -p "$cache"
           flatpak-builder --user --disable-rofiles-fuse --force-clean \
-            --default-branch=stable --repo=flatpak-repo build-dir \
+            --state-dir="$cache/state" --default-branch=stable --repo=flatpak-repo "$cache/build-dir" \
             packaging/flatpak/im.ferrune.Ferrune.yaml
           mkdir -p dist
           flatpak build-bundle flatpak-repo \
@@ -439,7 +438,7 @@ jobs:
 
   arch:
     name: Build Arch package
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, homelab]
     needs: version
     if: needs.version.outputs.should_release == 'true' || github.event_name == 'workflow_dispatch'
     steps:
@@ -451,7 +450,8 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          mkdir -p arch-build srcdest dist
+          cache="${XDG_CACHE_HOME:-$HOME/.cache}/ferrune/arch-x86_64"
+          mkdir -p arch-build srcdest dist "$cache/cargo" "$cache/pacman"
           git archive --format=tar.gz --prefix="ferrune-${VERSION}/" HEAD \
             > "srcdest/ferrune-${VERSION}.tar.gz"
           cp packaging/arch/PKGBUILD arch-build/PKGBUILD
@@ -459,6 +459,9 @@ jobs:
           sed -i "s/^pkgver=.*/pkgver=${VERSION}/" arch-build/PKGBUILD dist/PKGBUILD
           docker run --rm \
             -v "$PWD:/work" \
+            -v "$cache/pacman:/var/cache/pacman/pkg" \
+            -v "$cache/cargo:/cargo" \
+            -e CARGO_HOME=/cargo \
             -w /work \
             archlinux:latest \
             bash -euo pipefail -c '
@@ -468,8 +471,8 @@ jobs:
                 libxext libxfixes libxrandr vulkan-icd-loader libglvnd libdrm \
                 mesa libva fontconfig icu alsa-lib libpulse opus pipewire \
                 gstreamer gst-plugins-base
-              useradd -m builder
-              chown -R builder:builder /work/arch-build /work/srcdest /work/dist
+              useradd -m -u "$(stat -c %u /work/arch-build)" builder
+              export CARGO_BUILD_BUILD_DIR="/cargo/build-clang-$(clang -dumpversion | cut -d. -f1)"
               su builder -c "cd /work/arch-build && SRCDEST=/work/srcdest makepkg --noconfirm --cleanbuild --nodeps"
               cp /work/arch-build/ferrune-*.pkg.tar.zst /work/dist/
               # Point ferrune-bin at this package, then build it from that same file.
